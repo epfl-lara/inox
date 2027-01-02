@@ -180,31 +180,31 @@ theorem countB_map {ps : List ((Value × Value) × (Value × Value))}
 
 end Folds
 
-/-- `a'` is `a` lowered: data as itself, collections element by element, the values of the sorts
-of `Ps` without an equivalence constructor by constructor (`K`), and those of its quotients as `Q`
-relates them. -/
-inductive Lows (Ps : Program) (K : Id → Option Id) (Q : Value → Value → Prop) :
+/-- `a'` is `a` lowered: data as itself, collections element by element, the key types of maps to
+key types that `RK` relates them to, the values of the sorts of `Ps` without an equivalence
+constructor by constructor (`K`), and those of its quotients as `Q` relates them. -/
+inductive Lows (Ps : Program) (RK : Ty → Ty → Prop) (K : Id → Option Id) (Q : Value → Value → Prop) :
     Value → Value → Prop where
-  | base {v : Value} {k : Kind} : baseKind v = some k → Lows Ps K Q v v
-  | tuple {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
-      Lows Ps K Q (.TupleV (ps.map (·.1))) (.TupleV (ps.map (·.2)))
-  | set {b b' : Ty} {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
-      Lows Ps K Q (.SetV b (ps.map (·.1))) (.SetV b' (ps.map (·.2)))
-  | bag {b b' : Ty} {ps : List ((Value × Value) × Int)} : (∀ p ∈ ps, Lows Ps K Q p.1.1 p.1.2) →
-      Lows Ps K Q (.BagV b (bagL ps)) (.BagV b' (bagR ps))
+  | base {v : Value} {k : Kind} : baseKind v = some k → Lows Ps RK K Q v v
+  | tuple {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps RK K Q p.1 p.2) →
+      Lows Ps RK K Q (.TupleV (ps.map (·.1))) (.TupleV (ps.map (·.2)))
+  | set {b b' : Ty} {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps RK K Q p.1 p.2) →
+      Lows Ps RK K Q (.SetV b (ps.map (·.1))) (.SetV b' (ps.map (·.2)))
+  | bag {b b' : Ty} {ps : List ((Value × Value) × Int)} : (∀ p ∈ ps, Lows Ps RK K Q p.1.1 p.1.2) →
+      Lows Ps RK K Q (.BagV b (bagL ps)) (.BagV b' (bagR ps))
   | map {a b a' b' : Ty} {ps : List ((Value × Value) × (Value × Value))} {d d' : Value} :
-      (∀ p ∈ ps, Lows Ps K Q p.1.1 p.1.2) → (∀ p ∈ ps, Lows Ps K Q p.2.1 p.2.2) →
-      Lows Ps K Q d d' → erase a = erase a' →
-      Lows Ps K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
+      (∀ p ∈ ps, Lows Ps RK K Q p.1.1 p.1.2) → (∀ p ∈ ps, Lows Ps RK K Q p.2.1 p.2.2) →
+      Lows Ps RK K Q d d' → RK a a' →
+      Lows Ps RK K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
   | adt {c c' : Id} {tps tps' : List Ty} {ps : List (Value × Value)} : sort_equality Ps c = none →
-      K c = some c' → (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
-      Lows Ps K Q (.ADTV c tps (ps.map (·.1))) (.ADTV c' tps' (ps.map (·.2)))
+      K c = some c' → (∀ p ∈ ps, Lows Ps RK K Q p.1 p.2) →
+      Lows Ps RK K Q (.ADTV c tps (ps.map (·.1))) (.ADTV c' tps' (ps.map (·.2)))
   | quot {c f : Id} {tps : List Ty} {x v' : Value} : sort_equality Ps c = some f →
-      Q (.ADTV c tps [x]) v' → Lows Ps K Q (.ADTV c tps [x]) v'
+      Q (.ADTV c tps [x]) v' → Lows Ps RK K Q (.ADTV c tps [x]) v'
 
 /-- A value of a quotient is lowered as `Q` says. -/
-theorem Lows.quot_inv {Ps : Program} {K : Id → Option Id} {Q : Value → Value → Prop}
-    {a a' : Value} (h : Lows Ps K Q a a') {c f : Id} {tps : List Ty} {x : Value}
+theorem Lows.quot_inv {Ps : Program} {RK : Ty → Ty → Prop} {K : Id → Option Id} {Q : Value → Value → Prop}
+    {a a' : Value} (h : Lows Ps RK K Q a a') {c f : Id} {tps : List Ty} {x : Value}
     (ha : a = .ADTV c tps [x]) (hc : sort_equality Ps c = some f) : Q a a' := by
   cases h with
   | base h => subst ha; simp [baseKind] at h
@@ -212,9 +212,28 @@ theorem Lows.quot_inv {Ps : Program} {K : Id → Option Id} {Q : Value → Value
   | quot _ h => exact h
   | _ => cases ha
 
+/-- `P` counts the types that `RK` relates types of `Ps` to as `Ps` counts these. -/
+def KeysKept (Ps P : Program) (RK : Ty → Ty → Prop) : Prop :=
+  ∀ {t t' : Ty} {N : Option Int}, RK t t' → CountIs Ps t N → CountIs P t' N
+
+/-- The key types without sorts, related to themselves. -/
+def FreeKeys (t t' : Ty) : Prop := erase t = erase t' ∧ CountsSame.inS (fun _ => false) (erase t) = true
+
+/-- Every program counts the types without sorts alike. -/
+theorem keysKept_free {Ps P : Program} : KeysKept Ps P FreeKeys := fun h c =>
+  (countIs_congr h.1).1 (countIs_free h.2 c)
+
+/-- The types that a count bisimulation relates (renamed, monomorphized or recursive datatypes,
+tuples, sets, maps and primitives) are counted alike. -/
+theorem keysKept_bisim {Ps P : Program} {R : Ty → Ty → Prop}
+    (H : CountsSame.CountBisim (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) R) :
+    KeysKept Ps P fun t t' => R (erase t) (erase t') := fun h c => countIs_of_bisim H h c
+
 section Main
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
-  {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id} {Q : Value → Value → Prop}
+  {Rep : Id → List Ty → Value → Prop} {RK : Ty → Ty → Prop} {K : Id → Option Id}
+  {Q : Value → Value → Prop}
 
 /-- `a` and `b` compare in `Ps` as `a'` and `b'` do in `P`. -/
 def Agree (O : Oracle) (Ps P : Program) (a a' b b' : Value) : Prop :=
@@ -282,13 +301,13 @@ theorem zip_shape {R : Shape → Value → Prop} {ps qs : List (Value × Value)}
 quotients that they hold does. The induction is on the size of the lowered values, as the member of
 a class that a value of a quotient is lowered as may be larger than the value. -/
 theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+    (hRK : KeysKept Ps P RK) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ (N : Nat) (_ : KeepsEqBelow O Ps P F Rep Q N) (T : Shape) (a a' b b' : Value), sizeOf a' < N → sizeOf b' < N →
-      HasS O Ps F Rep T a → HasS O Ps F Rep T b → Lows Ps K Q a a' → Lows Ps K Q b b' →
+      HasS O Ps F Rep T a → HasS O Ps F Rep T b → Lows Ps RK K Q a a' → Lows Ps RK K Q b b' →
       Agree O Ps P a a' b b'
   | 0, _, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, hQ, T, a, a', b, b', sa, sb, ha, hb, la, lb => by
-    have ih := lows_veq_below hO hne hK N (hQ.le (Nat.le_succ N))
+    have ih := lows_veq_below hO hne hRK hK N (hQ.le (Nat.le_succ N))
     cases ha with
     | base hk =>
       cases hb with | base hk' =>
@@ -320,7 +339,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
       | base h => simp [baseKind] at h
       | @set _ _ qs lq =>
       have ag : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1 p.2 q.1 q.2 := by
-        have good : ∀ p ∈ ps ++ qs, HasS O Ps F Rep S p.1 ∧ sizeOf p.2 < N ∧ Lows Ps K Q p.1 p.2 := by
+        have good : ∀ p ∈ ps ++ qs, HasS O Ps F Rep S p.1 ∧ sizeOf p.2 < N ∧ Lows Ps RK K Q p.1 p.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · exact ⟨hxs _ (mem_fst h),
@@ -355,7 +374,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
       | @bag _ _ qs lq =>
       have ag : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
-            HasS O Ps F Rep S p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
+            HasS O Ps F Rep S p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps RK K Q p.1.1 p.1.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · have m : BagEntry.BagEntry p.1.1 p.2 ∈ bagL ps := List.mem_map.2 ⟨p, h, rfl⟩
@@ -396,8 +415,8 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         obtain ⟨p, hp, rfl⟩ := fR x hx
         obtain ⟨q, hq, rfl⟩ := fR y hy
         exact (ag p hp q hq).right
-    | @map A B _ _ _ d kx wx h1 i1 =>
-      cases hb with | @map _ _ _ _ _ f ky wy h2 i2 =>
+    | @map kt A B _ _ _ d kx wx h1 i1 _ _ =>
+      cases hb with | @map _ _ _ _ _ _ f ky wy h2 i2 _ _ =>
       cases la with
       | base h => simp [baseKind] at h
       | @map _ _ _ _ ps _ d' lk lv ld j1 =>
@@ -406,7 +425,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
       | @map _ _ _ _ qs _ f' mk mv mf j2 =>
       have agk : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
-            HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
+            HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps RK K Q p.1.1 p.1.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · have m : MapEntry.MapEntry p.1.1 p.2.1 ∈ mapL ps := List.mem_map.2 ⟨p, h, rfl⟩
@@ -423,7 +442,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
       let W : Value × Value → Prop := fun w =>
         w = (d, d') ∨ w = (f, f') ∨ ∃ p ∈ ps ++ qs, w = p.2
       have agv : ∀ v w, W v → W w → Agree O Ps P v.1 v.2 w.1 w.2 := by
-        have good : ∀ w, W w → HasS O Ps F Rep B w.1 ∧ sizeOf w.2 < N ∧ Lows Ps K Q w.1 w.2 := by
+        have good : ∀ w, W w → HasS O Ps F Rep B w.1 ∧ sizeOf w.2 < N ∧ Lows Ps RK K Q w.1 w.2 := by
           rintro w (rfl | rfl | ⟨p, hp, rfl⟩)
           · exact ⟨h1, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa), ld⟩
           · exact ⟨h2, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sb), mf⟩
@@ -456,7 +475,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         · exact ⟨_, .inr (.inl rfl), rfl⟩
         · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
           exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-      refine ⟨_, veq_map hO (eqB O Ps) i1.2 ?_ ?_, ?_⟩
+      refine ⟨_, veq_map hO (eqB O Ps) i1 ?_ ?_, ?_⟩
       · intro x _ hx y _ hy
         rw [← List.map_append] at hx hy
         obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -478,14 +497,14 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         have hc : countB (eqB O Ps) (mapL ps ++ mapL qs) = countB (eqB O P) (mapR ps ++ mapR qs) := by
           rw [← List.map_append, ← List.map_append]
           exact countB_map fun p hp q hq => (agk p hp q hq).eq
-        have e : mapEqC (eqB O Ps) (keyN A) (mapL ps) d (mapL qs) f =
-            mapEqC (eqB O P) (keyN A) (mapR ps) d' (mapR qs) f' := by
+        have e : mapEqC (eqB O Ps) (progKeyN Ps kt) (mapL ps) d (mapL qs) f =
+            mapEqC (eqB O P) (progKeyN Ps kt) (mapR ps) d' (mapR qs) f' := by
           unfold mapEqC coverB
           rw [sameEntriesB_map hv fun k h => hk k (List.mem_append_left _ h),
             sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
             hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
         rw [e]
-        refine veq_map hO (eqB O P) ((countIs_congr j1).1 (countIs_free i1.1 i1.2)) ?_ ?_
+        refine veq_map hO (eqB O P) (hRK j1 i1) ?_ ?_
         · intro x _ hx y _ hy
           rw [← List.map_append] at hx hy
           obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -537,22 +556,24 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
 /-- The lowering of the values of a shape keeps their comparison, where that of the values of
 quotients does. -/
 theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
+    (hRK : KeysKept Ps P RK)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hQ : KeepsEq O Ps P F Rep Q)
     {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
-    (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') : Agree O Ps P a a' b b' :=
-  lows_veq_below hO hne hK (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
+    (la : Lows Ps RK K Q a a') (lb : Lows Ps RK K Q b b') : Agree O Ps P a a' b b' :=
+  lows_veq_below hO hne hRK hK (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
     ha hb la lb
 
 /-- What a comparison of the source gives at some fuel, that of the lowered values gives with
 enough fuel. -/
 theorem lows_value_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
+    (hRK : KeysKept Ps P RK)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hQ : KeepsEq O Ps P F Rep Q)
     {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
-    (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') {n : Int} {r : Bool}
+    (la : Lows Ps RK K Q a a') (lb : Lows Ps RK K Q b b') {n : Int} {r : Bool}
     (h : O.value_eq Ps n a b = .Ok r) : ∀ m, O.value_eq P m a' b' = .Ok r := by
-  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hK hQ ha hb la lb
+  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hRK hK hQ ha hb la lb
   cases veq_unique ((veq_iff hO).2 ⟨n, h⟩) h1
   obtain ⟨k, hk⟩ := h2.at
   intro m
@@ -589,97 +610,6 @@ theorem keepsEq_lowQ (hO : O.Sound) (hL : Laws O Ps Rep) (low : Value → Value)
   · unfold lowQ
     rw [(canon_eq_iff hO hL ha hb).2 hr]
     exact hself _ _ _ cb
-
-/-- Lowering two maps preserves comparison for **any** key types `a, a'` related by a
-`CountsSame.CountBisim` (supporting renamed/monomorphized/recursive ADTs, finite or infinite,
-tuples, sets, maps, and all primitives) and **any** program-level count `N` (`CountIs Ps a N`). -/
-theorem lows_map_agree_bisim (hO : O.SoundRest) {RK : Ty → Ty → Prop}
-    (H : CountsSame.CountBisim (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
-      (CountsSame.progSorts P) (CountsSame.progCtors P) RK)
-    {a b a' b' a2 b2 a2' b2' : Ty} {N : Option Int}
-    {ps qs : List ((Value × Value) × (Value × Value))} {d d' f f' : Value}
-    (hN : CountIs Ps a N) (hR : RK (erase a) (erase a'))
-    (hka : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2)
-    (hva : ∀ v w, (v = (d, d') ∨ v = (f, f') ∨ ∃ p ∈ ps ++ qs, v = p.2) →
-      (w = (d, d') ∨ w = (f, f') ∨ ∃ q ∈ ps ++ qs, w = q.2) →
-      Agree O Ps P v.1 v.2 w.1 w.2) :
-    Agree O Ps P (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
-      (.MapV a2 b2 (mapL qs) f) (.MapV a2' b2' (mapR qs) f') := by
-  let W : Value × Value → Prop := fun w => w = (d, d') ∨ w = (f, f') ∨ ∃ p ∈ ps ++ qs, w = p.2
-  have gL : ∀ x, MapVal (mapL ps ++ mapL qs) d x ∨ MapVal (mapL ps ++ mapL qs) f x →
-      ∃ w, W w ∧ w.1 = x := by
-    rintro x ((rfl | ⟨k, hk⟩) | (rfl | ⟨k, hk⟩))
-    · exact ⟨_, .inl rfl, rfl⟩
-    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
-      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-    · exact ⟨_, .inr (.inl rfl), rfl⟩
-    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
-      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-  have gR : ∀ x, MapVal (mapR ps ++ mapR qs) d' x ∨ MapVal (mapR ps ++ mapR qs) f' x →
-      ∃ w, W w ∧ w.2 = x := by
-    rintro x ((rfl | ⟨k, hk⟩) | (rfl | ⟨k, hk⟩))
-    · exact ⟨_, .inl rfl, rfl⟩
-    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
-      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-    · exact ⟨_, .inr (.inl rfl), rfl⟩
-    · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
-      exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-  refine ⟨_, veq_map hO (eqB O Ps) hN ?_ ?_, ?_⟩
-  · intro x _ hx y _ hy
-    rw [← List.map_append] at hx hy
-    obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
-    obtain ⟨q, hq, e⟩ := List.mem_map.1 hy; cases e
-    exact (hka p hp q hq).left
-  · intro x y hx hy
-    obtain ⟨v, hv, rfl⟩ := gL x hx
-    obtain ⟨w, hw, rfl⟩ := gL y hy
-    exact (hva v w hv hw).left
-  · have hv : ∀ v w, (v = (d, d') ∨ ∃ p ∈ ps, v = p.2) → (w = (f, f') ∨ ∃ q ∈ qs, w = q.2) →
-        eqB O Ps v.1 w.1 = eqB O P v.2 w.2 := fun v w h h' =>
-      (hva v w (h.imp id fun ⟨p, hp, e⟩ => .inr ⟨p, List.mem_append_left _ hp, e⟩)
-        (.inr (h'.imp id fun ⟨p, hp, e⟩ => ⟨p, List.mem_append_right _ hp, e⟩))).eq
-    have hk : ∀ k ∈ ps ++ qs,
-        (∀ p ∈ ps, eqB O Ps p.1.1 k.1.1 = eqB O P p.1.2 k.1.2) ∧
-          ∀ q ∈ qs, eqB O Ps q.1.1 k.1.1 = eqB O P q.1.2 k.1.2 := fun k hk =>
-      ⟨fun p hp => (hka p (List.mem_append_left _ hp) k hk).eq,
-        fun q hq => (hka q (List.mem_append_right _ hq) k hk).eq⟩
-    have hc : countB (eqB O Ps) (mapL ps ++ mapL qs) = countB (eqB O P) (mapR ps ++ mapR qs) := by
-      rw [← List.map_append, ← List.map_append]
-      exact countB_map fun p hp q hq => (hka p hp q hq).eq
-    have e : mapEqC (eqB O Ps) N (mapL ps) d (mapL qs) f =
-        mapEqC (eqB O P) N (mapR ps) d' (mapR qs) f' := by
-      unfold mapEqC coverB
-      rw [sameEntriesB_map hv fun k h => hk k (List.mem_append_left _ h),
-        sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
-        hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
-    rw [e]
-    refine veq_map hO (eqB O P) (countIs_of_bisim H hR hN) ?_ ?_
-    · intro x _ hx y _ hy
-      rw [← List.map_append] at hx hy
-      obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
-      obtain ⟨q, hq, e⟩ := List.mem_map.1 hy; cases e
-      exact (hka p hp q hq).right
-    · intro x y hx hy
-      obtain ⟨v, hv, rfl⟩ := gR x hx
-      obtain ⟨w, hw, rfl⟩ := gR y hy
-      exact (hva v w hv hw).right
-
-/-- `lows_map_agree_bisim` specialized to sort renaming `ρ` via `CountsSame.SameOnBy`. -/
-theorem lows_map_agree_sameOnBy (hO : O.SoundRest) {ρ : Id → Id} {S : Id → Bool}
-    (H : CountsSame.SameOnBy ρ S (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
-      (CountsSame.progSorts P) (CountsSame.progCtors P))
-    (C : CountsSame.Closed S (CountsSame.progCtors Ps))
-    {a b b' a2 b2 a2' b2' : Ty} {N : Option Int}
-    {ps qs : List ((Value × Value) × (Value × Value))} {d d' f f' : Value}
-    (ha : CountsSame.inS S (erase a) = true) (hN : CountIs Ps a N)
-    (hka : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2)
-    (hva : ∀ v w, (v = (d, d') ∨ v = (f, f') ∨ ∃ p ∈ ps ++ qs, v = p.2) →
-      (w = (d, d') ∨ w = (f, f') ∨ ∃ q ∈ ps ++ qs, w = q.2) →
-      Agree O Ps P v.1 v.2 w.1 w.2) :
-    Agree O Ps P (.MapV a b (mapL ps) d) (.MapV (CountsSame.renameTy ρ a) b' (mapR ps) d')
-      (.MapV a2 b2 (mapL qs) f) (.MapV a2' b2' (mapR qs) f') :=
-  lows_map_agree_bisim hO (CountsSame.sameOnBy_countBisim H C) hN
-    ⟨ha, (CountsSame.renameTy_erase ρ a).symm⟩ hka hva
 
 end Main
 

@@ -170,7 +170,7 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => ⟨InputRead.fo_fo h, FoKeysB.keys (InputRead.fo_keys h)⟩)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
+          (fun hk _ hc => fnK_csame (worlds_world hO hTW).fits hCC hK (cgFn_vk (O := O)) (lowK_spec hk) (lowK_noFin hk).1 (lowK_noFin hk).2 hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =
@@ -299,14 +299,14 @@ theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     ⟨hf0, hfr0, hgt0, hwl⟩
   rotate_right
   · obtain ⟨Ts, U, hpT, hL, -⟩ := waCheck_spec (hwa _ (Inox.Lowered.mem_of_lookup hwl))
-    obtain ⟨hS, hTs, hU⟩ := hL hna
+    obtain ⟨hS, hTs, hU⟩ := hL hna hnq
     simp only at hpT
     subst hpT
     obtain ⟨s, hU⟩ := hU
     exact clsTo Ts U s rfl hU hS hTs hf0 hgt0
   rotate_right
   · obtain ⟨Ts, U, hpT, hL, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hgl))
-    obtain ⟨hS, hTs, hU⟩ := hL hna
+    obtain ⟨hS, hTs, hU⟩ := hL hna hnq
     simp only at hpT
     subst hpT
     exact clsR Ts U rfl (by simp [Link.resCode, hf0, hgl]) hS (fun T h => (hTs T h).imp id .inl) hU
@@ -443,10 +443,10 @@ theorem appTy_args {R : InputRead} {r : TermSteps} {L : Link}
     cases hT
     exact ⟨Ts1, U1, rfl, hS, fun T h => (hc1 T h).imp id .inr⟩
   · obtain ⟨Ts, U, hpT, hL, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hgl))
-    obtain ⟨hS, hTs, -⟩ := hL hna
+    obtain ⟨hS, hTs, -⟩ := hL hna hnq
     exact ⟨Ts, U, hpT, hS, fun T h => (hTs T h).imp id .inl⟩
   · obtain ⟨Ts, U, hpT, hL, -⟩ := waCheck_spec (hwa _ (Inox.Lowered.mem_of_lookup hwl))
-    obtain ⟨hS, hTs, -⟩ := hL hna
+    obtain ⟨hS, hTs, -⟩ := hL hna hnq
     exact ⟨Ts, U, hpT, hS, hTs⟩
 
 /-- An application of the closure of an interpretation to arguments that its parameters don't
@@ -465,7 +465,7 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     {k : LK} {v : Value} (h : Has (L.sig R).kinds (CodeTy O R L) k v) :
     (∀ T, kindVTy R L k = some T → TCV O R.program (erase T) v) ∧
     ∀ ks, k = .tuple ks → ∃ vs, v = .TupleV vs ∧ ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none) ks =
         some Ts → TCVL O R.program (erase_all Ts) vs := by
   have hfn : ∀ g v T, CodeTy O R L g v → L.appTy R g = some T → TCV O R.program (erase T) v := by
@@ -486,7 +486,7 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
         simp only [kindVTysOf, Option.some.injEq] at hTs; subst hTs; exact hn⟩
   | @tupleCons k ks v vs hv hr ih1 ihr =>
     have hc : ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none)
           (k :: ks) = some Ts → TCVL O R.program (erase_all Ts) (v :: vs) := by
       intro Ts hTs
@@ -509,10 +509,13 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     · next hs =>
       cases hT
       obtain ⟨_, _, hnm, htps, -⟩ := link_kinds_inv hc
+      obtain ⟨hs, he⟩ := Bool.and_eq_true_iff.mp hs
+      have he : (L.ins R).eqTyped ((L.ins R).name (L.srt s) (L.instTargs R s)) = true := by
+        rw [show (L.ins R).name (L.srt s) (L.instTargs R s) = s by rw [← htps]; exact hnm]; exact he
       have hs' : s ∈ L.plainSorts R := by
         simp only [plainField, Bool.and_eq_true, List.contains_iff_mem, Link.ins, ← htps, hnm] at hs
         exact hs.1.1
-      exact tcv_plain hS ((ofTy_of_has hS h0).1 s rfl hs') hs
+      exact tcv_plain hS ((ofTy_of_has hS h0).1 s rfl hs') hs (eqCov_plain hS hs he)
     · cases hT
   | code hcd =>
     exact ⟨fun T hT => hfn _ _ T hcd hT, fun _ h => by cases h⟩
@@ -550,7 +553,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     {k : LK} {v : Value} (h : Has (L.sig R).kinds (CodeTy O R L) k v) (on : ByResults.on) :
     (∀ T, kindVTy R L k = some T → perTy R.program (erase T) = true → PerS O R.program (erase T) v v) ∧
     ∀ ks, k = .tuple ks → ∃ vs, v = .TupleV vs ∧ ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+      if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none) ks =
         some Ts → perTys R.program (erase_all Ts) = true →
           PerL (fnSpec O R.program) (erase_all Ts) vs vs := by
@@ -573,7 +576,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
         simp only [kindVTysOf, Option.some.injEq] at hTs; subst hTs; exact hn⟩
   | @tupleCons k ks v vs hv hr ih1 ihr =>
     have hc : ∀ Ts, kindVTysOf (L.appTy R) (fun s =>
-        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+        if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
           some (.ADTType (L.srt s) (L.instTargs R s)) else none)
           (k :: ks) = some Ts → perTys R.program (erase_all Ts) = true →
             PerL (fnSpec O R.program) (erase_all Ts) (v :: vs) (v :: vs) := by
@@ -605,6 +608,9 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     · next hs =>
       cases hT
       obtain ⟨_, _, hnm, htps, -⟩ := link_kinds_inv hc
+      obtain ⟨hs, he⟩ := Bool.and_eq_true_iff.mp hs
+      have he : (L.ins R).eqTyped ((L.ins R).name (L.srt s) (L.instTargs R s)) = true := by
+        rw [show (L.ins R).name (L.srt s) (L.instTargs R s) = s by rw [← htps]; exact hnm]; exact he
       have hs' : s ∈ L.plainSorts R := by
         simp only [plainField, Bool.and_eq_true, List.contains_iff_mem, Link.ins, ← htps, hnm] at hs
         exact hs.1.1
@@ -612,7 +618,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
         (Bool.or_eq_true_iff.mpr (.inl (by simpa using hs')))
       have ht := argL_tcva (A' := .admitted O R.program) (P := R.program) (τ := []) (ds := {})
         (fo := fun _ => false) richIn_none
-        hS (by simp) _ (by simpa only [plainField, argL, Bool.false_and, Bool.or_false] using hs)
+        hS (by simp) _ (by simpa only [plainField, argL, Bool.false_and, Bool.or_false] using Bool.and_eq_true_iff.mpr ⟨hs, he⟩)
         ((ofTy_of_has hS h0).1 s rfl hs') hC
       exact perS_foV _ _ _ (Nat.lt_succ_self _) ht.2 hp ht.1
     · cases hT
@@ -800,7 +806,7 @@ theorem opCtx_kind {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)} 
   exact (Option.some.inj hU).symm
 
 /-- The variables of an operand of `opSame` have values of one class each. -/
-theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
+theorem opCtx_same {O : Oracle} {R : InputRead} [EvalAdmits (.admitted O R.program) R.program] {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)

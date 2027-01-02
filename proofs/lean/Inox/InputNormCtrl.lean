@@ -3,6 +3,7 @@ module
 
 public import Inox.InputNormOps
 public import Mathlib.Data.List.Forall2
+public import Inox.Joined.BoolRes
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
@@ -156,4 +157,8 @@ theorem scong_FunctionInvocation {g : Id} {tps : List Ty} {as as' : List Expr}
   exact hc _ _ _ _ _ w h
 
 end
+/-- The invariants of the sorts of a program give Booleans (`Inox.Joined.boolInv`). -/
+def InvsBoolP : Program → Prop
+  | .Program fs _ ss _ _ _ => Inox.Joined.invsBool fs ss = true
+
 end Inox.InputNorm

@@ -67,7 +67,7 @@ def funFitsP (C : Coverage) (d : FunDef) : Bool :=
   | .FunDef g tparams _ pts r _ =>
     polyOk C && polyOf C g == some tparams && polyPlain C g && polyTotal C g &&
       C.sig.funsAt.all (fun e => e.1 != g || atOk C e) && bagsInL C tparams pts && bagsIn C tparams r &&
-      match tparamElems C tparams with
+      match tparamElems C g tparams with
       | some js => match C.sig.sig.funs g js, pkinds C [] pts, pkind C [] r with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
         | _, _, _ => false

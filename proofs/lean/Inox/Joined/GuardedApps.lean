@@ -339,11 +339,10 @@ theorem value_checks_closed {g : List Inst} {L : List LambdaEntry} {ts : List Ty
 
 /-- **The closure of a guarded body is admitted** where the closure of the body is admissible, at a
 type of functions, the guard is a pure predicate on the result and the parameters `xs` that type
-checks with instances that the program accepts, and the oracle admits the closures of the program.
-No name of `qs` is free in the body, and the free variables of the guard among `y` and
+checks with instances that the program accepts, the body is pure, and the oracle admits the closures of the
+program. No name of `qs` is free in the body, and the free variables of the guard among `y` and
 `xs`. -/
 theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
-    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
     {t : Ty} {ts : List Ty} {U : Ty} (ht : erase t = .FunctionType ts U)
     {cps0 cps : List Param} {ps qs xs : List Id} {y y0 : Id} {c p : Expr}
     (ha : admissible O P (O.lambdas P) t (.ClosureV cps0 c (.Env [] [])) = true)
@@ -354,9 +353,9 @@ theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
     (hps : param_ids cps0 = ps) (hqs : param_ids cps = qs) (hq : qs.Nodup) (hpl : ps.length = qs.length)
     (hxl : xs.length = qs.length) (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs)
     (hy0x : y0 ∉ xs) (hfc : ∀ x ∈ qs, occurs_free x c = false)
-    (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) :
+    (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) (hpc : pure_expr (program_sorts P) c = true) :
     admitted O P t (.ClosureV cps (guardWrap ps qs xs y y0 c p) (.Env [] [])) = true := by
-  obtain ⟨g, hg, hts0, hpc, hty⟩ := Inox.QEquiv.closed_checks hO hL ht ha
+  obtain ⟨g, hg, hts0, hty⟩ := Inox.QEquiv.closed_typed hO ht ha
   have hU : erase U = U := by
     have := erase_erase t
     rw [ht] at this
@@ -462,10 +461,8 @@ omit [AdmitsCaptured A O (.Program fs cs ss is eq ft)] in
 /-- **The guarded interpretation is admitted in the program of the guarded interpretations**, where
 the interpretation that it guards is admissible in `P` at a type of functions, the guard is a pure
 predicate on the result and the parameters `xs` that type checks with instances that `P` accepts,
-and the oracle admits the closures of `P`, whose lambdas are pure. -/
+and the oracle admits the closures of `P`, where the body of the interpretation is pure. -/
 theorem admitted_guardWrap_interp (hTW : AdmitsChecked O (.Program fs cs ss is eq ft))
-    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas (.Program fs cs ss is eq ft)) = true →
-      pure_expr ss b = true)
     {T t : Ty} {ts : List Ty} {U : Ty} (ht : erase t = .FunctionType ts U) {qs qs' xs : List Id}
     {y y0 : Id} {c p : Expr}
     (ha : admissible O (.Program fs cs ss is eq ft) (O.lambdas (.Program fs cs ss is eq ft)) t
@@ -476,12 +473,12 @@ theorem admitted_guardWrap_interp (hTW : AdmitsChecked O (.Program fs cs ss is e
     (hpp : pure_expr ss p = true) (hq : qs'.Nodup) (hpl : qs.length = qs'.length)
     (hxl : xs.length = qs'.length) (hpq : ∀ x ∈ qs, x ∉ qs') (hxq : ∀ x ∈ xs, x ∉ qs') (hy0 : y0 ∉ qs')
     (hy0x : y0 ∉ xs) (hfc : ∀ x ∈ qs', occurs_free x c = false)
-    (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) :
+    (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) (hpc : pure_expr ss c = true) :
     admitted O (.Program fs cs ss is' eq ft) t (interpClosure T qs' (guardWrap qs qs' xs y y0 c p)) = true := by
   rw [← hH.admitted, interpClosure_eq]
   rw [interpClosure_eq] at ha
-  exact admitted_guardWrap hH.sound.toSoundRest hTW hL ht ha hd (param_types_interpParams_eq _ hpl.symm) hg0 hp
-    hpp (param_ids_interpParams _ _) (param_ids_interpParams _ _) hq hpl hxl hpq hxq hy0 hy0x hfc hfv
+  exact admitted_guardWrap hH.sound.toSoundRest hTW ht ha hd (param_types_interpParams_eq _ hpl.symm) hg0 hp
+    hpp (param_ids_interpParams _ _) (param_ids_interpParams _ _) hq hpl hxl hpq hxq hy0 hy0x hfc hfv hpc
 
 end
 

@@ -273,7 +273,7 @@ noncomputable def oracle : Oracle := admitting fun _ _ _ => true
 
 theorem oracle_sound : oracle.Sound ∧
     oracle.TypingWF (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) :=
-  ⟨admitting_sound fun _ _ _ _ _ => rfl, admitting_typingWF (fun _ _ _ _ _ => rfl) fun _ _ => rfl⟩
+  ⟨admitting_sound fun _ _ _ _ _ => rfl, (admitting_typingWF (fun _ _ _ _ _ => rfl) fun _ _ => rfl).toTypingWF⟩
 
 /-- What the theorem asks can be satisfied by a program with bags of sets. -/
 theorem assumption : QuotientAssumption (RepP oracle_sound.1 oracle_sound.2) oracle prog

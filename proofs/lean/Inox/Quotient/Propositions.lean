@@ -33,7 +33,7 @@ open Inox.Semantics.Intended (resolveT resolveA resolveP)
 /-! ## How deep the propositions of an expression nest -/
 
 section
-variable (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat)
+variable (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat) (K : Id → Bool)
 
 mutual
 /-- The results of the expression are Booleans, or propositions that nest at most `k` deep, whose
@@ -42,19 +42,19 @@ functions of `B` have Boolean results, and the propositions of the others nest a
 def propE : Expr → Nat → Bool
   | .Forall ps b, k => match k with
     | 0 => false
-    | j + 1 => (param_types ps).all Q && hoE true S b && propE b j
+    | j + 1 => (param_types ps).all Q && hoE true S K b && propE b j
   | .PropAnd es, k | .PropOr es, k => match k with
     | 0 => false
-    | j + 1 => hoEs true S es && propEs es j
+    | j + 1 => hoEs true S K es && propEs es j
   | .PropNot a, k => match k with
     | 0 => false
-    | j + 1 => hoE true S a && propE a j
+    | j + 1 => hoE true S K a && propE a j
   | .PropImplies a b, k | .PropEquals a b, k => match k with
     | 0 => false
-    | j + 1 => hoE true S a && propE a j && (hoE true S b && propE b j)
+    | j + 1 => hoE true S K a && propE a j && (hoE true S K b && propE b j)
   | .PropIf a b c, k => match k with
     | 0 => false
-    | j + 1 => hoE true S a && propE a j && (hoE true S b && propE b j) && (hoE true S c && propE c j)
+    | j + 1 => hoE true S K a && propE a j && (hoE true S K b && propE b j) && (hoE true S K c && propE c j)
   | .Let _ _ b, k | .Assume _ b, k => propE b k
   | .IfExpr _ a b, k => propE a k && propE b k
   | .FunctionInvocation f _ _, k => B f || (match L f with | some j => decide (j ≤ k) | none => false)
@@ -72,19 +72,19 @@ def isProp : Expr → Bool
 
 /-- The propositions of the functions nest as deep as `L` says. -/
 def Props (P : Program) : Prop := ∀ f g xs ps pt r b k, L f = some k →
-  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → propE Q S B L b k = true
+  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → propE Q S B L K b k = true
 
 /-- A Boolean, or a proposition that nests at most `k` deep. -/
 def PropR (k : Nat) (r : Value) : Prop :=
-  (∃ b, r = .BoolV b) ∨ ∃ p env, r = .PropV p env ∧ isProp p = true ∧ propE Q S B L p k = true
+  (∃ b, r = .BoolV b) ∨ ∃ p env, r = .PropV p env ∧ isProp p = true ∧ propE Q S B L K p k = true
 end
 
 section
-variable {Q : Ty → Bool} {S B : Id → Bool} {L : Id → Option Nat}
+variable {Q : Ty → Bool} {S B : Id → Bool} {L : Id → Option Nat} {K : Id → Bool}
 
 mutual
-theorem propE_mono : ∀ {e : Expr} {k k' : Nat}, k ≤ k' → propE Q S B L e k = true →
-    propE Q S B L e k' = true := by
+theorem propE_mono : ∀ {e : Expr} {k k' : Nat}, k ≤ k' → propE Q S B L K e k = true →
+    propE Q S B L K e k' = true := by
   intro e k k' hk h
   cases e
   case Let x a b | Assume a b => simp only [propE] at h ⊢; exact propE_mono hk h
@@ -118,15 +118,15 @@ theorem propE_mono : ∀ {e : Expr} {k k' : Nat}, k ≤ k' → propE Q S B L e k
     · exact ⟨⟨⟨h.1.1.1, propE_mono (by omega) h.1.1.2⟩, h.1.2.1, propE_mono (by omega) h.1.2.2⟩,
         h.2.1, propE_mono (by omega) h.2.2⟩
   all_goals simpa only [propE] using h
-theorem propEs_mono : ∀ {es : List Expr} {k k' : Nat}, k ≤ k' → propEs Q S B L es k = true →
-    propEs Q S B L es k' = true
+theorem propEs_mono : ∀ {es : List Expr} {k k' : Nat}, k ≤ k' → propEs Q S B L K es k = true →
+    propEs Q S B L K es k' = true
   | [], _, _, _, _ => by simp only [propEs]
   | e :: es, _, _, hk, h => by
     simp only [propEs, Bool.and_eq_true] at h ⊢; exact ⟨propE_mono hk h.1, propEs_mono hk h.2⟩
 end
 
-theorem propEs_mem {k : Nat} : ∀ {es : List Expr}, propEs Q S B L es k = true →
-    ∀ e ∈ es, propE Q S B L e k = true
+theorem propEs_mem {k : Nat} : ∀ {es : List Expr}, propEs Q S B L K es k = true →
+    ∀ e ∈ es, propE Q S B L K e k = true
   | [], _, _, m => by cases m
   | _ :: _, h, e, m => by
     simp only [propEs, Bool.and_eq_true] at h
@@ -134,20 +134,20 @@ theorem propEs_mem {k : Nat} : ∀ {es : List Expr}, propEs Q S B L es k = true 
     · exact h.1
     · exact propEs_mem h.2 e m
 
-theorem PropR.mono {k k' : Nat} (hk : k ≤ k') {r : Value} : PropR Q S B L k r → PropR Q S B L k' r :=
+theorem PropR.mono {k k' : Nat} (hk : k ≤ k') {r : Value} : PropR Q S B L K k r → PropR Q S B L K k' r :=
   Or.imp id fun ⟨p, env, h1, h2, h3⟩ => ⟨p, env, h1, h2, propE_mono hk h3⟩
 
 /-! ## The results of evaluation -/
 
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int} {t : List TypeBinding}
-  (hB : Bools P B) (hL : Props Q S B L P)
+  (hB : Bools P B) (hL : Props Q S B L K P)
 include hB hL
 
-theorem call_props (hpred : 0 < n → ∀ e k env r, propE Q S B L e k = true →
-      eval_with O qa P true (n - 1) env e = .Ok r → PropR Q S B L k r) {f : Id} {k : Nat}
+theorem call_props (hpred : 0 < n → ∀ e k env r, propE Q S B L K e k = true →
+      eval_with O qa P true (n - 1) env e = .Ok r → PropR Q S B L K k r) {f : Id} {k : Nat}
     (hf : B f = true ∨ ∃ j, L f = some j ∧ j ≤ k) {tps : List Ty} {vs : List Value} {r : Value}
-    (h : call_with O qa P true n f tps t vs = .Ok r) : PropR Q S B L k r := by
+    (h : call_with O qa P true n f tps t vs = .Ok r) : PropR Q S B L K k r := by
   rcases hf with hf | ⟨j, hf, hj⟩
   · exact .inl (call_boolean hB (fun _ e env r he h => eval_boolean hB he h) hf h)
   rw [call_with] at h
@@ -165,13 +165,13 @@ theorem call_props (hpred : 0 < n → ∀ e k env r, propE Q S B L e k = true �
     all_goals cases h
   all_goals cases h
 
-theorem eval_props_step (hpred : 0 < n → ∀ e k env r, propE Q S B L e k = true →
-      eval_with O qa P true (n - 1) env e = .Ok r → PropR Q S B L k r) : ∀ (e : Expr) (k : Nat)
-    (env : Env) (r : Value), propE Q S B L e k = true → eval_with O qa P true n env e = .Ok r →
-      PropR Q S B L k r := by
+theorem eval_props_step (hpred : 0 < n → ∀ e k env r, propE Q S B L K e k = true →
+      eval_with O qa P true (n - 1) env e = .Ok r → PropR Q S B L K k r) : ∀ (e : Expr) (k : Nat)
+    (env : Env) (r : Value), propE Q S B L K e k = true → eval_with O qa P true n env e = .Ok r →
+      PropR Q S B L K k r := by
   intro e k env r hb h
   have node : isProp e = true → eval_with O qa P true n env e = .Ok (.PropV e (capture env e)) →
-      PropR Q S B L k r := fun h1 h2 => by
+      PropR Q S B L K k r := fun h1 h2 => by
     rw [h2] at h; cases h; exact .inr ⟨_, _, rfl, h1, hb⟩
   cases e
   case Let x a b | Assume a b =>
@@ -202,13 +202,13 @@ theorem eval_props_step (hpred : 0 < n → ∀ e k env r, propE Q S B L e k = tr
 termination_by e => sizeOf e
 
 theorem eval_props_k : ∀ (m : Nat) (n : Int), n.toNat ≤ m → ∀ (e : Expr) (k : Nat) (env : Env)
-    (r : Value), propE Q S B L e k = true → eval_with O qa P true n env e = .Ok r → PropR Q S B L k r
+    (r : Value), propE Q S B L K e k = true → eval_with O qa P true n env e = .Ok r → PropR Q S B L K k r
   | 0, _, hk => eval_props_step hB hL fun hn => absurd hk (by omega)
   | m + 1, n, hk => eval_props_step hB hL fun _ => eval_props_k m (n - 1) (by omega)
 
 /-- The propositions that the expression builds nest as its code does. -/
-theorem eval_props {e : Expr} {k : Nat} {env : Env} {r : Value} (he : propE Q S B L e k = true)
-    (h : eval_with O qa P true n env e = .Ok r) : PropR Q S B L k r :=
+theorem eval_props {e : Expr} {k : Nat} {env : Env} {r : Value} (he : propE Q S B L K e k = true)
+    (h : eval_with O qa P true n env e = .Ok r) : PropR Q S B L K k r :=
   eval_props_k hB hL _ n (Nat.le_refl _) e k env r he h
 
 end
@@ -274,14 +274,14 @@ theorem noFn_params {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.S
 
 section
 variable {O O' : Oracle} {P P0 P0' : Program} (hT : O.TypingWF P0) (hT' : O'.TypingWF P0')
-  (hr : SameRest O O') (hO : O.SoundRest) {S U B : Id → Bool} (hS : Clean P true S)
-  (hU : Clean P false U) (hE : EqsIn P U) (hSU : ∀ f, S f = true → U f = true)
+  (hr : SameRest O O') (hO : O.SoundRest) {S U B K : Id → Bool} (hS : Clean P true S K)
+  (hU : Clean P false U K) (hE : EqsIn P U) (hSU : ∀ f, S f = true → U f = true)
 include hr hO hS hU hE hSU
 
 /-- The evaluations of an expression with both oracles have related results, whatever is assumed. -/
 theorem evals_vr (qa qa' : Question → Bool) (n : Int) {t t' : List TypeBinding}
-    {vs ws : List Binding} {e : Expr} (he : hoE true S e = true) (hv : REnv (VRg true S) vs ws) :
-    RR (VRg true S) (eval_with O qa P true n (.Env t vs) e)
+    {vs ws : List Binding} {e : Expr} (he : hoE true S K e = true) (hv : REnv (VRg true S K) vs ws) :
+    RR (VRg true S K) (eval_with O qa P true n (.Env t vs) e)
       (eval_with O' qa' P true n (.Env t' ws) e) := by
   rw [← hr.evals, eval_with_eq, eval_with_eq]
   exact eval_vr (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa')
@@ -291,8 +291,8 @@ open Classical in
 /-- Something holds of a result of the expression for both oracles or for none, if it holds alike of
 related results. -/
 theorem evals_same {φ ψ : Value → Bool} {qa qa' : Question → Bool} {t t' : List TypeBinding}
-    {vs ws : List Binding} {e : Expr} (he : hoE true S e = true) (hv : REnv (VRg true S) vs ws)
-    (h : ∀ n r r', eval_with O qa P true n (.Env t vs) e = .Ok r → VRg true S r r' → φ r = ψ r') :
+    {vs ws : List Binding} {e : Expr} (he : hoE true S K e = true) (hv : REnv (VRg true S K) vs ws)
+    (h : ∀ n r r', eval_with O qa P true n (.Env t vs) e = .Ok r → VRg true S K r r' → φ r = ψ r') :
     (∃ (n : Int) (r : Value), (decide (eval_with O qa P true n (.Env t vs) e = .Ok r) && φ r) = true) ↔
       ∃ (n : Int) (r : Value),
         (decide (eval_with O' qa' P true n (.Env t' ws) e = .Ok r) && ψ r) = true := by
@@ -308,31 +308,31 @@ theorem evals_same {φ ψ : Value → Bool} {qa qa' : Question → Bool} {t t' :
     | Ok r => rw [h3] at this; exact ⟨n, r, h3, (h n r r' h3 this).symm ▸ h2⟩
     | _ => rw [h3] at this; exact this.elim
 
-variable {Q : Ty → Bool} {L : Id → Option Nat} (hB : Bools P B) (hL : Props Q S B L P)
+variable {Q : Ty → Bool} {L : Id → Option Nat} (hB : Bools P B) (hL : Props Q S B L K P)
 
 omit hr hO hS hU hE hSU in
 /-- Both oracles answer alike whether related propositions that nest `k` deep hold, and fail. -/
-def NodeBoth (O O' : Oracle) (P : Program) (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat)
+def NodeBoth (O O' : Oracle) (P : Program) (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat) (K : Id → Bool)
     (k : Nat) : Prop :=
   ∀ {p : Expr} {t t' : List TypeBinding} {vs ws : List Binding}, isProp p = true →
-    propE Q S B L p k = true → REnv (VRg true S) vs ws →
+    propE Q S B L K p k = true → REnv (VRg true S K) vs ws →
       BothAt O O' (.prop_holds P (.Env t vs) p) (.prop_holds P (.Env t' ws) p) ∧
         BothAt O O' (.prop_fails P (.Env t vs) p) (.prop_fails P (.Env t' ws) p)
 
 omit hr hO hS hU hE hSU in
 /-- The same of expressions whose results are such propositions. -/
-def HoldsBoth (O O' : Oracle) (P : Program) (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat)
+def HoldsBoth (O O' : Oracle) (P : Program) (Q : Ty → Bool) (S B : Id → Bool) (L : Id → Option Nat) (K : Id → Bool)
     (k : Nat) : Prop :=
-  ∀ {e : Expr} {t t' : List TypeBinding} {vs ws : List Binding}, hoE true S e = true →
-    propE Q S B L e k = true → REnv (VRg true S) vs ws →
+  ∀ {e : Expr} {t t' : List TypeBinding} {vs ws : List Binding}, hoE true S K e = true →
+    propE Q S B L K e k = true → REnv (VRg true S K) vs ws →
       BothAt O O' (.holds P (.Env t vs) e) (.holds P (.Env t' ws) e) ∧
         BothAt O O' (.fails P (.Env t vs) e) (.fails P (.Env t' ws) e)
 
 omit hr hO hS hU hE hSU in
 /-- Related results hold and fail alike. -/
-theorem results_same {k : Nat} (h : NodeBoth O O' P Q S B L k) {qa qa' : Question → Bool}
-    (h1 : O.ConsistentC qa) (h2 : O'.ConsistentC qa') {r r' : Value} (hr : PropR Q S B L k r)
-    (hv : VRg true S r r') : value_holds_with O qa P r = value_holds_with O' qa' P r' ∧
+theorem results_same {k : Nat} (h : NodeBoth O O' P Q S B L K k) {qa qa' : Question → Bool}
+    (h1 : O.ConsistentC qa) (h2 : O'.ConsistentC qa') {r r' : Value} (hr : PropR Q S B L K k r)
+    (hv : VRg true S K r r') : value_holds_with O qa P r = value_holds_with O' qa' P r' ∧
       value_fails_with O qa P r = value_fails_with O' qa' P r' := by
   rcases hr with ⟨b, rfl⟩ | ⟨p, env, rfl, hp, hk⟩
   · cases hv; exact ⟨rfl, rfl⟩
@@ -344,7 +344,7 @@ theorem results_same {k : Nat} (h : NodeBoth O O' P Q S B L k) {qa qa' : Questio
 
 include hT hT' hB hL
 
-theorem holds_both {k : Nat} (h : NodeBoth O O' P Q S B L k) : HoldsBoth O O' P Q S B L k := by
+theorem holds_both {k : Nat} (h : NodeBoth O O' P Q S B L K k) : HoldsBoth O O' P Q S B L K k := by
   intro e t t' vs ws he hk hv
   constructor
   · refine both_dep hT hT' fun qa qa' h1 h2 => ?_
@@ -357,10 +357,10 @@ theorem holds_both {k : Nat} (h : NodeBoth O O' P Q S B L k) : HoldsBoth O O' P 
       (results_same h h1 h2 (eval_props hB hL hk h3) h4).2
 
 omit hT hT' hr hO hS hU hE hSU hB hL in
-theorem list_same {k : Nat} (h : HoldsBoth O O' P Q S B L k) {qa qa' : Question → Bool}
+theorem list_same {k : Nat} (h : HoldsBoth O O' P Q S B L K k) {qa qa' : Question → Bool}
     (h1 : O.ConsistentC qa) (h2 : O'.ConsistentC qa') {t t' : List TypeBinding} {vs ws : List Binding}
-    (hv : REnv (VRg true S) vs ws) : ∀ {es : List Expr}, hoEs true S es = true →
-      propEs Q S B L es k = true →
+    (hv : REnv (VRg true S K) vs ws) : ∀ {es : List Expr}, hoEs true S K es = true →
+      propEs Q S B L K es k = true →
         (all_hold_with O qa P (.Env t vs) es = all_hold_with O' qa' P (.Env t' ws) es ∧
           some_holds_with O qa P (.Env t vs) es = some_holds_with O' qa' P (.Env t' ws) es) ∧
         some_fails_with O qa P (.Env t vs) es = some_fails_with O' qa' P (.Env t' ws) es ∧
@@ -410,11 +410,11 @@ theorem bound_both {ps : List Param} (hp : (param_types ps).all Q = true) {t t' 
 
 /-- Related propositions that nest one level deeper than those that both oracles answer alike are
 answered alike. -/
-theorem node_step {k : Nat} (h0 : NodeBoth O O' P Q S B L k) : NodeBoth O O' P Q S B L (k + 1) := by
-  have h : HoldsBoth O O' P Q S B L k := holds_both hT hT' hr hO hS hU hE hSU hB hL h0
+theorem node_step {k : Nat} (h0 : NodeBoth O O' P Q S B L K k) : NodeBoth O O' P Q S B L K (k + 1) := by
+  have h : HoldsBoth O O' P Q S B L K k := holds_both hT hT' hr hO hS hU hE hSU hB hL h0
   intro p t t' vs ws hp hk hv
   have cap : ∀ e, ∃ vs' ws', capture (.Env t vs) e = .Env t vs' ∧
-      capture (.Env t' ws) e = .Env t' ws' ∧ REnv (VRg true S) vs' ws' :=
+      capture (.Env t' ws) e = .Env t' ws' ∧ REnv (VRg true S K) vs' ws' :=
     fun e => ⟨_, _, rfl, rfl, renv_sort (renv_trim e [] hv)⟩
   cases p <;> simp only [isProp, Bool.false_eq_true] at hp <;>
     simp only [propE, Bool.and_eq_true] at hk
@@ -449,7 +449,7 @@ theorem node_step {k : Nat} (h0 : NodeBoth O O' P Q S B L k) : NodeBoth O O' P Q
         (.params_have_types P (capture (.Env t' ws) (.Forall ps (.BooleanLiteral true))) xs ps) :=
       fun xs => bound_both hT hT' hr hO hW hI hQ hk.1.1
     have self : ∀ {xs}, O.params_have_types P (capture (.Env t vs) (.Forall ps (.BooleanLiteral true)))
-        xs ps = true → RVs (VRg true S) xs xs := fun {xs} hx =>
+        xs ps = true → RVs (VRg true S K) xs xs := fun {xs} hx =>
       rvs_self fun v m => (noFn_params hT hO hW (tys := t) hx (fun u hu => by
         have := hQ u (List.all_eq_true.1 hk.1.1 u hu)
         rw [closed_resolve this.1, erase_simple _ (detB_simple this.2)]; exact this.2) v m).vr
@@ -503,7 +503,7 @@ theorem node_step {k : Nat} (h0 : NodeBoth O O' P Q S B L k) : NodeBoth O O' P Q
           simp only [b.eq h1 h2]
         | _ => simp
 
-theorem node_both : ∀ k, NodeBoth O O' P Q S B L k
+theorem node_both : ∀ k, NodeBoth O O' P Q S B L K k
   | 0 => by
     intro hp hk _
     rename_i p _ _ _ _ _
@@ -524,9 +524,9 @@ theorem inv_both {f : Id} (hf : S f = true) (hf' : B f = true ∨ ∃ k, L f = s
   have ev := fun n => call_vr (gd := true) (gd' := true) (n := n) (t := tys) (t' := tys') hS
     (fun _ => eval_vr (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa')
       hU hE hS hSU (n - 1)) hf (tps := tps) (tps' := tps')
-    (.cons (hv.vr (H := fun b => hoE true S b = true)) .nil)
+    (.cons (hv.vr (H := fun b => hoE true S K b = true)) .nil)
   simp only [← call_with_eq] at ev
-  have val : ∀ {n r r'}, call_with O qa P true n f tps tys [v] = .Ok r → VRg true S r r' →
+  have val : ∀ {n r r'}, call_with O qa P true n f tps tys [v] = .Ok r → VRg true S K r r' →
       value_holds_with O qa P r = value_holds_with O' qa' P r' := fun h3 h4 =>
     (results_same (node_both hT hT' hr hO hS hU hE hSU hB hL hW hI hQ k) h1 h2
       (call_props hB hL (fun _ _ _ _ _ he h => eval_props hB hL he h) hk h3) h4).1
@@ -548,9 +548,9 @@ end
 and quantify over types of `Q`, hold for all oracles or for none, if those of the sorts of these types
 do. -/
 theorem invDet_props {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.SoundRest)
-    {S U B : Id → Bool} (hS : Clean P true S) (hU : Clean P false U) (hE : EqsIn P U)
+    {S U B : Id → Bool} (hS : Clean P true S K) (hU : Clean P false U K) (hE : EqsIn P U)
     (hSU : ∀ f, S f = true → U f = true) {Q : Ty → Bool} {L : Id → Option Nat} (hB : Bools P B)
-    (hL : Props Q S B L P) {W V : Id → List Ty → Bool} (hW : DetFields O P W) (hI : InvDet O P W)
+    (hL : Props Q S B L K P) {W V : Id → List Ty → Bool} (hW : DetFields O P W) (hI : InvDet O P W)
     (hQ : ∀ t, Q t = true → closedT t = true ∧ detB W t = true) (hV : DetFields O P V)
     (hf : ∀ s θ n xs f eq, V s θ = true → lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) →
       B f = true ∨ ∃ k, L f = some k) : InvDet O P V := by

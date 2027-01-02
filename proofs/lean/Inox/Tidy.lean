@@ -29,16 +29,18 @@ open Inox.Semantics Inox.Bags
 section
 variable {O : Oracle} {P : Program} {N : Names} {ow : Ty → Bool}
 
-/-- The tidy results of functions: results that relate by `RR` and are tidy at the type `u`. -/
+/-- The tidy results of functions: results that relate by `RR` and are tidy at the type `u`, at arguments of `Ar`. -/
 theorem _root_.Inox.FnTyping.ApplyAlike.tidy {Ps : Program} {RA : List Value → List Value → Prop}
     {RR : Value → Value → Prop} {f f' : Value} {u : Ty} (h : Inox.FnTyping.ApplyAlike O Ps P RA RR f f')
-    (ht : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f' vs = .Ok r → Tidy O P N ow u r) :
-    Inox.FnTyping.ApplyAlike O Ps P RA (fun r r' => RR r r' ∧ Tidy O P N ow u r') f f' := by
+    {Ar : List Value → Prop}
+    (ht : ∀ qa, O.ConsistentC qa → ∀ vs n r, Ar vs → apply_with O qa P true n f' vs = .Ok r → Tidy O P N ow u r) :
+    Inox.FnTyping.ApplyAlike O Ps P (fun vs vs' => RA vs vs' ∧ Ar vs') (fun r r' => RR r r' ∧ Tidy O P N ow u r')
+      f f' := by
   refine ⟨fun vs vs' hr n r e qa hqa => ?_, fun vs vs' hr qa hqa n r' e => ?_⟩
-  · obtain ⟨m, r', e', h'⟩ := h.fwd vs vs' hr n r e qa hqa
-    exact ⟨m, r', e', h', ht qa hqa vs' m r' e'⟩
-  · obtain ⟨m, r, e', h'⟩ := h.back vs vs' hr qa hqa n r' e
-    exact ⟨m, r, e', h', ht qa hqa vs' n r' e⟩
+  · obtain ⟨m, r', e', h'⟩ := h.fwd vs vs' hr.1 n r e qa hqa
+    exact ⟨m, r', e', h', ht qa hqa vs' m r' hr.2 e'⟩
+  · obtain ⟨m, r, e', h'⟩ := h.back vs vs' hr.1 qa hqa n r' e
+    exact ⟨m, r, e', h', ht qa hqa vs' n r' hr.2 e⟩
 
 end
 

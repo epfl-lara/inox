@@ -41,11 +41,13 @@ theorem noTyLam_noTy {ps : List Param} {b : Expr} (h : noTyLam ps b = true) :
   simpa only [Inox.TypeSubst.esubst, Expr.Lambda.injEq] using this
 
 /-- The lambdas with a pure body and declared types of the variables that they capture and of the
-parameters that the body reads, which name no type parameters. -/
-def pureParts (ss : List ADTSort) (nt : Bool) : Parts where
+parameters that the body reads, which name no type parameters, and the assumptions about values that evaluation
+tells apart. -/
+def pureParts (cs : List Constructor) (ss : List ADTSort) (nt : Bool) : Parts where
   call _ := true
   ctor _ := true
   prop := true
+  asm := eqVars cs ss
   unint := true
   lam Γ ps b := pure_expr ss b && reads_declared ss ps b && (nt || noTyLam ps b) &&
     Γ.all fun p => !occurs_free p.1 (.Lambda ps b) || declared_type ss (erase p.2)
@@ -53,15 +55,24 @@ def pureParts (ss : List ADTSort) (nt : Bool) : Parts where
 /-- The lambdas that the evaluation of `e` comes to are of `pureParts`. -/
 def lamsPure (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Bool :=
-  partsOk (pureParts ss σ.isEmpty) (tcE cs ss GT σ) Γ e
+  partsOk (pureParts cs ss σ.isEmpty) (tcE cs ss GT σ) Γ e
+
+/-- The lambdas of `pureParts` have pure bodies. -/
+theorem pureParts_lam {cs : List Constructor} {ss : List ADTSort} {nt : Bool} {Γ : List (Id × Ty)} {ps : List Param}
+    {b : Expr} (h : (pureParts cs ss nt).lam Γ ps b = true) : pure_expr ss b = true := by
+  simp only [pureParts, Bool.and_eq_true] at h
+  exact h.1.1.1
 
 /-- An expression that type checks is of `lamsPure` with any instances that extend those of the type check. -/
 theorem lamsPure_mono {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)}
     (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) :
     lamsPure (pCs P) (pSs P) GT' σ Γ e = true :=
-  partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
-    fun _ _ _ hm => partsOk_lam (hm.back hA hT).1 h
+  partsOk_of_lams_asms (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+    (fun _ _ _ hm => partsOk_lam (hm.back hA hT).1 h) fun Δ p hp => by
+      rcases partsOk_asm (hp.back hA hT) h with h | ⟨Θ, ps, b, h, hb⟩
+      · exact h
+      · exact absurd (pureParts_lam h) (by simp [not_assumed_of_pure hb.assumed])
 
 theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy Γ x = some T → (x, T) ∈ Γ
   | [], h => by simp [ibVarTy] at h
@@ -76,6 +87,11 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     (hAd : AdmitsPure O P) (hE : AskEv (.admitted O P))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
+  refine ⟨?_, fun Δ p hp _ => .inl ?_⟩
+  rotate_left
+  · rcases partsOk_asm hp h with h | ⟨Θ, ps, b, h, hb⟩
+    · exact eqVarsE_of h
+    · exact absurd (pureParts_lam h) (by simp [not_assumed_of_pure hb.assumed])
   obtain ⟨GT', hGT, hA⟩ := hGT
   intro Δ ps b hm U hb tys vs hag hT hbd hval
   replace hb := tcE_mono hA _ _ _ hb
@@ -94,7 +110,8 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
-  rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
+  obtain ⟨GT2, hGT, -, hb⟩ := tcE_noTyParams hO hGT hag tyAgree_nil hn2 hb
+  rw [hps σ, ← hps []] at hb
   rw [hps σ, ← hps []]
   refine (hAd.cloAsk hp ?_).imp (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
     (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))

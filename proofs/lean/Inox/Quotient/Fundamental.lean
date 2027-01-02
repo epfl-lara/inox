@@ -343,11 +343,16 @@ theorem fconstruct_ok {env : Env} {c : Id} {tps : List Ty} {xs : List Value} {v 
   · split at h <;> try cases h
     next hz =>
     rw [(fcall_mono_allA hO hA (Int.le_refl n) _ _ _ _).ok hz]
-    exact h
+    dsimp only
+    split at h <;> try cases h
+    · rfl
+    · split at h <;> cases h
+      next ha => simp only [hA.2 _ _ _ ha]
 
 include hO hD hC hA ih in
-/-- A data value whose invariant is checked is constructed in both evaluations. -/
-theorem construct_ok {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : Id}
+/-- A data value whose invariant is checked is constructed in both evaluations, where the
+propositions that invariants give have the truth that `A` gives them (`Truths`). -/
+theorem construct_ok (hT : Truths D O P Rep Te A G') {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : Id}
     {tps : List Ty} {xs ys : List Value} {T : ST} {v : Value} (ht : Te tys tys')
     (hi : InvOk D P tys c tps T)
     (hr : R D O P Rep Te T (.ADTV c (tag O tys tps) xs) (.ADTV c (tag O tys tps) ys))
@@ -381,7 +386,8 @@ theorem construct_ok {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : 
     next z hz =>
     obtain ⟨w, hw, r⟩ := call hsig ht (.cons hr .nil) hz
     have fin : ∀ w, Ev (fun m => fcall G' O (.Program fs cs ss is eqm ft) m inv tps tys'
-        [.ADTV c (tag O tys tps) ys]) w → (w = .BoolV true ∨ ∃ t e, w = .PropV t e) →
+        [.ADTV c (tag O tys tps) ys]) w →
+        (w = .BoolV true ∨ ∃ t e, w = .PropV t e ∧ (asmC G' O (.Program fs cs ss is eqm ft)).as e t = some true) →
         Ev (fun m => fconstruct G' O (.Program fs cs ss is eqm ft) m (.Env tys' vs') c tps ys)
           (.ADTV c (tag O tys tps) ys) := by
       intro w hw h
@@ -390,14 +396,18 @@ theorem construct_ok {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : 
       rw [fconstructA]
       simp only [env_types, hk, hs, tag, hg]
       rw [e]
-      rcases h with rfl | ⟨t, e, rfl⟩ <;> rfl
+      rcases h with rfl | ⟨t, e, rfl, ha⟩
+      · rfl
+      · simp only [ha]
     rcases hU with rfl | rfl
     · obtain ⟨b, rfl, rfl⟩ := r_bool hO r
       cases b with
       | false => cases h
       | true => cases h; exact ⟨rfl, fin _ hw (.inl rfl)⟩
-    · obtain ⟨e, _, _, _, _, _, rfl, rfl, -⟩ := r_prop_inv r
-      cases h; exact ⟨rfl, fin _ hw (.inr ⟨_, _, rfl⟩)⟩
+    · obtain ⟨e, _, _, _, _, _, rfl, rfl, hj, hte, hev⟩ := r_prop_inv r
+      dsimp only at h
+      split at h <;> cases h
+      next ha => exact ⟨rfl, fin _ hw (.inr ⟨_, _, rfl, hT.as hj (.inr rfl) hte hev ha⟩)⟩
 
 /-- The value that a constructor builds. -/
 theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding} {c : Id}
@@ -412,7 +422,10 @@ theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding}
   split at h <;> try cases h
   · rfl
   · split at h <;> try cases h
-    split at h <;> cases h <;> rfl
+    split at h
+    · cases h; rfl
+    · split at h <;> cases h; rfl
+    · cases h
 
 include hO hD hC hA in
 /-- An instance of a template that satisfies a law has related values in two evaluations where the
@@ -667,13 +680,13 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     next xs hxs =>
     obtain ⟨ys, h1, r⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
     have r1 := r_raw hc hq hF r
-    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r1 hv
+    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih hT ht hi r1 hv
     obtain ⟨v1, v2⟩ : InvHolds O P _ _ xs ∧ InvHolds O P _ _ ys := by
       rcases hC.inv with ⟨left, refl, inv⟩ | inv
       · obtain ⟨m, hm⟩ := h2.at
         have v2 := inv hm
         rw [← hD.tag ht] at v2
-        obtain ⟨m, hm⟩ := (construct_ok (vs' := vs) hO hD hC hA ih (refl _) hi (left r1) hv).2.at
+        obtain ⟨m, hm⟩ := (construct_ok (vs' := vs) hO hD hC hA ih hT (refl _) hi (left r1) hv).2.at
         exact ⟨inv hm, v2⟩
       · exact inv hi r1 (fconstruct_ok hO hA hv)
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by rw [fevalA, e1]; exact e2,
@@ -704,7 +717,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     cases hxs
     obtain ⟨y, h1, r⟩ := (ihe he).1 x hx
     have r := r_abs (D := D) (Te := Te) hO hc hq (r_rep.1 r)
-    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r hv
+    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih hT ht hi r hv
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by
       rw [fevalA, feval_listA, e1]; dsimp only; rw [feval_listA]; exact e2, r⟩
   | ctorR hc hl _ hi ihe =>
@@ -714,7 +727,7 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     next xs hxs =>
     obtain ⟨ys, h1, r⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
     have r := (r_rep (D := D) (Te := Te)).2 (hC.ctor hc r (fconstruct_ok hO hA hv))
-    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r hv
+    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih hT ht hi r hv
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by rw [fevalA, e1]; exact e2, r⟩
   | same _ hr ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
@@ -941,6 +954,11 @@ theorem truths_depth : ∀ d : Depth, Truths D O P Rep Te (asmD G O P d) G'
       exact asmC_as_of_capture hO hN
 
 end
+
+/-- The quantifiers and assumptions have the same truth in related environments. -/
+theorem truths_asmC (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
+    (hC : Calls D O P Rep Te G G') : Truths D O P Rep Te (asmC G O P) G' :=
+  truths_depth hO hL hD hC (dstar G O P)
 
 /-- Two evaluations of a checked expression in related environments, with graphs whose answers
 are related, have related results and the same truth. -/

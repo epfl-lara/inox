@@ -257,6 +257,11 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
     assert(rules(Forall(Seq(i.toVal, j.toVal), GreaterThan(i, int(0)))) == Seq("unused"))
   }
 
+  test("A quantifier that binds a name of the quantifier around it is not merged into it") {
+    // `forall i, i. i < y` would bind `i` twice
+    assert(!rules(Forall(Seq(i.toVal), Forall(Seq(i.toVal), LessThan(i, y)))).contains("merge"))
+  }
+
   test("Variables of types that may be empty are not dropped") {
     val a = Variable.fresh("a", TypeParameter.fresh("T"))
     assert(rules(Forall(Seq(i.toVal, a.toVal), GreaterThan(i, int(0)))) == Seq())
@@ -338,8 +343,12 @@ class SimplificationRecorderSuite extends AnyFunSuite with DatastructureUtils {
   }
 
   test("Unused variables of types that the checker doesn't know to have values are dropped by another rule") {
+    // a dependent function of strings, whose closures the checker doesn't know to be admitted
+    val pi = Variable.fresh("pi", PiType(Seq(ValDef.fresh("a", IntegerType())), StringType()))
+    assert(rules(Forall(Seq(i.toVal, pi.toVal), GreaterThan(i, int(0)))) == Seq("drop-variables"))
+    // the checker knows that floating-point numbers have values
     val fl = Variable.fresh("fl", Float32Type())
-    assert(rules(Forall(Seq(i.toVal, fl.toVal), GreaterThan(i, int(0)))) == Seq("drop-variables"))
+    assert(rules(Forall(Seq(i.toVal, fl.toVal), GreaterThan(i, int(0)))) == Seq("unused"))
   }
 
   test("Finite sets and maps are built by a step of matchers") {

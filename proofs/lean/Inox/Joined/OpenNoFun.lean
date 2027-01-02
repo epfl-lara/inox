@@ -352,9 +352,9 @@ theorem open_mono : ∀ (n : Nat) {T : Ty} {e1 e2 : List TypeBinding}, MonoTy O 
     clear hs
     induction ts with
     | nil => exact .nil
-    | cons t ts iht =>
+    | cons t ts ihs2 =>
       exact .cons (low ⟨hE.erased.resolve hO _, ih t List.mem_cons_self⟩)
-        (iht (fun t h => ‹∀ t' ∈ _, MonoTy O Q ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
+        (ihs2 (fun t h => ‹∀ t' ∈ _, MonoTy O Q ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
 
 end
 
@@ -428,9 +428,9 @@ theorem open_noFun (hO : O.Sound) (hT : O.Answered) {ok : Id → Bool} (hS : Era
     clear hv hs
     induction ts with
     | nil => exact .nil
-    | cons t ts iht =>
+    | cons t ts ihs2 =>
       exact .cons ⟨by rw [r0, r0, erase_erase], fun vars v _ hv => ih t List.mem_cons_self vars v hv⟩
-        (iht (fun t h => ‹∀ t' ∈ _, NoFunTy ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
+        (ihs2 (fun t h => ‹∀ t' ∈ _, NoFunTy ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
 
 /-- Open typings of arguments are ones at erased types that satisfy one each of `open_erase` and `open_noFun`. -/
 theorem open_wider (hO : O.Sound) (hTW : O.TypingWF Q) {ok : Id → Bool} (hS : ErasedSorts O Q ok) :

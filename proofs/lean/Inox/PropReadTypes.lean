@@ -49,8 +49,7 @@ def headTy : Expr → Option Ty
   | .FPIsZero _ | .FPIsInfinite _ | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _
   | .FPIsNormal _ | .FPIsSubnormal _ => some .BooleanType
   | .PropAnd _ | .PropOr _ | .PropImplies .. | .PropNot _ | .PropEquals .. | .PropIf ..
-  | .PropAssume .. | .Forall .. | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. =>
-    some .PropType
+  | .Forall .. | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. => some .PropType
   | .StringConcat .. | .SubString .. => some .StringType
   | .StringLength _ | .BVToInt _ | .MultiplicityInBag .. => some .IntegerType
   | .IntToBV w s _ => some (.BVType s w)
@@ -75,7 +74,8 @@ def binOps : Expr → Option (Expr × Expr)
 /-- The operand of an operation of one operand of the type of its result, and the body of an
 assumption. -/
 def unOp : Expr → Option Expr
-  | .UMinus a | .BVNot a | .FPUMinus a | .FPAbs a | .FPRound _ a | .Sqrt _ a | .Assume _ a => some a
+  | .UMinus a | .BVNot a | .FPUMinus a | .FPAbs a | .FPRound _ a | .Sqrt _ a | .Assume _ a
+  | .PropAssume _ a => some a
   | _ => none
 
 mutual

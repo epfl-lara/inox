@@ -79,7 +79,7 @@ def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
 theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
     (hA : O.AdmitsAll P)
     (lams : List (List Param × Expr × List Param)) : O.AdmitsLams P lams :=
-  fun _ _ _ _ _ _ _ _ _ _ h _ _ _ => by rw [hT.admitted _ _ _ _ (.inl hA)]; exact h
+  fun _ _ _ _ _ _ _ _ _ _ h _ _ _ => by rw [hT.admitted hA.noOpaque _ _ _ _ (.inl (.inl hA))]; exact h
 
 theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
     {lams lams' : List (List Param × Expr × List Param)} (h : O.AdmitsLams P lams')

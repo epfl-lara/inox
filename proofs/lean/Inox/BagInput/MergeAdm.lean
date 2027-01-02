@@ -89,6 +89,25 @@ theorem merge_not_held {Q : Program} {wide : Ty → Bool} {T : Ty} (h : mergeKey
     cases T <;> simp only [MergeTyped.keyTy, Bool.false_eq_true] at h <;> cases hh
   · exact not_held_fo h
 
+/-- The types of `exactSet` hold no datatype of the encoder, and their kinds are those of `kindOf`: those of
+`exactFns C` by `fnsCheck` and `fnsForwardCheck`, those of `pastFns` by definition. -/
+theorem exactSet_kind (hok : C.Ok) (hfc : fnsForwardCheck C = true) {T : Ty} {k : Kind}
+    (hm0 : (T, k) ∈ exactSet C R0) : noBag C.names T = true ∧ kindOf (K_of C) T = k := by
+  rcases hm0 with hm0 | ⟨-, -, -, hnb, hk⟩
+  · have hm := exactFns_sub _ hm0
+    have hG := hok.2.2.2.2.2
+    simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
+    refine ⟨(hG _ hm).1.1, ?_⟩
+    have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
+    simp only [Bool.and_eq_true, fnKindIn] at hki
+    obtain ⟨-, hki⟩ := hki
+    split at hki
+    · rename_i k' hk'
+      rw [← kindEq_eq hki]
+      exact pkind_kind C _ _ hk'
+    · cases hki
+  · exact ⟨hnb, hk.symm⟩
+
 open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
 encode to themselves. -/
@@ -101,19 +120,17 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
     MergeAdm (varOracle O C R0 Re Ls) Re.program K V := by
   intro m a b hma hmb hab
   show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-    (sigOf C) (exactFns C) Re.program _ _ = true
+    (sigOf C) (exactSet C R0) Re.program _ _ = true
   unfold encAdmits
   split
   · next h =>
     obtain ⟨-, T, k, hm0, e⟩ := h
-    have hm := exactFns_sub _ hm0
+    obtain ⟨hnbT, hk⟩ := exactSet_kind hok hfc hm0
     have hee : encTy C.names (mergeFnTy K V) = mergeFnTy K V := by
       simp [mergeFnTy, encTy, encTys, hK.enc, hV.enc]
     have hnb : noBag C.names (mergeFnTy K V) = true := by
       simp [mergeFnTy, noBag, noBags, hK.noBag, hV.noBag]
-    have hG := hok.2.2.2.2.2
-    simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
-    have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG _ hm).1.1 hnb (by rw [hee, e])
+    have hT : T = mergeFnTy K V := encTy_inj (N := C.names) hnbT hnb (by rw [hee, e])
     subst hT
     obtain ⟨_, _, _, hK'⟩ := hK.key
     obtain ⟨_, hV'⟩ := hV.val
@@ -123,15 +140,6 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
     have had := FnTyping.typed_admitted hO hTA hty
     rw [env_types, Inox.Bridge.resolve_empty hO] at had
     refine decide_eq_true ⟨_, k, _, hm0, e, had, .of_typed (by simp only [erase, erase_all, hK.erase, hV.erase]) hty, ?_⟩
-    have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
-      have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
-      simp only [Bool.and_eq_true, fnKindIn] at hki
-      obtain ⟨-, hki⟩ := hki
-      split at hki
-      · rename_i k' hk'
-        rw [← kindEq_eq hki]
-        exact pkind_kind C _ _ hk'
-      · cases hki
     have hgt : instances_ok R0.program [] [] = true := by simp [instances_ok]
     obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil_of hel (hfit _ hgt) hO
     have hkp : kindsOf (K_of C) (erase_all (subst_types (env_subst O [])

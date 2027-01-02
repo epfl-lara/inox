@@ -100,7 +100,7 @@ theorem guardsRefined_of {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Cov
   · rw [hU f T hf, Option.some.injEq] at hT0
     subst hT0
     have hTW : O.TypingWF ({ R0 with interps := is } : InputRead).program :=
-      { toAnswered := hTA, admits_iff := fun t v => ⟨fun _ => .inl hAA, fun _ => hAA t v⟩ }
+      hAA.typingFull hTA
     exact resultsRefined_of_params hO hTW hF (guardParamsOk_spec hp)
 
 end Inox.BagInput

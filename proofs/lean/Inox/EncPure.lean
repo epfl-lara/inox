@@ -91,16 +91,67 @@ theorem mergeTys_decl {ctx : List Param} (hc : CtxDeclared ss ctx) {m : Expr}
       Bool.and_self]
   · simp [declared_types]
 
+theorem declared_of_mem {ss : List ADTSort} : ∀ {ts : List Ty} {u : Ty}, declared_types ss ts = true → u ∈ ts →
+    declared_type ss u = true
+  | t :: ts, u, h, hu => by
+    simp only [declared_types, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact declared_of_mem h.2 hu
+
+theorem declared_bagElemOf {ss : List ADTSort} {u t : Ty} (h : declared_type ss u = true) (ht : bagElemOf u = some t) :
+    declared_type ss t = true := by
+  cases u <;> simp only [bagElemOf, reduceCtorEq] at ht
+  · cases ht; simpa [declared_type] using h
+  · exact declared_bagElemOf (by simpa [declared_type] using h) ht
+
+theorem pure_dropComps {ss : List ADTSort} {d : Id} :
+    ∀ {cs : List Expr} {Ts : List (Option Ty)}, (∀ A, some A ∈ Ts → declared_type ss A = true) →
+    pure_exprs ss cs = true → pure_exprs ss (dropComps d cs Ts) = true
+  | [], [], _, h | [], _ :: _, _, h | _ :: _, [], _, h => h
+  | c :: cs, T :: Ts, hA, h => by
+    simp only [pure_exprs, Bool.and_eq_true] at h
+    simp only [dropComps, pure_exprs, Bool.and_eq_true]
+    refine ⟨?_, pure_dropComps (fun A h' => hA A (List.mem_cons_of_mem _ h')) h.2⟩
+    cases T with
+    | none => exact h.1
+    | some A => simp [pure_expr, pure_exprs, declared_types, hA A List.mem_cons_self, h.1]
+
+theorem pure_rebuildComps {ss : List ADTSort} {d : Id} {e : Expr} (he : pure_expr ss e = true) :
+    ∀ (j : Int) {Ts : List (Option Ty)}, (∀ A, some A ∈ Ts → declared_type ss A = true) →
+    pure_exprs ss (rebuildComps d e j Ts) = true
+  | _, [], _ => by simp [rebuildComps, pure_exprs]
+  | j, T :: Ts, hA => by
+    simp only [rebuildComps, pure_exprs, Bool.and_eq_true]
+    refine ⟨?_, pure_rebuildComps he (j + 1) (fun A h' => hA A (List.mem_cons_of_mem _ h'))⟩
+    cases T with
+    | none => simp [pure_expr, he]
+    | some A => simp [pure_expr, pure_exprs, declared_types, hA A List.mem_cons_self, he]
+
+/-- A rebuilt body of a lambda that gives tuples is pure where its encoding is, at declared types of components. -/
+theorem pure_tupleBody {ss : List ADTSort} {d : Id} {Ts : List (Option Ty)} {b e' : Expr}
+    (hA : ∀ A, some A ∈ Ts → declared_type ss A = true) (he : pure_expr ss e' = true) :
+    pure_expr ss (tupleBody d Ts b e') = true := by
+  unfold tupleBody
+  split
+  · simp only [pure_expr] at he ⊢; exact pure_dropComps hA he
+  · simp only [rebuildTuple, pure_expr]; exact pure_rebuildComps he 1 hA
+
 include hD hKd hTy in
 /-- The encoding of the body of a lambda is pure where that of the expression is. -/
 theorem pure_encLamBody {ctx : List Param} (hc : CtxDeclared ss ctx) {b : Expr} (hb : pure_expr ss b = true)
     (he : pure_expr ss' (enc N K P gt sub ctx b) = true) :
     pure_expr ss' (encLamBody N K P gt sub ctx b) = true := by
-  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, ht, -, -, h⟩ <;> rw [h]
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, ht, -, -, h⟩ | ⟨us, d, ht, -, -, h⟩ <;> rw [h]
   · exact he
   · have := hTy _ _ _ hc hb ht
     simp only [declared_type] at this
     simp [pure_expr, pure_exprs, declared_types, hD _ (hKd _ this), he]
+  · have hus := hTy _ _ _ hc hb ht
+    simp only [declared_type] at hus
+    refine pure_tupleBody (fun A hA => ?_) he
+    obtain ⟨u, hu, t, ht, rfl, -⟩ := rebuildTs_elem hA
+    exact hD _ (hKd _ (declared_bagElemOf (declared_of_mem hus hu) ht))
 
 set_option hygiene false in
 macro "pu_tac" : tactic => `(tactic| (

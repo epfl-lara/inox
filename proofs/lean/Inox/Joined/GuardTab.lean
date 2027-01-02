@@ -24,7 +24,9 @@ key by key (`canonK`), and not by their defaults. Its type has no kind of elemen
 type at which the typing symbol of the type is `true` has the SMT value of what a value `v` of the type
 is lowered to, so the two look up the same values at each key of the type (`mget_canonK_fin`). So `w`
 is what `v` is lowered to (`tab_rightK`), where the default of `w` and the values of its entries are
-what some values are lowered to, as `ontoTy` of the type of the values says (`guardUp_tab`).
+what some values are lowered to, as `ontoTy` of the type of the values says (`guardUp_tab`). The keys
+that `w` stores are values of the lowered type of the keys: keys of the table, which keys are lowered
+to, or keys that no key is lowered to (`LK.tabExtra`), which no lookup of the map reads.
 -/
 
 namespace Inox.Joined
@@ -49,29 +51,37 @@ theorem mget_canonK_fin {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
 
 /-- `tab_right` where the maps look up values of the same normal form at the keys of the table,
 whatever their defaults: the default of the map of the right is what some value is related to. -/
-theorem tab_rightK {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+theorem tab_rightK {Rk Rw : Value → Value → Prop} {L X : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
     (hLm : ∀ a a', Rk a a' → a' ∈ L) {xs xs' ys : List MapEntry} {d d' e : Value}
-    (hx : TabRel Rk Rw L xs d xs' d')
-    (hg : ∀ a' ∈ L, canonD (mget xs' d' a') = canonD (mget ys e a'))
+    (hx : TabRel Rk Rw L X xs d xs' d')
+    (hg : ∀ a', a' ∈ L ∨ a' ∈ X → canonD (mget xs' d' a') = canonD (mget ys e a'))
     (hd : ∀ a', ∀ v v', Rw v v' → canonD v' = canonD (mget ys e a') → Rw v (mget ys e a'))
     (hu : ∃ u, Rw u e)
-    (hy : ∀ a' ∈ entryKeys ys, ∃ a, FoV a ∧ Rk a a') (hn : ((entryKeys ys).map canonD).Nodup) :
-    TabRel Rk Rw L xs d ys e := by
-  have hT : ∀ {v a'}, a' ∈ L → Rw v (mget xs' d' a') → Rw v (mget ys e a') :=
+    (hy : ∀ a' ∈ entryKeys ys, (∃ a, FoV a ∧ Rk a a') ∨ a' ∈ X)
+    (hn : ((entryKeys ys).map canonD).Nodup) :
+    TabRel Rk Rw L X xs d ys e := by
+  have hT : ∀ {v a'}, a' ∈ L ∨ a' ∈ X → Rw v (mget xs' d' a') → Rw v (mget ys e a') :=
     fun {v a'} ha h => hd a' _ _ h (hg a' ha)
   rw [tabRel_iff hLp] at hx ⊢
-  have hkL : ∀ a' ∈ entryKeys ys, a' ∈ L := fun a' ha =>
-    let ⟨_, _, r⟩ := hy a' ha; hLm _ _ r
+  have hkL : ∀ a' ∈ entryKeys ys, a' ∈ L ∨ a' ∈ X := fun a' ha =>
+    (hy a' ha).imp (fun ⟨_, _, r⟩ => hLm _ _ r) id
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hkL, hu, fun a' b' hm => ?_⟩
   · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
-    exact ⟨a, fa, r1, hT ha r2⟩
+    exact ⟨a, fa, r1, hT (.inl ha) r2⟩
   · obtain ⟨a', hm, r1, r2⟩ := hx.2.1 a ha hn
-    exact ⟨a', hm, r1, hT hm r2⟩
+    exact ⟨a', hm, r1, hT (.inl hm) r2⟩
   · have hL := hkL a' (mem_entryKeys hm)
-    obtain ⟨a, -, -, r⟩ := hx.1 a' hL
+    obtain ⟨b, r⟩ : ∃ b, Rw b (mget xs' d' a') := by
+      rcases mget_mem xs' d' a' with h | ⟨c, hc, -⟩
+      · rw [h]; exact hx.2.2.2.1
+      · exact hx.2.2.2.2 _ _ hc
     have r' := hT hL r
     rw [mget_of_nodup hn hm] at r'
     exact ⟨_, r'⟩
+
+/-- The types of keys compared key by key are closed. -/
+theorem tyClosed_of_finTag {T : Ty} (h : finTag T = true) : Inox.Local.tyClosed T = true := by
+  cases T <;> simp [finTag] at h <;> rfl
 
 /-- The kind of a map of `tabK` is that of `kA`. -/
 theorem tabK_kA {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
@@ -146,7 +156,7 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : tabElemK τ ds T = some k)
     (hDc : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → HasColls Cd.coll v)
     (hok : tabTyOk D τ τs M T = true)
-    (hm : ∀ A B, T = .MapType A B → ky A = true ∧ ontoTy τs dk (fun _ => false) ky A = true ∧
+    (hm : ∀ A B, T = .MapType A B → ky A = true ∧
       ontoTy τs dk (fun _ => false) ky B = true ∧ rightTy (ontoTy τs dk (fun _ => false) ky) ky dr B = true ∧
       finFreeD D (lowTy τs M B) = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
@@ -156,18 +166,16 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
     (hG : G g = some (typingGB m D O Ps S.cmap C' (.Env [] []) k T)) :
     GuardUp G O Ps P S C Cd CT (some g) T (lowTy τs M T) k := by
   obtain ⟨A, B, kk, rfl, hkk, hkt, hk⟩ := tabElemK_spec hk
-  obtain ⟨hkyA, hoA, hoB, hrB, hfB⟩ := hm A B rfl
+  obtain ⟨-, hoB, hrB, hfB⟩ := hm A B rfl
   obtain ⟨kk', kw, hkk', hkw, hfA0, rfl⟩ := tabK_spec hk
   cases hkk.symm.trans hkk'
   have helk : elK E kk = true := ekOf_elK hdE hkk
   have helw : elK E kw = true := ekOf_elK hdE hkw
-  have hkA := ekOf_kA (cg := fun _ => none) hnm hkk
   have hwA := ekOf_kA (cg := fun _ => none) hnm hkw
-  have hkf := hky A kk hkA hkyA
   obtain ⟨hfin, htk⟩ := ekOf_tabKeys (τs := τs) (M := M) hkk hkt
-  have hL : Lowered.tabAt (some (erase A)) kk = some (tagKeys (lowTy τs M A)) := by
+  have hL : Lowered.tabAt (some (erase A)) kk = some kk.tabKeys := by
     simp only [Lowered.tabAt, Lowered.tabAtB, Option.any_some, erase_erase, hfA0, hkt, Bool.and_self,
-      ite_true, htk]
+      ite_true]
   intro E' w
   refine ⟨hwf E' w, fun hwt => ⟨_, Inox.Lowered.guardVal_graph hG rfl, fun hb E0 hE0 => ?_⟩⟩
   have hw : HasV D w (lowTy τs M (.MapType A B)) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
@@ -184,7 +192,7 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
   have hvw : VK S.cmap C (.mmap (some (erase A)) (some (erase B)) kk kw) v w CT := by
     simp only [lowTy] at hwt hw hv'
     obtain ⟨kt, vt, es, e, rfl, hkt', -, hde, hes, fuel, hdi⟩ := (has_type_map hO hTP).mp hwt
-    rw [Inox.Local.resolve_closed hO _ (kA_closed hkA hoA)] at hkt'
+    rw [Inox.Local.resolve_closed hO _ (tyClosed_of_finTag hfin)] at hkt'
     have hEq : EqTy D (lowTy τs M A) := ek_eq hF (by
       simp only [tabTyOk, Bool.and_eq_true] at hok; exact hok.1.1.1.1)
     have hfk : finFreeD D (lowTy τs M A) = true := by
@@ -217,7 +225,7 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
       hvk.2 (fun a' ha => ?_) (fun a' x x' h1 h2 => ?_) ?_ (fun a' ha => ?_) ?_⟩
     · have hA := hA₂.trans hA₁.symm
       have hfA : finTag (erase A₂) = true := by rw [hA₂]; exact hfin
-      have := mget_canonK_fin hfA hA.symm hc a' (by rw [hA₂]; exact ha)
+      have := mget_canonK_fin hfA hA.symm hc a' (by rw [hA₂]; exact (htk a').mpr ha)
       rwa [canonK_eq_canonD (noFin_hasV hfB (hmB' a')),
         canonK_eq_canonD (noFin_hasV hfB (let ⟨h1, h2, h3⟩ := hB _ (hmB a'); h3))] at this
     · obtain ⟨h3, h4, h5⟩ := hB _ (hmB a')
@@ -229,16 +237,16 @@ theorem guardUp_tab {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hT
         (fun _ _ _ h => by cases h) hK hE.fo hky hwA hoB (n := sizeOf e + 1) (Nat.lt_succ_self _) hde
       exact ⟨x, h⟩
     · obtain ⟨b, hm⟩ := entryKeys_mem ha
-      obtain ⟨x, h1, -, h2⟩ := kA_onto (E := E) (cg := fun _ => none) hO hTP hrp (hU _)
-        (fun _ _ _ h => by cases h) hK hE.fo hky hkA hoA (n := sizeOf a' + 1) (Nat.lt_succ_self _)
-        (hes a' b hm).1
-      exact ⟨x, h1 hkf, h2⟩
+      rcases (htk a').mp (mem_tagKeys hfin (hVe _ hm).1) with hL' | hX
+      · obtain ⟨x, hx, r⟩ := Own.vk_tab_pre (K := S.cmap) (C := C) (CT := CT) hL hL'
+        exact .inl ⟨x, .prim hx, (vk_own hrp).mpr r⟩
+      · exact .inr hX
     · refine canonD_nodup_of_distinct hO hD hPD hEq hfk hdi fun x hx => ?_
       obtain ⟨b, hm⟩ := entryKeys_mem hx
       exact (hVe _ hm).1
   suffices h : O.has_type Ps E0 v (.MapType A B) = true from
     ⟨v, hTW.not_false (q := .has_type Ps E0 v (.MapType A B)) h, tab_has hDt hk hof (hDc _ _ ht), hvw,
-      fun _ => h⟩
+      .inl h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0

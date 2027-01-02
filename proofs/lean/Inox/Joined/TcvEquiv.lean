@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.CheckEquiv
+public import Inox.Joined.AsmVariants
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.GTCombine
 public import Inox.Joined.LamTREval
@@ -34,7 +34,7 @@ namespace Inox.Joined
 
 open Inox.Semantics
 open Inox.Equivalent (EV EVs EB EM eqv_symm eqv_trans captures_iff lookup_eq lk scalar)
-open Inox.QEquiv (CRel SubPair subPair_env type_of_pair_all cv_expr ctx_vars_pair)
+open Inox.QEquiv (CRel SubPair subPair_env cv_expr ctx_vars_pair)
 
 variable {A : Ask} {O : Oracle} {P : Program} {gt : List Inst}
 
@@ -84,6 +84,7 @@ theorem instOk_of_instances_ok {P : Program} {gt : List Inst} {i : Inst} (hc : i
     have := isTy_inv hty
     rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip] at this
     exact this
+  | Assumption p sub ctx => exact assumption_ok_iff.1 hc
 
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
 theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P gt gt = true) :
@@ -103,17 +104,114 @@ theorem GoodInsts.merge {gt1 gt2 : List Inst} (h1 : GoodInsts P gt1) (h2 : GoodI
   ⟨gt1 ++ gt2, instances_ok_append h1 h2 (funsOk_of_ok h1),
     by rw [instL_append]; exact instAgree_append _ _, instAgree_shadow h1 h2 (funsOk_of_ok h1)⟩
 
+/-- A context of the semantics from a list of pairs. -/
+def pCtx (Γ : List (Id × Ty)) : List Param := Γ.map fun p => .Param p.1 p.2
+
+theorem ctxL_pCtx : ∀ Γ : List (Id × Ty), ctxL (pCtx Γ) = Γ
+  | [] => rfl
+  | (x, T) :: Γ => by
+    have ih := ctxL_pCtx Γ
+    simp only [pCtx, ctxL, List.map_cons, List.cons.injEq] at ih ⊢
+    exact ⟨trivial, ih⟩
+
 /-- An instance of the semantics from a tuple. -/
 def tupInst : Callee × List Ty × List Ty × Ty → Inst
   | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
   | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+  | (.Assumption p σ Γ, _, _, _) => .Assumption p (pCtx σ) (pCtx Γ)
+
+/-- The instances of assumptions of `GT` have no type arguments nor parameters, and are Booleans, as
+`InstOk` asks. -/
+def AsmShape (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ p σ Γ tps Ts U, (Callee.Assumption p σ Γ, tps, Ts, U) ∈ GT → tps = [] ∧ Ts = [] ∧ U = .BooleanType
+
+theorem GTOk.shape {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT) : AsmShape GT :=
+  fun _ _ _ _ _ _ hq => (h _ hq).1
+
+theorem AsmShape.append {GT GT' : List (Callee × List Ty × List Ty × Ty)} (h : AsmShape GT)
+    (h' : AsmShape GT') : AsmShape (GT ++ GT') :=
+  fun _ _ _ _ _ _ hq => (List.mem_append.1 hq).elim (h _ _ _ _ _ _) (h' _ _ _ _ _ _)
 
 /-- Instances as tuples are those of a list of instances of the semantics. -/
-theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) : instL (GT.map tupInst) = GT := by
+theorem instL_surj {GT : List (Callee × List Ty × List Ty × Ty)} (h : AsmShape GT) :
+    instL (GT.map tupInst) = GT := by
   unfold instL
   rw [List.map_map]
-  refine (List.map_congr_left fun q _ => ?_).trans (List.map_id _)
-  obtain ⟨_ | _, _, _, _⟩ := q <;> rfl
+  refine (List.map_congr_left fun q hq => ?_).trans (List.map_id _)
+  obtain ⟨_ | _ | ⟨p, σ, Γ⟩, tps, Ts, U⟩ := q
+  · rfl
+  · rfl
+  · obtain ⟨rfl, rfl, rfl⟩ := h _ _ _ _ _ _ hq
+    simp only [Function.comp, tupInst, ctxL_pCtx, id]
+
+section Norm
+variable (GT : List (Callee × List Ty × List Ty × Ty))
+
+theorem findInst_norm (g : Id) (tps : List Ty) : findInst (instL (GT.map tupInst)) g tps = findInst GT g tps := by
+  induction GT with
+  | nil => rfl
+  | cons q GT ih =>
+    unfold findInst findK at ih ⊢
+    obtain ⟨_ | _ | _, _, _, _⟩ := q <;>
+      simp only [instL, List.map_cons, tupInst, List.find?_cons] at ih ⊢
+    · split <;> simp_all
+    · split <;> simp_all
+    · have e : ∀ a b c, (Callee.Assumption a b c == Callee.DefinedFun g) = false := fun _ _ _ => by simp
+      simp only [e, Bool.false_and]
+      exact ih
+
+theorem findInterp_norm (f : Id) (tps : List Ty) :
+    findInterp (instL (GT.map tupInst)) f tps = findInterp GT f tps := by
+  induction GT with
+  | nil => rfl
+  | cons q GT ih =>
+    unfold findInterp findK at ih ⊢
+    obtain ⟨_ | _ | _, _, _, _⟩ := q <;>
+      simp only [instL, List.map_cons, tupInst, List.find?_cons] at ih ⊢
+    · split <;> simp_all
+    · split <;> simp_all
+    · have e : ∀ a b c, (Callee.Assumption a b c == Callee.UninterpretedFun f) = false := fun _ _ _ => by simp
+      simp only [e, Bool.false_and]
+      exact ih
+
+theorem assumedAt_norm (σ Γ : List (Id × Ty)) (p : Expr) :
+    assumedAt (instL (GT.map tupInst)) σ Γ p = assumedAt GT σ Γ p := by
+  induction GT with
+  | nil => rfl
+  | cons q GT ih =>
+    unfold assumedAt at ih ⊢
+    simp only [instL, List.map_cons, List.any_cons] at ih ⊢
+    rw [ih]
+    obtain ⟨_ | _ | _, _, _, _⟩ := q <;> simp only [tupInst, ctxL_pCtx]
+
+theorem invOk_norm (ss : List ADTSort) (s : Id) (tps : List Ty) :
+    invOk ss (instL (GT.map tupInst)) s tps = invOk ss GT s tps := by
+  simp only [invOk, findInst_norm]
+
+theorem eqOk_norm (ss : List ADTSort) (s : Id) (tps Fs : List Ty) :
+    eqOk ss (instL (GT.map tupInst)) s tps Fs = eqOk ss GT s tps Fs := by
+  simp only [eqOk, findInst_norm]
+
+/-- The type check reads of an instance of an assumption only its proposition and types. -/
+theorem tcE_norm_lt (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) : ∀ n : Nat,
+    (∀ e Γ, sizeOf e < n → tcE cs ss (instL (GT.map tupInst)) σ Γ e = tcE cs ss GT σ Γ e) ∧
+    (∀ es Γ, sizeOf es < n → tcL cs ss (instL (GT.map tupInst)) σ Γ es = tcL cs ss GT σ Γ es) ∧
+    ∀ es Γ k v, sizeOf es < n → tcP cs ss (instL (GT.map tupInst)) σ Γ k v es = tcP cs ss GT σ Γ k v es
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨he, hl, hp⟩ := tcE_norm_lt cs ss σ n
+    refine ⟨fun e Γ h => ?_, fun es Γ h => ?_, fun es Γ k v h => ?_⟩
+    · cases e <;> (simp at h) <;>
+        simp (disch := omega) only [tcE, he, hl, hp, findInst_norm, findInterp_norm, assumedAt_norm,
+          invOk_norm, eqOk_norm]
+    · cases es <;> (simp at h) <;> simp (disch := omega) only [tcL, he, hl]
+    · rcases es with _ | ⟨⟨a, b⟩, es⟩ <;> (simp at h) <;> simp (disch := omega) only [tcP, he, hp]
+
+theorem tcE_norm (cs : List Constructor) (ss : List ADTSort) (σ Γ : List (Id × Ty)) (e : Expr) :
+    tcE cs ss (instL (GT.map tupInst)) σ Γ e = tcE cs ss GT σ Γ e :=
+  (tcE_norm_lt GT cs ss σ _).1 e Γ (Nat.lt_succ_self _)
+end Norm
 
 theorem ids_fit_exactly_of_length : ∀ {xs : List Id} {ts : List Ty},
     xs.length = ts.length → ids_fit_exactly xs ts = true
@@ -136,6 +234,11 @@ theorem instances_ok_of_mem : ∀ {insts : List Inst},
     simp only [instances_ok, Bool.and_true] at h1
     simp only [instances_ok, Bool.and_eq_true]
     exact ⟨Bool.and_eq_true _ _ ▸ h1, instances_ok_of_mem fun i hi => h i (.tail _ hi)⟩
+  | .Assumption .. :: rest, h => by
+    have h1 := h _ (.head _)
+    simp only [instances_ok, Bool.and_true] at h1
+    simp only [instances_ok, Bool.and_eq_true]
+    exact ⟨h1, instances_ok_of_mem fun i hi => h i (.tail _ hi)⟩
 
 /-- Instances whose bodies `tcE` accepts are instances that `semantics.md` accepts. -/
 theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
@@ -164,6 +267,7 @@ theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
       ctxL_zip]
     have hb : tcE cs ss (instL gt) [] (params.zip ts) body = some (erase u) := hb
     exact (congrArg _ hb).trans ((ebeq_iff_l (erase_erase u)).2 rfl)
+  | Assumption p sub ctx => exact assumption_ok_iff.2 hq
 
 /-- An instance of `GT1` that shadows one of `GT2` has the same types up to erasure. -/
 theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1)
@@ -202,12 +306,18 @@ theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)
       rw [hus1, ← hus] at hl1
       cases hl1.symm.trans hl2
       exact ⟨e1.trans e3.symm, e2.trans e4.symm⟩
+    | Assumption =>
+      obtain ⟨⟨-, e1, e2⟩, -⟩ := h1
+      obtain ⟨⟨-, e3, e4⟩, -⟩ := h2
+      cases e1; cases e2; cases e3; cases e4
+      exact ⟨rfl, rfl⟩
 
 /-- Two lists of instances have one of the semantics that agrees with both. -/
 theorem gtOk_merge {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
-    ∃ gt, InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) :=
-  ⟨(GT1 ++ GT2).map tupInst,
-    by rw [instL_surj]; exact instAgree_append _ _, by rw [instL_surj]; exact instAgree_shadow_gt h1 h2⟩
+    ∃ gt, GoodInsts P gt ∧ InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) := by
+  have h := GoodInsts.merge (instances_ok_of_gtOk (gt := GT1.map tupInst) (by rwa [instL_surj h1.shape]))
+    (instances_ok_of_gtOk (gt := GT2.map tupInst) (by rwa [instL_surj h2.shape]))
+  rwa [instL_surj h1.shape, instL_surj h2.shape] at h
 
 /-- The substitution that `value-type` types closures with agrees with their type environment. -/
 theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
@@ -323,28 +433,50 @@ theorem pair_lambda {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
       some pairs) : pair_expr ta tb [] (.Lambda ps b) (.Lambda qs c) = some pairs := by
   unfold pair_expr; exact h
 
+/-- The parameters of closures that match have the same types. -/
+theorem clo_pair_params (hO : O.SoundRest) {ta tb : List TypeBinding} {ps qs : List Param}
+    {b c : Expr} {pairs : List IdPair}
+    (h : join_pairs (pair_params ta tb [] ps qs) (pair_expr ta tb (bind_pairs ps qs []) b c) =
+      some pairs) :
+    erase_all (subst_types (env_subst O ta) (param_types ps)) =
+      erase_all (subst_types (env_subst O tb) (param_types qs)) := by
+  obtain ⟨xs, ys, h1, -, -⟩ := Inox.QEquiv.join_iff.mp h
+  exact (subPair_env hO ta tb).params _ _ _ _ h1
+
 /-- The bodies of closures that match have one type, in contexts that give the variables that they
-capture the same types. -/
-theorem clo_pair_type (hO : O.SoundRest) {ta tb : List TypeBinding} {ps qs : List Param}
+capture the same types, with some instances that extend `gt`. -/
+theorem clo_pair_type (hO : O.SoundRest) (hgt : GoodInsts P gt) {ta tb : List TypeBinding} {ps qs : List Param}
     {b c : Expr} {pairs : List IdPair}
     (h : join_pairs (pair_params ta tb [] ps qs) (pair_expr ta tb (bind_pairs ps qs []) b c) =
       some pairs) {c1 c2 : List Param} (hc : CRel [] pairs c1 c2) :
-    erase_all (subst_types (env_subst O ta) (param_types ps)) =
-        erase_all (subst_types (env_subst O tb) (param_types qs)) ∧
-      type_of P gt (env_subst O ta) (append_params (zip_params (param_ids ps)
+    ∃ gt', GoodInsts P gt' ∧ InstAgree (instL gt) (instL gt') ∧
+      type_of P gt' (env_subst O ta) (append_params (zip_params (param_ids ps)
         (erase_all (subst_types (env_subst O ta) (param_types ps)))) c1) b =
-      type_of P gt (env_subst O tb) (append_params (zip_params (param_ids qs)
+      type_of P gt' (env_subst O tb) (append_params (zip_params (param_ids qs)
         (erase_all (subst_types (env_subst O tb) (param_types qs)))) c2) c := by
   have HS := subPair_env hO ta tb
   obtain ⟨xs, ys, h1, h2, rfl⟩ := Inox.QEquiv.join_iff.mp h
   have hl := Inox.Equivalent.pair_params_length h1
   have e := HS.params _ _ _ _ h1
-  refine ⟨e, ?_⟩
+  obtain ⟨gt', hg, hA, H⟩ := exists_variants hgt HS b c
+  refine ⟨gt', hg, hA, ?_⟩
   rw [e]
-  refine type_of_pair_all P gt HS _ b (Nat.lt_succ_self _) c _ _ _ _ h2
-    (CRel.binds _ _ _ hl ?_ (hc.mono fun q hq => List.mem_append_right _ hq))
+  refine H _ _ _ _ h2 (CRel.binds _ _ _ hl ?_ (hc.mono fun q hq => List.mem_append_right _ hq))
   rw [← e]
   simp [erase_all_len, Inox.QEquiv.subst_types_length, Inox.QEquiv.param_types_length]
+
+/-- Bodies of closures that match and both type check have one type. -/
+theorem clo_pair_typed (hO : O.SoundRest) (hgt : GoodInsts P gt) {ta tb : List TypeBinding} {ps qs : List Param}
+    {b c : Expr} {pairs : List IdPair}
+    (h : join_pairs (pair_params ta tb [] ps qs) (pair_expr ta tb (bind_pairs ps qs []) b c) =
+      some pairs) {c1 c2 : List Param} (hc : CRel [] pairs c1 c2) {T U : Ty}
+    (h1 : type_of P gt (env_subst O ta) (append_params (zip_params (param_ids ps)
+        (erase_all (subst_types (env_subst O ta) (param_types ps)))) c1) b = some T)
+    (h2 : type_of P gt (env_subst O tb) (append_params (zip_params (param_ids qs)
+        (erase_all (subst_types (env_subst O tb) (param_types qs)))) c2) c = some U) : T = U := by
+  obtain ⟨gt', -, hA, e⟩ := clo_pair_type hO hgt h hc
+  rw [type_of_mono hA h1, type_of_mono hA h2] at e
+  exact Option.some.inj e
 
 /-! ## Equivalent values are of one type -/
 
@@ -447,12 +579,11 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCW O P T v �
         have := tcv_type_ev hO (hval x T a hT ha) (hval' y T' b hT' hb) hab
         rw [erase_erase, erase_erase] at this
         exact this
-      obtain ⟨gt, hA, hA'⟩ := gtOk_merge hGT hGT'
+      obtain ⟨gt, hg, hA, hA'⟩ := gtOk_merge hGT hGT'
       obtain ⟨e1, t1⟩ := clo_type_of hO hA hb hag
       obtain ⟨e2, t2⟩ := clo_type_of hO hA' hb' hag'
-      obtain ⟨e3, t3⟩ := clo_pair_type (P := P) (gt := gt) hO hp hcr
-      rw [t1, t2] at t3
-      cases t3
+      have e3 := clo_pair_params (O := O) hO hp
+      cases clo_pair_typed hO hg hp hcr t1 t2
       rw [← e1, ← e2, e3]
 /-- `tcv_type_ev` position by position. -/
 theorem tcvl_type_ev (hO : O.SoundRest) : ∀ {Ts : List Ty} {vs : List Value}, TCWL O P Ts vs →
@@ -654,19 +785,21 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
     obtain ⟨h1, h2⟩ := pairCtx_ok hO (pair_lambda hp) hc hbd fun x T a hT ha => (hval x T a hT ha).weak (O := O)
-    obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map tupInst)
-      (by rw [instL_surj]; exact instAgree_refl _) hb hag
-    obtain ⟨e2, t2⟩ := clo_pair_type (P := P) hO hp h2
+    obtain ⟨gt', hg', hA', t2⟩ := clo_pair_type hO (instances_ok_of_gtOk (gt := GT.map tupInst)
+      (by rwa [instL_surj hGT.shape])) hp h2
+    rw [instL_surj hGT.shape] at hA'
+    obtain ⟨e1, t1⟩ := clo_type_of hO hA' hb hag
+    have e2 := clo_pair_params (O := O) hO hp
     rw [← t2] at t1
-    have hb' : tcE (pCs P) (pSs P) GT (ctxL (env_subst O tys)) ((param_ids ps).zip (erase_all
+    have hb' : tcE (pCs P) (pSs P) (instL gt') (ctxL (env_subst O tys)) ((param_ids ps).zip (erase_all
         ((param_types ps).map (esubst fun x => (ctxL (env_subst O tys)).lookup x))) ++
         ctxL (eCtx (pairCtx Γ pairs))) b = some U := by
       obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
       rw [type_of_eq fs cs ss is eqs fx _ _ b (Nat.lt_succ_self _), ctxL_append, ctxL_zip,
-        subst_types_map, instL_surj] at t1
+        subst_types_map] at t1
       exact t1
     rw [← e1, ← e2, subst_types_map] at hadm ⊢
-    refine .clo (hA := ⟨hadm.imp (hE _ _ _ hev) (hE _ _ _ hev)⟩) GT hGT (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
+    refine .clo (hA := ⟨hadm.imp (hE _ _ _ hev) (hE _ _ _ hev)⟩) (instL gt') (gtOk_of_instances_ok hg') (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
       (tyAgree_env_subst hO tys)
     · intro x hx
       rw [eCtx_eq, ibVarTy_map_erase, Option.isSome_map]; exact h1 x hx

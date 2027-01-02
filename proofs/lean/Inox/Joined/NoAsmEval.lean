@@ -373,14 +373,14 @@ theorem inv_safe {fs : List FunDef} {cs ss is eqs ft}
     (hP : SafeIn S (.Program fs cs ss is eqs ft)) {c : Id} (hS : S.ct c = true) {d s : Id}
     {fl : List Param} (h : lookup_ctor cs c = .Ok (.Constructor d s fl)) {s' : Id} {tps : List Id}
     {i : Id} {eq' : Option Id} (hs : lookup_sort ss s = .Ok (.Sort s' tps (some i) eq')) :
-    S.fn i = true := by
+    S.fn i = true ∧ Inox.Joined.boolInv fs i = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
   obtain ⟨rfl, hm⟩ := lookup_ctor_mem_na h
   have := hP.2 _ hm
   simp only [hS, Bool.not_true, Bool.false_or, h] at this
   unfold Semantics.invOk at this
   rw [hs] at this
-  exact this
+  simpa only [Bool.and_eq_true] using this
 
 theorem nth_mem : ∀ {vs : List Value} {i : Int} {v : Value}, nth vs i = .Ok v → v ∈ vs
   | [], _, _, h => by simp [nth] at h
@@ -1032,9 +1032,12 @@ theorem le_construct_na (env : Env) (c : Id) (hS : S.ct c = true) (tps : List Ty
         | none => exact Le.refl _
         | some i =>
           dsimp only
-          le_step (hcall i (inv_safe hP hS hk hs) _ _ (List.forall_mem_cons.2 ⟨by simp only [noAsmV]; exact noAsmVs_iff.2 hx,
+          have hi := inv_safe hP hS hk hs
+          le_step (hcall i hi.1 _ _ (List.forall_mem_cons.2 ⟨by simp only [noAsmV]; exact noAsmVs_iff.2 hx,
             fun _ h => by cases h⟩))
-          exact Le.refl _
+          rename_i holds hh
+          obtain ⟨b, rfl⟩ := Inox.Joined.boolInv_call_with hi.2 hh
+          cases b <;> exact Le.refl _
       · exact Le.refl _
       · exact Le.refl _
     · exact Le.refl _

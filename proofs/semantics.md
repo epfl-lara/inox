@@ -522,8 +522,14 @@ A function call evaluates its arguments, then the call (see Calls above).
 ```
 
 Building a value of a sort that has an invariant calls the invariant on it,
-and gets stuck unless it is `true`, or a proposition: evaluation doesn't decide
-those, and the value only has the sort's type if it holds (see Types below). The value holds its type arguments without
+and gets stuck unless it is `true`, or a proposition that holds. Where the
+invariant is a proposition, evaluation decides it as it decides an assumption
+of it in the environment that the proposition holds (see Propositions below): guarded, the value is built where the
+proposition holds, evaluation is stuck where it fails, and has no value where
+it does neither; unguarded, the value is built without deciding the
+proposition. So a value that guarded evaluation builds satisfies its sort's
+invariant, whether it is a Boolean or a proposition, as Inox's queries assume
+of each value that they construct. The value holds its type arguments without
 their refinements (`erase-all`), as Inox's evaluator builds it (`tps.map(_.getType)`):
 the values of `List[{y: Int | y > 0}]` are values of `List[Int]` whose
 elements are positive, and `Nil[{y: Int | y > 0}]` is `Nil[Int]`. Testing a constructor never gets stuck, and
@@ -549,8 +555,13 @@ does.
                                   (Cons (ADTV c (erase-all (resolve-all (env-types env) tps)) vs) (Nil)))))
                     (match holds
                       ((BoolV true) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
-                      ;; an invariant that is a proposition is a matter of types
-                      ((PropV _ _) (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs)))
+                      ;; an invariant that is a proposition is decided as an assumption of it
+                      ((PropV t penv)
+                        (if guarded
+                          (if (assumption-holds P (capture penv t) t)
+                            (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))
+                            (if (assumption-fails P (capture penv t) t) (Stuck) (OutOfFuel)))
+                          (Ok (ADTV c (erase-all (resolve-all (env-types env) tps)) vs))))
                       (_ (Stuck)))))))))))))
 
 (case eval (IsConstructor adt c)
@@ -3047,6 +3058,10 @@ check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
+A lambda type checks only where the variables that it captures are variables
+of the context (`ctx-vars`) of declared types (`free-ctx`, `declared-type`): a function may return a
+proposition, which a `Let` may bind, and a closure that captured it would
+have a context that no type of the program gives.
 The check takes the functions of a program as
 *instances*: a function at type arguments, with the types of its parameters and
 of its result. A call type checks at an instance whose parameter types are
@@ -3079,7 +3094,8 @@ compares two such lists of fields to Booleans (`equality-ok`), as `value-eq`
 calls it on the fields of the values it compares. A proposition's assumption has free
 variables of types whose related values are the same, without sets and maps,
 which related values may list in another order, so that the assumption tells
-apart only values that are the same anyway. An operation that compares values
+apart only values that are the same anyway; or it is an instance of a third
+kind, under "Assumptions about function values" below. An operation that compares values
 other than the elements of bags has values to compare of a type whose values
 hold no functions (`comparable-type`): equality, the operations of maps, and
 those of sets but for literals, insertions and unions. Two related sets of
@@ -3089,6 +3105,36 @@ maps has keys that its mask, a set, may list in another order, so they hold no
 bags, propositions or data of a sort with an equality of its own either
 (`fo-type`). A proposition is checked only for its free variables being in the
 context.
+
+#### Assumptions about function values
+
+A function may assume a proposition about function values, such as
+`h(f) = assume(forall x: Int. f(x) > 0) f(0)`, or about sets, maps and data that
+hold some, or whose elements related values list in another order. Such an assumption type checks at an instance of its own kind
+(`Assumption`): the proposition, with the types of its type parameters and of
+its free variables. The instance is consistent when the proposition type checks
+(`prop-checks`): the bodies of its quantifiers, its operands and the predicates in
+the types that it quantifies over are Booleans that `type-of` gives a type, or
+such propositions. So an assumption may call functions that make assumptions of
+their own, or the function that makes it.
+
+Only what the body of a function of the program assumes, at any depth
+(`functions-assume`), of values that `eq-vars` leaves out, has such an instance, and what is
+the same up to the names of variables and of type parameters (`same-assumption`), as the bodies of
+equivalent closures may differ in them ("Equivalent values").
+Programs without one type check as if there were none.
+
+Two functions with equal results are related, and so must be what is assumed of
+them: `h(f)` and `h(g)` have to give equal results where `f` and `g` do. That a
+proposition holds is asked of the oracle, and an oracle may answer a question
+that its definition doesn't determine as it likes, differently for `f` and `g`: for
+`h(f) = assume(h(f) = 0) 0`, both answers fit. So for programs with
+such instances the proofs assume that the results of code that type checks don't depend
+on questions that aren't determined, and, under `PartialFunctions`, that its evaluation
+ends, as a quantifier holds where an instance is stuck and not where it diverges. The first is so
+where the recursion that goes through assumptions decreases, whatever other
+recursion does ("Admissible programs"). Programs without such instances need
+neither.
 
 `value-checks` says that a value is of a type as far as the check goes: a
 scalar of the type within its range (`value-in-range`), a value of its own at a
@@ -3389,6 +3435,18 @@ through one variable is admissible where the other is.
     ((Nil) true)
     ((Cons (Param _ t) rest) (and (declared-type ss t) (declared-params ss rest)))))
 
+;; the variables of `rest` that occur free in `e`, at the erasures of their types in `ctx`, of
+;; which `rest` is a suffix: those that a lambda `e` captures in the context `ctx`
+(define (free-ctx (e Expr) (ctx (List Param)) (rest (List Param))) (List Param)
+  (match rest
+    ((Nil) (Nil))
+    ((Cons (Param x _) more)
+      (if (occurs-free x e)
+        (match (ctx-type ctx x)
+          ((Some t) (Cons (Param x (erase t)) (free-ctx e ctx more)))
+          ((None) (free-ctx e ctx more)))
+        (free-ctx e ctx more)))))
+
 ;; the types with an equality: those whose values `value-eq` compares, given the sorts `es` whose
 ;; fields are of such types: scalars, type parameters, which the substitution of the check leaves
 ;; only where they are unbound, of integers, tuples, sets, bags and maps of such types, and data of
@@ -3592,7 +3650,8 @@ through one variable is admissible where the other is.
 
 (datatype Inst
   (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type))
-  (Interp (id Id) (tps (List Type)) (params (List Type)) (result Type)))
+  (Interp (id Id) (tps (List Type)) (params (List Type)) (result Type))
+  (Assumption (prop Expr) (sub (List Param)) (ctx (List Param))))
 
 (define (find-instance (gt (List Inst)) (g Id) (tps (List Type))) (Option Inst)
   (match gt
@@ -3600,7 +3659,8 @@ through one variable is admissible where the other is.
     ((Cons i rest)
       (match i
         ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))
-        ((Interp _ _ _ _) (find-instance rest g tps))))))
+        ((Interp _ _ _ _) (find-instance rest g tps))
+        ((Assumption _ _ _) (find-instance rest g tps))))))
 
 (define (find-interp (gt (List Inst)) (f Id) (tps (List Type))) (Option Inst)
   (match gt
@@ -3608,7 +3668,8 @@ through one variable is admissible where the other is.
     ((Cons i rest)
       (match i
         ((Instance _ _ _ _) (find-interp rest f tps))
-        ((Interp h us _ _) (if (and (= h f) (= (erase-all us) tps)) (Some i) (find-interp rest f tps)))))))
+        ((Interp h us _ _) (if (and (= h f) (= (erase-all us) tps)) (Some i) (find-interp rest f tps)))
+        ((Assumption _ _ _) (find-interp rest f tps))))))
 
 ;; the sort `s` has no invariant, or one with an instance at `tps` from the sort to Booleans
 (define (invariant-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type))) Bool
@@ -3655,6 +3716,33 @@ through one variable is admissible where the other is.
       (match (ctx-type ctx z)
         ((Some t) (eq-type ss (eq-sorts cs ss false) false t))
         ((None) false)))))
+
+;; the type parameters stand for the same types in both, up to refinements
+(define (same-subst (sub (List Param)) (sub2 (List Param))) Bool
+  (forall ((x Id))
+    (= (erase (subst-type sub (TypeParameter x))) (erase (subst-type sub2 (TypeParameter x))))))
+
+;; the free variables of `e` are variables of both contexts, of the same types up to refinements
+(define (same-ctx (ctx (List Param)) (ctx2 (List Param)) (e Expr)) Bool
+  (forall ((z Id))
+    (or (not (occurs-free z e))
+      (match (ctx-type ctx z)
+        ((Some t)
+          (match (ctx-type ctx2 z)
+            ((Some u) (= (erase t) (erase u)))
+            ((None) false)))
+        ((None) false)))))
+
+;; the assumption of `p` is an instance of `gt`, at the types of `sub` and `ctx`
+(define (assumed-at (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (p Expr)) Bool
+  (match gt
+    ((Nil) false)
+    ((Cons i rest)
+      (or
+        (match i
+          ((Assumption q sub2 ctx2) (and (= q p) (and (same-subst sub2 sub) (same-ctx ctx2 ctx p))))
+          (_ false))
+        (assumed-at rest sub ctx p)))))
 
 (define (all-boolean (ts (List Type))) Bool
   (match ts
@@ -3861,10 +3949,13 @@ through one variable is admissible where the other is.
             ((Some (ADTType _ _)) (Some (BooleanType)))
             (_ (None))))
         ((Lambda ps b)
-          (let ((ts (subst-types sub (param-types ps))))
-            (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
-              ((Some u) (Some (FunctionType (erase-all ts) u)))
-              ((None) (None)))))
+          ;; a lambda captures variables of the context, of declared types only, not propositions
+          (if (and (ctx-vars ctx e) (declared-params ss (free-ctx e ctx ctx)))
+            (let ((ts (subst-types sub (param-types ps))))
+              (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
+                ((Some u) (Some (FunctionType (erase-all ts) u)))
+                ((None) (None))))
+            (None)))
         ((Application f args)
           (match (type-of P gt sub ctx f)
             ((Some (FunctionType ts u))
@@ -3980,7 +4071,8 @@ through one variable is admissible where the other is.
         ((ExtEquals _ _) (if (ctx-vars ctx e) (Some (PropType)) (None)))
         ((ExtElementOfSet _ _) (if (ctx-vars ctx e) (Some (PropType)) (None)))
         ((ExtSubsetOf _ _) (if (ctx-vars ctx e) (Some (PropType)) (None)))
-        ((PropAssume p b) (if (eq-vars cs ss ctx p) (type-of P gt sub ctx b) (None)))
+        ((PropAssume p b)
+          (if (or (eq-vars cs ss ctx p) (assumed-at gt sub ctx p)) (type-of P gt sub ctx b) (None)))
         (_ (None))))))
 
 (define (set-op-type (a (Option Type)) (b (Option Type))) (Option Type)
@@ -4024,9 +4116,119 @@ through one variable is admissible where the other is.
       (and (and (is-type k (type-of P gt sub ctx a)) (is-type v (type-of P gt sub ctx b)))
         (type-of-pairs P gt sub ctx k v rest)))))
 
+;; the variables of the parameters `ps`, of their types up to refinements
+(define (param-ctx (sub (List Param)) (ps (List Param))) (List Param)
+  (zip-params (param-ids ps) (erase-all (subst-types sub (param-types ps)))))
+
+;; the context `ctx` with the variables of the parameters `ps` bound one after the other
+(define (bind-params (sub (List Param)) (ctx (List Param)) (ps (List Param))) (List Param)
+  (match ps
+    ((Nil) ctx)
+    ((Cons (Param x t) rest) (bind-params sub (Cons (Param x (erase (subst-type sub t))) ctx) rest))))
+
+;; the proposition `p` type checks: its operands, the bodies of its quantifiers, and the predicates in the
+;; types of what these quantify over are Booleans that type check, or such propositions
+(define (prop-checks (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (p Expr)) Bool
+  (match p
+    ((Forall ps b)
+      (and (params-check P gt sub ctx ps) (operand-checks P gt sub (append-params (param-ctx sub ps) ctx) b)))
+    ((PropAnd es) (operands-check P gt sub ctx es))
+    ((PropOr es) (operands-check P gt sub ctx es))
+    ((PropNot a) (operand-checks P gt sub ctx a))
+    ((PropImplies a b) (and (operand-checks P gt sub ctx a) (operand-checks P gt sub ctx b)))
+    ((PropEquals a b) (and (operand-checks P gt sub ctx a) (operand-checks P gt sub ctx b)))
+    ((PropIf c a b)
+      (and (and (operand-checks P gt sub ctx c) (operand-checks P gt sub ctx a)) (operand-checks P gt sub ctx b)))
+    (_ false)))
+
+;; `e` is a Boolean that type checks, or a proposition that does
+(define (operand-checks (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (e Expr)) Bool
+  (or (is-type (BooleanType) (type-of P gt sub ctx e)) (prop-checks P gt sub ctx e)))
+
+(define (operands-check (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (es (List Expr))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons e rest) (and (operand-checks P gt sub ctx e) (operands-check P gt sub ctx rest)))))
+
+;; the predicates in the type `t` type check
+(define (preds-check (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (t Type)) Bool
+  (match t
+    ((RefinementType x u p)
+      (and (preds-check P gt sub ctx u)
+        (operand-checks P gt sub (Cons (Param x (erase (subst-type sub u))) ctx) p)))
+    ((TupleType ts) (all-preds-check P gt sub ctx ts))
+    ((SetType u) (preds-check P gt sub ctx u))
+    ((BagType u) (preds-check P gt sub ctx u))
+    ((MapType k v) (and (preds-check P gt sub ctx k) (preds-check P gt sub ctx v)))
+    ((FunctionType ts u) (and (all-preds-check P gt sub ctx ts) (preds-check P gt sub ctx u)))
+    ((PiType ps u)
+      (and (params-check P gt sub ctx ps) (preds-check P gt sub (append-params (param-ctx sub ps) ctx) u)))
+    ((SigmaType ps u)
+      (and (params-check P gt sub ctx ps) (preds-check P gt sub (bind-params sub ctx ps) u)))
+    (_ true)))
+
+(define (all-preds-check (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (ts (List Type))) Bool
+  (match ts
+    ((Nil) true)
+    ((Cons t rest) (and (preds-check P gt sub ctx t) (all-preds-check P gt sub ctx rest)))))
+
+;; the predicates in the types of the parameters type check, each in the context of those before it
+(define (params-check (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (ps (List Param))) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons (Param x t) rest)
+      (and (preds-check P gt sub ctx t)
+        (params-check P gt sub (Cons (Param x (erase (subst-type sub t))) ctx) rest)))))
+
+;; the body of one of the functions `fs` assumes `p`
+(define (functions-assume (p Expr) (fs (List FunDef))) Bool
+  (match fs
+    ((Nil) false)
+    ((Cons (FunDef _ _ _ _ _ body) rest) (or (assumes p body) (functions-assume p rest)))))
+
+;; types that match (`pair-type`) under `tys` and `tys2` are the same with the types of `sub` and `sub2`
+(define (same-types (tys (List TypeBinding)) (tys2 (List TypeBinding)) (sub (List Param)) (sub2 (List Param))) Bool
+  (forall ((rho (List IdPair)) (t Type) (u Type))
+    (or (= (pair-type tys tys2 rho t u) (None))
+      (= (erase (subst-type sub t)) (erase (subst-type sub2 u))))))
+
+;; the variables of each pair are of the same type in both contexts, up to refinements
+(define (same-pairs (ctx (List Param)) (ctx2 (List Param)) (pairs (List IdPair))) Bool
+  (match pairs
+    ((Nil) true)
+    ((Cons (IdPair x y) rest)
+      (and (= (erase-type (ctx-type ctx x)) (erase-type (ctx-type ctx2 y))) (same-pairs ctx ctx2 rest)))))
+
+;; the assumptions of `p` and of `q` are the same, up to the names of variables and of type parameters
+(define (same-assumption (p Expr) (sub (List Param)) (ctx (List Param)) (q Expr) (sub2 (List Param)) (ctx2 (List Param))) Bool
+  (exists ((tys (List TypeBinding)) (tys2 (List TypeBinding)))
+    (and (same-types tys tys2 sub sub2)
+      (match (pair-expr tys tys2 (Nil) p q)
+        ((Some pairs) (same-pairs ctx ctx2 pairs))
+        ((None) false)))))
+
+;; a function of the program assumes `p`, about values that `eq-vars` leaves out, and `p` type checks, or
+;; the first of `steps` is the same assumption, and such a one with the others
+(define (assumption-ok (P Program) (gt (List Inst)) (steps (List Inst)) (p Expr) (sub (List Param)) (ctx (List Param))) Bool
+  (match steps
+    ((Nil)
+      (match P
+        ((Program fs cs ss _ _ _)
+          (and (and (not (eq-vars cs ss ctx p)) (functions-assume p fs)) (prop-checks P gt sub ctx p)))))
+    ((Cons i rest)
+      (match i
+        ((Assumption q sub2 ctx2)
+          (and (same-assumption q sub2 ctx2 p sub ctx) (assumption-ok P gt rest q sub2 ctx2)))
+        (_ false)))))
+
+(define (some-assumption-ok (P Program) (gt (List Inst)) (p Expr) (sub (List Param)) (ctx (List Param))) Bool
+  (exists ((steps (List Inst))) (assumption-ok P gt steps p sub ctx)))
+
 ;; the instances of `gt` are of functions of the program, at their declared types, and their
 ;; bodies type check at their result types; those of uninterpreted functions are at the types of
-;; their interpretations, whose bodies type check at their result types
+;; their interpretations, whose bodies type check at their result types; those of assumptions are
+;; of propositions that type check, which a function of the program assumes about values that `eq-vars`
+;; leaves out, up to the names of variables
 (define (instances-ok (P Program) (gt (List Inst)) (insts (List Inst))) Bool
   (match insts
     ((Nil) true)
@@ -4057,6 +4259,10 @@ through one variable is admissible where the other is.
                       (and (= (erase-all ts) (erase-all pts)) (= (erase u) (erase r))))
                     (is-type (erase u) (type-of P gt (Nil) (zip-params params ts) body))))
                 (_ false)))))
+        (instances-ok P gt rest)))
+    ((Cons (Assumption p sub ctx) rest)
+      (and
+        (some-assumption-ok P gt p sub ctx)
         (instances-ok P gt rest)))))
 
 (define (ids-fit-exactly (xs (List Id)) (ts (List Type))) Bool
@@ -4074,6 +4280,249 @@ through one variable is admissible where the other is.
   (match tys
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
+
+;; the expression `e` assumes the proposition `q`, at any depth: the bodies of the lambdas in it
+;; included, but not the predicates in types
+(define (assumes (q Expr) (e Expr)) Bool
+  :cases e)
+
+(case assumes (Assume x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Variable _) false)
+
+(case assumes (Let _ x1 x2) (or (assumes q x1) (assumes q x2)))
+
+(case assumes (Application x0 x1) (or (assumes q x0) (list-assumes q x1)))
+
+(case assumes (Lambda _ x1) (assumes q x1))
+
+(case assumes (Forall _ x1) (assumes q x1))
+
+(case assumes (UninterpretedCall _ _ x2) (list-assumes q x2))
+
+(case assumes (Error) false)
+
+(case assumes (FunctionInvocation _ _ x2) (list-assumes q x2))
+
+(case assumes (IfExpr x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (CharLiteral _) false)
+
+(case assumes (BVLiteral _ _ _) false)
+
+(case assumes (IntegerLiteral _) false)
+
+(case assumes (FractionLiteral _ _) false)
+
+(case assumes (FPLiteral _ _ _) false)
+
+(case assumes (BooleanLiteral _) false)
+
+(case assumes (StringLiteral _) false)
+
+(case assumes (UnitLiteral) false)
+
+(case assumes (RoundNearestTiesToEven) false)
+
+(case assumes (RoundNearestTiesToAway) false)
+
+(case assumes (RoundTowardPositive) false)
+
+(case assumes (RoundTowardNegative) false)
+
+(case assumes (RoundTowardZero) false)
+
+(case assumes (ADT _ _ x2) (list-assumes q x2))
+
+(case assumes (IsConstructor x0 _) (assumes q x0))
+
+(case assumes (ADTSelector x0 _) (assumes q x0))
+
+(case assumes (Equals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (And x0) (list-assumes q x0))
+
+(case assumes (Or x0) (list-assumes q x0))
+
+(case assumes (Implies x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Not x0) (assumes q x0))
+
+(case assumes (StringConcat x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (SubString x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (StringLength x0) (assumes q x0))
+
+(case assumes (Plus x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Minus x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (UMinus x0) (assumes q x0))
+
+(case assumes (Times x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Division x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Remainder x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Modulo x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (LessThan x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (GreaterThan x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (LessEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (GreaterEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVNot x0) (assumes q x0))
+
+(case assumes (BVAnd x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVOr x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVXor x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVShiftLeft x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVAShiftRight x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVLShiftRight x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BVNarrowingCast x0 _) (assumes q x0))
+
+(case assumes (BVWideningCast x0 _) (assumes q x0))
+
+(case assumes (BVUnsignedToSigned x0) (assumes q x0))
+
+(case assumes (BVSignedToUnsigned x0) (assumes q x0))
+
+(case assumes (BVToInt x0) (assumes q x0))
+
+(case assumes (IntToBV _ _ x2) (assumes q x2))
+
+(case assumes (FPEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPAdd x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (FPSub x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (FPUMinus x0) (assumes q x0))
+
+(case assumes (FPFMA x0 x1 x2 x3) (or (or (or (assumes q x0) (assumes q x1)) (assumes q x2)) (assumes q x3)))
+
+(case assumes (FPMul x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (FPDiv x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (FPAbs x0) (assumes q x0))
+
+(case assumes (FPMax x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPMin x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPRound x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (Sqrt x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPCast _ _ x2 x3) (or (assumes q x2) (assumes q x3)))
+
+(case assumes (FPFromBinary _ _ x2) (assumes q x2))
+
+(case assumes (FPToBV _ _ x2 x3) (or (assumes q x2) (assumes q x3)))
+
+(case assumes (FPToReal x0) (assumes q x0))
+
+(case assumes (FPLessThan x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPGreaterThan x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPLessEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPGreaterEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FPIsZero x0) (assumes q x0))
+
+(case assumes (FPIsInfinite x0) (assumes q x0))
+
+(case assumes (FPIsNaN x0) (assumes q x0))
+
+(case assumes (FPIsNegative x0) (assumes q x0))
+
+(case assumes (FPIsPositive x0) (assumes q x0))
+
+(case assumes (FPIsNormal x0) (assumes q x0))
+
+(case assumes (FPIsSubnormal x0) (assumes q x0))
+
+(case assumes (Tuple x0) (list-assumes q x0))
+
+(case assumes (TupleSelect x0 _) (assumes q x0))
+
+(case assumes (FiniteSet x0 _) (list-assumes q x0))
+
+(case assumes (SetAdd x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (ElementOfSet x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (SubsetOf x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (SetIntersection x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (SetUnion x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (SetDifference x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FiniteBag x0 _) (pairs-assume q x0))
+
+(case assumes (BagAdd x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (MultiplicityInBag x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BagIntersection x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BagUnion x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (BagDifference x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (FiniteMap x0 x1 _ _) (or (pairs-assume q x0) (assumes q x1)))
+
+(case assumes (MapApply x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (MapUpdated x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (MapMerge x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (PropAnd x0) (list-assumes q x0))
+
+(case assumes (PropOr x0) (list-assumes q x0))
+
+(case assumes (PropImplies x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (PropNot x0) (assumes q x0))
+
+(case assumes (PropEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (PropIf x0 x1 x2) (or (or (assumes q x0) (assumes q x1)) (assumes q x2)))
+
+(case assumes (PropAssume x0 x1) (or (or (= x0 q) (assumes q x0)) (assumes q x1)))
+
+(case assumes (ExtEquals x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (ExtElementOfSet x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(case assumes (ExtSubsetOf x0 x1) (or (assumes q x0) (assumes q x1)))
+
+(define (list-assumes (q Expr) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons e rest) (or (assumes q e) (list-assumes q rest)))))
+
+(define (pairs-assume (q Expr) (es (List ExprPair))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons (ExprPair a b) rest) (or (or (assumes q a) (assumes q b)) (pairs-assume q rest)))))
 
 ;; the expression has no propositions nor assumptions of propositions, at any depth: the
 ;; bodies of the lambdas in it included, and the types that annotate it are of the sorts `ss`

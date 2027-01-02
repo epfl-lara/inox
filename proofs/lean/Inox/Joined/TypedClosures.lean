@@ -80,17 +80,6 @@ theorem ctxDecl_of_mem {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty
 at their types, beyond that they are of these types. -/
 abbrev Ask := Ty → Value → Prop
 
-/-- The type at which an ask says which closures of the types of parameters `Ts` and of result `U` are
-opaque: values of their type for their type-checked bodies and captured values, without what the ask
-asks of closures at their type (`CloAsk`). No value has this type. -/
-def opaqueTy (Ts : List Ty) (U : Ty) : Ty := .PiType [.Param "$opaque" (.TupleType Ts)] U
-
-/-- The closures that an oracle has as opaque at the types of their parameters and results: those
-that it admits at `opaqueTy`, and not at a second such type, so that an oracle that admits every
-closure has none. The semantics doesn't ask the oracle about either type, which no value has. -/
-def _root_.Inox.Semantics.Oracle.Opaque (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f : Value) : Prop :=
-  O.admits P (opaqueTy Ts U) f = true ∧ O.admits P (.PiType [.Param "$plain" (.TupleType Ts)] U) f = false
-
 /-- Nothing beyond the types, whatever the oracle. -/
 @[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
@@ -162,19 +151,6 @@ instance {A : Ask} {Ts : List Ty} {U : Ty} {f : Value} [h : Asked (A (.FunctionT
 
 instance {O : Oracle} {Ts : List Ty} {U : Ty} {f : Value} : Asked (CloAsk (Ask.none O) Ts U f) :=
   ⟨.inl trivial⟩
-
-/-- An oracle has no opaque closures. -/
-def _root_.Inox.Semantics.Oracle.NoOpaque (O : Oracle) (P : Program) : Prop :=
-  ∀ Ts U f, ¬ O.Opaque P Ts U f
-
-/-- An oracle that admits every closure has none opaque. -/
-theorem noOpaque_of_admits {O : Oracle} {P : Program} (h : ∀ t v, O.admits P t v = true) :
-    O.NoOpaque P := fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
-
-/-- An oracle that admits every closure or those that come to no `PropAssume` has none opaque: it admits
-closures whatever their type. -/
-theorem noOpaque_of_typingWF {O : Oracle} {P : Program} (h : O.TypingWF P) : O.NoOpaque P :=
-  fun _ _ _ ⟨h1, h2⟩ => by rw [(h.admits_iff _ _).2 ((h.admits_iff _ _).1 h1)] at h2; cases h2
 
 /-- What `Ask.admitted` asks of a closure of a type-checked body, of an oracle without opaque
 closures. -/
@@ -377,10 +353,79 @@ inductive LamIn (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (
   | letA {Γ Δ : List (Id × Ty)} {y : Id} {a c : Expr} {ps : List Param} {b : Expr}
       (h : LamIn P GT σ Γ a Δ ps b) : LamIn P GT σ Γ (.Let y a c) Δ ps b
 
+/-- `e` assumes the proposition `p`, where its evaluation comes to it, or that of the bodies of its lambdas. -/
+inductive Assumed (p : Expr) : Expr → Prop
+  | here {b : Expr} : Assumed p (.PropAssume p b)
+  | kid {e a : Expr} (ha : a ∈ valKids e) (h : Assumed p a) : Assumed p e
+  | letA {y : Id} {a c : Expr} (h : Assumed p a) : Assumed p (.Let y a c)
+  | letB {y : Id} {a c : Expr} (h : Assumed p c) : Assumed p (.Let y a c)
+  | lam {ps : List Param} {b : Expr} (h : Assumed p b) : Assumed p (.Lambda ps b)
+
+/-- `Assumed`, where the evaluation comes to `p` in the well-typed parts of `e`: in the context `Δ`, where that of `e`
+is `Γ`. -/
+inductive AsmOf (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
+    List (Id × Ty) → Expr → List (Id × Ty) → Expr → Prop
+  | here {Γ : List (Id × Ty)} {p b : Expr} : AsmOf P GT σ Γ (.PropAssume p b) Γ p
+  | kid {Γ Δ : List (Id × Ty)} {p e a : Expr} (ha : a ∈ valKids e) (h : AsmOf P GT σ Γ a Δ p) : AsmOf P GT σ Γ e Δ p
+  | letV {Γ Δ : List (Id × Ty)} {p : Expr} {y : Id} {a c : Expr} {U : Ty}
+      (ha : tcE (pCs P) (pSs P) GT σ Γ a = some U) (h : AsmOf P GT σ ((y, U) :: Γ) c Δ p) :
+      AsmOf P GT σ Γ (.Let y a c) Δ p
+  | letA {Γ Δ : List (Id × Ty)} {p : Expr} {y : Id} {a c : Expr} (h : AsmOf P GT σ Γ a Δ p) :
+      AsmOf P GT σ Γ (.Let y a c) Δ p
+  | lam {Γ Δ : List (Id × Ty)} {p : Expr} {ps : List Param} {b : Expr} (h : AsmOf P GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b Δ p) : AsmOf P GT σ Γ (.Lambda ps b) Δ p
+
+theorem AsmOf.assumed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
+    {p e : Expr} (h : AsmOf P GT σ Γ e Δ p) : Assumed p e := by
+  induction h with
+  | here => exact .here
+  | kid ha _ ih => exact .kid ha ih
+  | letV _ _ ih => exact .letB ih
+  | letA _ ih => exact .letA ih
+  | lam _ ih => exact .lam ih
+
+/-- A function or an interpretation of the program `P` assumes `p`. -/
+def ProgAssumes (P : Program) (p : Expr) : Prop :=
+  (∃ f tparams ids pts r body, FunDef.FunDef f tparams ids pts r body ∈ progFuns P ∧ Assumed p body) ∨
+    ∃ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P ∧ Assumed p body
+
+/-- With the type bindings `tys`, `p` is a proposition that the program assumes, with some type bindings, up to the
+names of variables. -/
+def AsmFrom (P : Program) (tys : List TypeBinding) (p : Expr) : Prop :=
+  ∃ p0 tys0 rho ps, ProgAssumes P p0 ∧ pair_expr tys0 tys rho p0 p = some ps
+
+/-- What is assumed in the code of the program is of `AsmFrom`, with all type bindings. -/
+theorem ProgAssumes.from {P : Program} {p : Expr} (h : ProgAssumes P p) (tys : List TypeBinding) : AsmFrom P tys p :=
+  let ⟨ps, hp, _⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil p
+  ⟨p, tys, [], ps, h, hp⟩
+
+/-- `A` asks of closures no more than their types: it asks nothing even of a value that is none. -/
+def AsksNoClo (A : Ask) : Prop := A (.FunctionType [] .IntegerType) (.IntV 0)
+
+/-- What may be assumed with the type bindings `tys`, in code whose closures `A` asks for: what the program assumes. -/
+def AsmIn (A : Ask) (P : Program) (tys : List TypeBinding) (p : Expr) : Prop := AsksNoClo A ∨ AsmFrom P tys p
+
+theorem AsmIn.imp {A A' : Ask} {P : Program} {tys : List TypeBinding} {p : Expr} (hA : AsksNoClo A → AsksNoClo A')
+    (h : AsmIn A P tys p) : AsmIn A' P tys p := Or.imp_left hA h
+
+/-- What may be assumed in the context `Γ`: what `AsmIn` says, or a proposition about values that evaluation tells
+apart. -/
+def AsmAsk (A : Ask) (P : Program) (tys : List TypeBinding) (Γ : List (Id × Ty)) (p : Expr) : Prop :=
+  eqVarsE (pCs P) (pSs P) Γ p = true ∨ AsmIn A P tys p
+
+theorem AsmAsk.imp {A A' : Ask} {P : Program} {tys : List TypeBinding} {Γ : List (Id × Ty)} {p : Expr}
+    (hA : AsksNoClo A → AsksNoClo A') (h : AsmAsk A P tys Γ p) : AsmAsk A' P tys Γ p := Or.imp_right (AsmIn.imp hA) h
+
+theorem AsmAsk.erased {A : Ask} {P : Program} {tys : List TypeBinding} {Γ : List (Id × Ty)} {p : Expr} :
+    AsmAsk A P tys (Γ.map fun p => (p.1, erase p.2)) p ↔ AsmAsk A P tys Γ p := by simp only [AsmAsk, eqVarsE_erased]
+
+theorem not_asksNoClo_admitted {O : Oracle} {P : Program} : ¬AsksNoClo (.admitted O P) := by
+  simp [AsksNoClo, Ask.admitted, Inox.Semantics.admitted]
+
 /-- The semantics admits the closures that the evaluation of `e` makes itself, in environments of
 the context `Γ` and the type environments of `σ`, where they capture values of type-checked
 closures. Unless nothing is asked of closures, the captured variables are also at declared types. -/
-def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+def LamsAsk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
@@ -388,10 +433,16 @@ def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
       CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
-/-- `LamsOk` in the body of a closure of the context `Γ0`, the type bindings `tys` and the
+/-- `LamsAsk`, and the program assumes what `e` assumes, but of values that evaluation tells apart. -/
+structure LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (σ Γ : List (Id × Ty)) (e : Expr) : Prop where
+  lams : LamsAsk A P GT σ Γ e
+  asms : ∀ Δ p, AsmOf P GT σ Γ e Δ p → ∀ tys, AsmAsk A P tys Δ p
+
+/-- `LamsAsk` in the body of a closure of the context `Γ0`, the type bindings `tys` and the
 environment `vs0`: of the closures that the evaluation of `e` makes with these type bindings, in
 environments that agree with `vs0` on the variables that the body doesn't bind. -/
-def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+def LamsAskAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ0 : List (Id × Ty)) (tys : List TypeBinding) (vs0 : List Binding) (Γ : List (Id × Ty))
     (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -401,12 +452,20 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
       CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
+/-- `LamsAskAt`, and the program assumes what `e` assumes with these type bindings, but of values that evaluation
+tells apart. -/
+structure LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (σ Γ0 : List (Id × Ty)) (tys : List TypeBinding) (vs0 : List Binding) (Γ : List (Id × Ty))
+    (e : Expr) : Prop where
+  lams : LamsAskAt A P GT σ Γ0 tys vs0 Γ e
+  asms : ∀ Δ p, AsmOf P GT σ Γ e Δ p → AsmAsk A P tys Δ p
+
 theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsOk A P GT σ Γ e) (hT : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ tys) :
     LamsAt A P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => .inl (hall _ _ _))
-    fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
+  ⟨fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => .inl (hall _ _ _))
+    fun hT => h.lams Δ ps b hm U hU tys vs hag hT hB hV, fun Δ p hp => h.asms Δ p hp tys⟩
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
 relation asks nothing that `TCVA A` doesn't give. -/
@@ -415,6 +474,9 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
     LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ r.tys) →
+      partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
+  partsAt : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} (r : Root),
+    LamsAt A P GT σ r.ctx r.tys r.vs1 Γ e → LamsAt A P GT σ r.ctx r.tys r.vs2 Γ e →
       partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →
@@ -438,12 +500,42 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
       (.ClosureV ps b (.Env tys vs)) →
     ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ leafTys l σ' tys
   tysOk : ∀ {σ : List (Id × Ty)} {tys : List TypeBinding}, TysOk P σ tys → leafTys l σ tys
+  /-- the leaf relation lets no more be assumed than the program assumes -/
+  asms : ∀ {tys : List TypeBinding} {Γ : List (Id × Ty)} {p : Expr}, leafAsms l tys Γ p → ∀ L, l = some L →
+    AsmAsk A P tys Γ p
+  /-- what the leaf relation asks for are values of type-checked closures -/
+  tcv : ∀ L, l = some L → ∀ {T v}, L.asks T v → TCVA A P T v
+
+/-- A leaf relation that relates closures of type-checked bodies both ways. -/
+class LeafSym (P : Program) (L : LeafRel) : Prop where
+  symm : ∀ {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → L Ts U b a
+  tcv : ∀ {O : Oracle} {Ts : List Ty} {U : Ty} {a b : Value}, L Ts U a b → TCW O P (.FunctionType Ts U) a
+
+/-- `A` asks what the semantics asks. -/
+def AskOf (A : Ask) (O : Oracle) (P : Program) : Prop := A = Ask.admitted O P
+
+theorem AskOf.tcv {A : Ask} {O : Oracle} {P : Program} (h : AskOf A O P) {T : Ty} {v : Value} (hv : TCV O P T v) :
+    TCVA A P T v := by
+  subst h; exact hv
+
+/-- What type-checked bodies assume holds alike in environments that a symmetric leaf relation relates, of
+values that the semantics admits. Of all type-checked closures this wouldn't hold, as some of them assume
+propositions that aren't determined. -/
+def AsmAlike (O : Oracle) (P : Program) : Prop :=
+  ∀ {A : Ask} {Ws : Oracle → Prop} {L : LeafRel}, Takes A P (some L) → LeafSym P L → Ws O → LeafOk Ws P (some L) →
+    AskOf A O P → AsmAt Ws O O P (some L)
+
+/-- What type-checked bodies assume holds alike with all consistent answers. -/
+class AsmsAlike (O : Oracle) (P : Program) : Prop where
+  asms : ∀ {qa : Question → Bool}, O.ConsistentC qa → AsmAlike (O.withAnswers qa) P
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
+    fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _,
     fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
     rw [leafParts_none]; exact partsOk_all _ _,
-    fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none⟩
+    fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none,
+    fun _ _ h => (by cases h), fun _ h => by cases h⟩
 
 section
 mutual
@@ -510,6 +602,18 @@ set_option smartUnfolding false in
 theorem admitted_withAnswers (O : Oracle) (qa : Question → Bool) :
     admitted (O.withAnswers qa) = admitted O := by
   with_unfolding_all rfl
+
+set_option smartUnfolding false in
+/-- What the semantics asks of values doesn't depend on the answers. -/
+theorem ask_withAnswers (O : Oracle) (qa : Question → Bool) (P : Program) :
+    Ask.admitted (O.withAnswers qa) P = Ask.admitted O P := by
+  with_unfolding_all rfl
+
+theorem askOf_withAnswers {A : Ask} {O : Oracle} {P : Program} {qa : Question → Bool} :
+    AskOf A (O.withAnswers qa) P ↔ AskOf A O P := by rw [AskOf, ask_withAnswers, AskOf]
+
+theorem tcv_withAnswers {qa : Question → Bool} {T : Ty} {v : Value} (h : TCV (O.withAnswers qa) P T v) : TCV O P T v := by
+  rwa [TCV, ask_withAnswers] at h
 
 /-- Variables of `Γ` with values of `TCW` at their erased types relate their environment to
 itself. -/

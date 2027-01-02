@@ -154,61 +154,13 @@ def walkOf (w : SmtTerm → SmtTerm) : Bool → SmtTerm → Walk
   | _, .and x y => (walkOf w true x).seq (Walk.whenOf true (w x) (walkOf w true y))
   | _, .or x y => (walkOf w true x).seq (Walk.whenOf false (w x) (walkOf w true y))
   | _, .imp x y => (walkOf w true x).seq (Walk.whenOf true (w x) (walkOf w true y))
-  | _, .not x => walkOf w true x
-  | _, .uneg x => walkOf w true x
-  | _, .eq x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .plus x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .neg x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .mult x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .div x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .qdiv x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .mod x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .lt x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .gt x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .leq x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .geq x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvneg x => walkOf w true x
-  | _, .bvnot x => walkOf w true x
-  | _, .bvadd x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsub x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvmul x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvudiv x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvurem x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvult x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvugt x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvule x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvuge x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsdiv x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsrem x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsmod x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvslt x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsgt x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsle x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvsge x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvand x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvor x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvxor x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvshl x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvashr x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .bvlshr x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .extract _ _ x => walkOf w true x
-  | _, .zero_extend _ x => walkOf w true x
-  | _, .sign_extend _ x => walkOf w true x
-  | _, .ubv_to_int x => walkOf w true x
-  | _, .sbv_to_int x => walkOf w true x
-  | _, .int_to_bv _ x => walkOf w true x
-  | _, .str_len x => walkOf w true x
-  | _, .str_concat x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .str_substr x y z => (walkOf w true x).seq ((walkOf w true y).seq (walkOf w true z))
-  | _, .set_singleton x => walkOf w true x
-  | _, .set_union x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .set_inter x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .set_minus x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .set_member x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .set_subset x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .select x y => (walkOf w true x).seq (walkOf w true y)
-  | _, .store x y z => (walkOf w true x).seq ((walkOf w true y).seq (walkOf w true z))
-  | _, _ => .nil
+  | _, t => (argsOf t).attach.foldr (fun x W => (walkOf w true x.1).seq W) .nil
+termination_by _ t => sizeOf t
+decreasing_by
+  all_goals first
+    | exact argsOf_lt x.2
+    | (simp; done)
+    | (simp; omega)
 
 theorem has_seq (r : SmtTerm → SmtTerm) (c : SmtTerm) (a b : Walk) :
     (a.seq b).has r c = (a.has r c || b.has r c) := by
@@ -221,6 +173,12 @@ theorem has_iteOf (r : SmtTerm → SmtTerm) (c x : SmtTerm) (a b : Walk) :
 theorem has_whenOf (r : SmtTerm → SmtTerm) (c : SmtTerm) (v : Bool) (x : SmtTerm) (a : Walk) :
     (Walk.whenOf v x a).has r c = (a.has r c && decide (r x = .Boolean v)) := by
   cases a <;> simp [Walk.whenOf, Walk.has]
+
+theorem has_foldr_seq {α : Type} (r : SmtTerm → SmtTerm) (c : SmtTerm) (f : α → Walk) (l : List α) :
+    (l.foldr (fun x W => (f x).seq W) .nil).has r c = l.any fun x => (f x).has r c := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp only [List.foldr_cons, has_seq, ih, List.any_cons]
 
 theorem smtBEq_eq (a b : SmtTerm) : (@BEq.beq _ smtBEq a b) = decide (a = b) := by
   rw [Bool.eq_iff_iff, smtBEq_iff, decide_eq_true_eq]
@@ -246,11 +204,11 @@ theorem has_walkOf (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : S
         rw [h']
         cases reachesW w K c true a <;> cases reachesW w K c true b <;> rfl
       · next h h' => simp only [decide_eq_false h, decide_eq_false h', Bool.false_and, Bool.false_or]
-  | _ =>
-    first
-    | (simp only [walkOf, has_seq, *, Bool.or_assoc]; done)
-    | (simp only [walkOf, has_seq, has_whenOf, *, Bool.and_comm]; done)
-    | simp_all [walkOf, Walk.has]
+  | case6 _ t h1 h2 h3 h4 h5 ih =>
+    rw [walkOf, has_foldr_seq]
+    · congr 1; funext x; exact ih x
+    all_goals assumption
+  | _ => simp only [walkOf, has_seq, has_whenOf, *, Bool.and_comm]
 
 /-- What `reachesBody` reads of the equations `eqs`: the function of each, its parameters and its body. -/
 def eqBodies (eqs : List Equation) : List (SmtTerm × List (native_String × SmtType) × SmtTerm) :=

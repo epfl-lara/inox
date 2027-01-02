@@ -288,6 +288,7 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | rw [fconstructA, fconstructA]
+  | exact le_assume hA (Le.refl _)
   | split
   | (exfalso; omega)))
 

@@ -607,10 +607,10 @@ theorem flatIn_typed (hO : O.Sound) (hTW : O.TypingWF P) (hC : SortsCmp (cmpSort
 /-- The sort has an equality, in the program. -/
 def quotSortB (P : Program) (s : Id) : Bool := quotSortS (sorts P) s
 
-/-- The flat types of `flatIn` without tuples nor data types without an equality: the types of the
-elements of the bags whose trees of one element are known to be typed (`flat_typed`). -/
+/-- The flat types of `flatIn` without tuples nor data types without an equality, and the abstract types: the types
+of the elements of the bags whose trees of one element are known to be typed (`flat_typed`). -/
 def flatArgB (P : Program) : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .BVType _ _ | .RoundingModeType => true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .BVType _ _ | .RoundingModeType | .TypeParameter _ => true
   | .ADTType s tps => quotSortB P s && cmpT (cmpSorts P) false (.ADTType s tps)
   | _ => false
 
@@ -619,7 +619,7 @@ theorem flat_cmpT {P : Program} {t : Ty} (h : flatArgB P t = true) : cmpT (cmpSo
     | rfl | exact h.2
 
 /-- The values of the shape of a type of `flatArgB` are of the type. -/
-theorem flat_typed (hO : O.Sound) (hRC : RepsClosed O P) {t : Ty} (ht : flatArgB P t = true)
+theorem flat_typed (hO : O.Sound) (hTW : O.Answered) (hRC : RepsClosed O P) {t : Ty} (ht : flatArgB P t = true)
     {a : Value}
     (h : HasS O P (fieldShapes P) (Inox.Joined.LinkRep (cmpSorts P) O P) (shapeT t) a) :
     O.has_type P (.Env [] []) a t = true := by
@@ -631,6 +631,13 @@ theorem flat_typed (hO : O.Sound) (hRC : RepsClosed O P) {t : Ty} (ht : flatArgB
       obtain ⟨f, hf⟩ := quotSort_eq hs ht.1
       rw [hf] at he; cases he
     | quot hs he hr => exact hRC _ _ _ _ _ hs he hr
+  case TypeParameter x =>
+    simp only [shapeT] at h
+    cases h with
+    | base hk _ =>
+      cases a <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, Kind.generic.injEq] at hk
+      subst hk
+      exact (Inox.Lowered.has_type_tparam_free hO hTW (by simp [env_types, lookup_type])).2 ⟨_, rfl⟩
   all_goals
     simp only [shapeT] at h
     cases h with
@@ -1571,7 +1578,8 @@ theorem congruentValues_of_solution (hO : O.Sound) (hR : O.Respects) {R : Inox.J
   obtain ⟨T, hT, hvT⟩ := forall₂_mem_left hs.1 v hv
   have hty : O.has_type R.program (.Env [] (R.bindsOf vs)) v T = true := by
     rcases hvT with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h
-  exact congruent_of_typed hO hR hTW hC hRC.closed hRC.laws (hck.2 T hT) hty g hg
+  have h := congruent_of_typed hO hR hTW hC hRC.closed hRC.laws (hck.2 T hT) hty g hg
+  exact ⟨h.args, fun _ => h⟩
 
 /-! ## The interpretations of uninterpreted functions -/
 

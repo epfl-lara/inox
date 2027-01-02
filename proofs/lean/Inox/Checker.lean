@@ -247,6 +247,13 @@ structure Checked where
   steppedLambdas : List Sexp := []
   /-- the other lambdas of these constraints, as Inox simplifies them, where they are none of `queryLambdas` -/
   reducedLambdas : List Sexp := []
+  /-- for each rule, in the order of `applied`, the template of its instance and the values that the
+  instance gives the template's symbols, in the order of the certificate (`(instance k ((x v) …))`, whose
+  clauses are those of the template with these values, `checkRule`), and none for a rule that is no
+  instance; as the certificate prints them, which `abstracted` doesn't change -/
+  unfolds : List (Option (Nat × List (Sexp × Sexp))) := []
+  /-- the parameters and the clauses of each template, as `unfolds` numbers them -/
+  templateClauses : List (List Sexp × List Sexp) := []
 
 /-- The names that the lets of `e` bind. -/
 def letNames : Sexp → List String
@@ -369,6 +376,9 @@ structure Rules where
   /-- the values that each rule's instance makes, as `applied`, and the empty list for a rule that
   is no instance -/
   made : Array (List Sexp) := #[]
+  /-- for each rule, as `applied`, the template of its instance and the values that the instance gives the
+  template's symbols (`(instance k ((x v) …))`), and none for a rule that is no instance -/
+  unfolds : Array (Option (Nat × List (Sexp × Sexp))) := #[]
   /-- the meanings of the local symbols of the templates, by template -/
   meanings : Std.HashMap Nat (List (String × Sexp)) := {}
   /-- the source expressions of the instances of `expression` kind, instantiated -/
@@ -476,6 +486,9 @@ structure Facts where
   enablers : Std.HashMap String (List Sexp) := {}
   /-- What holds everywhere: that the calls of the `Unreachable` rules under no blocker don't fail. -/
   always : List Sexp := []
+  /-- The literals of conjunctions that don't hold where a blocker does: that a call of the body of a quantifier fails,
+  where the blocker states that the instance at a counterexample doesn't hold. -/
+  refuted : List (String × List Sexp) := []
   /-- Each equation holds where all its guards do, such as the equation of the result of a call
   that may fail, which holds where its path does and the call doesn't fail. Its sides are followed
   by what they are `normalized`. -/
@@ -526,6 +539,19 @@ partial def implied (f : Facts) (seen : Std.HashSet String) (bs : List Sexp) (se
           f.implied seen (next ++ common.map (.atom ·) ++ bs) several
         else f.implied seen (next ++ bs) several
 
+/-- What holds where the literals `bs` do (`implied`), also that the last literal of a conjunction of `refuted` doesn't,
+where the others do. -/
+def holding (f : Facts) (bs : List Sexp) : Std.HashSet String := Id.run do
+  let mut seen := f.implied {} bs
+  for _ in f.refuted do
+    let next := f.refuted.filterMap fun (g, ls) => if !seen.contains g then none else
+      match ls.filter fun l => !seen.contains (text l) with
+      | [l] => if seen.contains (text (.expr [.atom "not", l])) then none else some (.expr [.atom "not", l])
+      | _ => none
+    if next.isEmpty then break
+    seen := f.implied seen next
+  return seen
+
 /-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
 there. -/
 partial def holdsIn (f : Facts) (holding : Std.HashSet String) (x : Sexp) (depth : Nat := 0) : Bool :=
@@ -548,14 +574,14 @@ partial def negated (f : Facts) (b : Sexp) (depth : Nat := 0) : List Sexp :=
 def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
   let shown (b b' : Sexp) := match f.negated b with
     | [] => false
-    | ls => let holding := f.implied {} [b']; ls.any (f.holdsIn holding ·)
+    | ls => let holding := f.holding [b']; ls.any (f.holdsIn holding ·)
   shown b1 b2 || shown b2 b1
 
 /-- The facts show that `witness` is `value` where `blocker` holds, without the facts that
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let holding := f.implied {} (blocker.toList ++ f.always)
+  let holding := f.holding (blocker.toList ++ f.always)
   let usable := f.equations.filterMap fun (gs, (l, r), sides) =>
     if gs.all (f.holdsIn holding ·) && !Lowering.Tables.mentionsAtom symbol l &&
       !Lowering.Tables.mentionsAtom symbol r then some sides else none
@@ -586,6 +612,10 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
   let mut enablers : Std.HashMap String (List Sexp) := {}
   let mut always : List Sexp := []
   let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
+  -- the instances that a blocker states don't hold, and those that are disjunctions
+  let mut negated : List (Sexp × Sexp) := []
+  let mut disjunctions : List (Sexp × Sexp × List Sexp) := []
+  let mut conjunctions : List (Sexp × Sexp × List Sexp) := []
   for line in ruleLines do
     match line with
     | .expr (.atom "Enables" :: _ :: is) =>
@@ -613,8 +643,12 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
           | .expr [.atom "=", .atom b, v@(.atom _)] =>
             if kind == "Define" then blockers := blockers.insert b (.expr [.atom "and", v])
             else equations := equations.push ([], .atom b, v)
+          | .expr [.atom "=>", g, .expr [.atom "not", i]] => negated := (g, i) :: negated
+          | .expr [.atom "=>", g, .expr [.atom "=", i, .expr [.atom "=>", _, .expr (.atom "or" :: es)]]] =>
+            disjunctions := (g, i, es) :: disjunctions
           | .expr [.atom "=>", g, .expr [.atom "=>", u, .expr [.atom "=", l, r]]] =>
             equations := equations.push ([g, u], l, r)
+          | .expr [.atom "=>", g, .expr [.atom "=", e, .expr (.atom "and" :: ls)]] => conjunctions := (g, e, ls) :: conjunctions
           | .expr [.atom "=>", g, .expr [.atom "=", l, r]] => equations := equations.push ([g], l, r)
           | .expr [.atom "=", l, r] => equations := equations.push ([], l, r)
           | _ => pure ()
@@ -624,8 +658,11 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
     if e.kind == "call-representation" then
       (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
     else none
+  let refuted := negated.flatMap fun (g, i) => disjunctions.flatMap fun (g', i', es) =>
+    if g == g' && i == i' then (conjunctions.filter fun (g', e, _) => g == g' && es.contains e).map fun c => (text g, c.2.2)
+    else []
   let facts : Facts :=
-    { blockers, enabled, enablers, always, representations := Std.HashMap.ofList representations,
+    { blockers, enabled, enablers, always, refuted, representations := Std.HashMap.ofList representations,
       classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
         if e.kind == "quotient-class" then some e.name else none) }
   pure { facts with equations := equations.toList.map fun (gs, l, r) =>
@@ -707,6 +744,15 @@ def statements (tables : Lowering.Tables) (source : Lowering.Source) : List Sexp
           source.meanings)
       else none
     | _, _ => none
+
+/-- The statements, among those `ss` of the template of a quantifier's instance (`statements`), of the quantifiers in its body that
+hold or fail where the body fails, and not only fail (`undetermined`), and whose own bodies have lambdas: the template of the instance at a counterexample
+states the instances of these only where the solver makes them, with the lambdas that it makes for them. -/
+def belowStatements : List Sexp → List Sexp
+  | .expr [.atom "=", _, b] :: ss => ss.filter fun
+    | .expr [.atom "=>", .atom x, q] => undetermined x false b && (atomsS q).contains "lambda"
+    | _ => false
+  | _ => []
 
 /-- The head of the definition `(inox.lambda l ((x a) ..))` of the value of the lambda `l` of a
 template, in an instance that gives the values `a` to its parameters `x`: Logos doesn't read the
@@ -968,6 +1014,10 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       -- the statements after the expression are those of the literals of its quantifiers
       let truths := state.truths ++
         (((List.range stated.length).drop 1).map (state.expressions.size + ·)).toArray
+      -- and those of the quantifiers below one at its counterexample, as in `∃ n. ∀ m. φ`
+      let below := if isCx then (belowStatements (sources[ti]?.getD [])).map (testers ∘ substitute values terms) else []
+      let truths := truths ++ ((List.range below.length).map (expressions.size + ·)).toArray
+      let expressions := expressions ++ below.toArray
       -- the start of the instance, its blocker, and the call that its source is, instantiated
       let starts := match kind, (givens[ti]?.getD ([], none)).2, arguments.byName.lookup "blocker" with
         | "Unfold", some call, some [b] => state.starts.push (testers b, testers (substitute values terms call))
@@ -976,6 +1026,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
                         counterexamples, skolems := skolemsAll,
                         tags := state.tags.push (templateTags[ti]?.getD []),
                         defined := state.defined.push defs, made := state.made.push made,
+                        unfolds := state.unfolds.push (some (ti, pairs)),
                         meanings := state.meanings.insert ti ms }
     | none =>
       if isInstance then fail s!"a {kind} rule has no instance"
@@ -988,6 +1039,7 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         | _ => false) then "Typed" else kind
       let state := { state with applied := state.applied.push (kind, built),
                                 defined := state.defined.push [], made := state.made.push [],
+                                unfolds := state.unfolds.push none,
                                 tags := state.tags.push (built.map fun _ => none) }
       for i in is do
         if !expected.contains (text (testers clauses[i]!)) then
@@ -1431,7 +1483,8 @@ def check (certificate : Sexp) : Check Checked := do
     -- bodies have lambdas, from their definitions in the input: the functions that lift these
     -- lambdas are named by the equations (`Inox.liftSources`), while a function without them has
     -- the body that its definition is lowered to. So have those that templates define at some
-    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold.
+    -- arguments only, such as the literals that a call was evaluated at, which the facts unfold, and
+    -- those that take or give values of quotients, as the link lowers no definition to classes of these.
     -- A function whose result is refined, or whose body can't be lowered, has none
     let params : Std.HashSet String := Std.HashSet.ofList (templates.toList.flatMap fun (ps, _) =>
       ps.filterMap fun
@@ -1443,6 +1496,16 @@ def check (certificate : Sexp) : Check Checked := do
       | .expr [_, .atom f, _] => some (f, true)
       | _ => none
     let stated := heads.filterMap fun (f, whole) => if whole then some f else none
+    let equalities := sourceDefinitions.filterMap fun
+      | .expr [.atom "datatype-equality", .atom s, _] => some s
+      | _ => none
+    let quotients : List Sexp := tables.session.toList.filterMap fun e => match e.sort with
+      | some (.atom s) | some (.expr (.atom s :: _)) =>
+        if e.kind == "sort" && equalities.contains s then some (.atom e.name) else none
+      | _ => none
+    let ofQuotients (f : String) : Bool := !quotients.isEmpty && script.any fun
+      | .expr [.atom "declare-fun", .atom g, .expr ss, S] => g == f && (S :: ss).any quotients.contains
+      | _ => false
     for e in tables.session.toList do
       if e.kind == "function" && !stated.contains e.name then
         let sorts := match e.sort with
@@ -1451,7 +1514,7 @@ def check (certificate : Sexp) : Check Checked := do
         let found := tables.definitions.toList.filter fun (f, d) =>
           (tables.source f "function").any (·.descriptions == e.descriptions) &&
             d.params.length == sorts.length &&
-            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty)
+            (heads.any (·.1 == e.name) || !(lambdasOf 1000 d.body).isEmpty || ofQuotients e.name)
         let params := (script.findSome? fun
           | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
           | _ => none).map fun ss => ss.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
@@ -1472,6 +1535,20 @@ def check (certificate : Sexp) : Check Checked := do
               sources := sources.push
                 (testers (.expr [.atom "=", Lowering.Tables.applied (.atom e.name) xs, body]))
         | _, _ => pure ()
+    -- the representation that the result of a call is built from is the call itself where the classes of the
+    -- quotients are read as their members (`quotientRead` reads it as what the body of the function builds)
+    for e in tables.session.toList do
+      if e.kind == "call-representation" then
+        let call := tables.session.toList.find? fun g =>
+          g.kind == "function" && g.descriptions == e.descriptions && g.sort == e.sort
+        let sorts := script.findSome? fun
+          | .expr [.atom "declare-fun", .atom f, .expr ss, _] => if f == e.name then some ss else none
+          | _ => none
+        if let (some g, some sorts) := (call, sorts) then
+          let xs := sorts.zipIdx.map fun (s, k) => (s!"inox.param.{e.name}.{k}", s)
+          typingParams := typingParams ++ (xs.map fun (x, s) => app "declare-fun" [.atom x, .expr [], s]).toArray
+          let applied (f : String) := Lowering.Tables.applied (.atom f) (xs.map (.atom ·.1))
+          sources := sources.push (.expr [.atom "=", applied e.name, applied g.name])
 
     let defining := (fresh.zip defValues).map fun (f, v) => f.isSome || v.isSome
     let facts ← Facts.make clauses defining tables.session ruleLines
@@ -1675,7 +1752,8 @@ def check (certificate : Sexp) : Check Checked := do
       expressions := queryExpressions, truths := state.truths.toList,
       counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
-      tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })
+      tags := state.tags.toList, unconstrained, made, starts := state.starts.toList,
+      unfolds := state.unfolds.toList, templateClauses := templates.toList })
   | .expr (.atom "inox-certificate" :: .atom v :: _) =>
     if v != version then fail s!"the certificate has version {v}, and the checker checks version {version}"
     else fail "this is not a certificate"

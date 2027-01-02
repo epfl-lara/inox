@@ -37,6 +37,7 @@ public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
 public import Inox.Joined.WitsAt
+public import Inox.Joined.InputLams
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -428,7 +429,7 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       VK (L.sig R).cmap C k v (witLow cd R L T v) CT)
     (hnd : ((L.wkeys R).map Prod.fst).Nodup)
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW) :
     (∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
       AwOk O cd R L C CT T v) ∧
     ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
@@ -477,9 +478,9 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
 kind whose equality the lowering keeps, is the lowering of the value of that of the input. -/
 theorem laVal_pre_vr {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {G : Graph}
     {Pq : Program} {C : Codes} {Cd : Vals} {CT : DCodes} {bs bs' : List Binding}
-    {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} {B0 : Int}
+    {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {B0 : Int}
     (hl' : ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
-      lookup_var bs' y = .Ok (queryVal O cd R r L bs AW AWg WD sk y))
+      lookup_var bs' y = .Ok (queryVal O cd R r L bs AW AWg WD y))
     (hEnv : EnvOk G O Pq (L.sig R).cmap C (L.sig R).kinds Cd B0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') CT)
     (hρ : ∀ x y k, L.ctx R x = some (.Variable y, k) → L.pre y = some x ∧
@@ -508,7 +509,7 @@ theorem laVal_pre_vr {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {G 
   have hev := hev (max B0 1) (le_max_left _ _)
   simp only [fevalA, env_vars] at hev
   rw [hl' y hym] at hev
-  have hval : ∀ z, L.pre z = some q.1 → queryVal O cd R r L bs AW AWg WD sk z =
+  have hval : ∀ z, L.pre z = some q.1 → queryVal O cd R r L bs AW AWg WD z =
       lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ (L.ds R) (L.fk R) T w := by
     intro z hz
     simp only [queryVal, hz, hTk, hw, hf, Bool.false_eq_true, ite_false, tdWrap_of_ne hnt]
@@ -814,11 +815,11 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     {q : Id × Id} {T : Ty} {g : Id} (hψq : L.ψ.lookup q.1 = none) (hpq : L.pre q.2 = none)
     (hwq : (L.wkeys R).lookup q.2 = some T) (hk : witFnKind (L.wits R) T = some (.code g))
-    (hd : adtWitOk R L q.2 = true ∨ L.qfn R T = some g)
+    (hd : witOk R L q.2 = true ∨ L.qfn R T = some g)
     (hm : q.2 ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) :
     ∃ w, Has (L.sig R).kinds (CodeTy O R L) (.code g) w ∧
       VK (L.sig R).cmap (codesT O R.program cd) (.code g) w (laVal cd R r L bs AW' q)
@@ -892,9 +893,9 @@ the variables that they capture are free in them, and the query has the variable
 read from. -/
 theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] {G : Graph}
     {Pq : Program} {bs bs' : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool}
-    {sk : Id → Int} {B0 : Int}
+    {B0 : Int}
     (hl' : ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
-      lookup_var bs' y = .Ok (queryVal O cd R r L bs AW AWg WD sk y))
+      lookup_var bs' y = .Ok (queryVal O cd R r L bs AW AWg WD y))
     (hEnv : EnvOk G O Pq (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L))
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCs : ClassCodes O R.program cd)
@@ -908,7 +909,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hAWd : ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wits R) T = some k)
-    (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW)
+    (hAWadt : ∀ y, witOk R L y = true → ∃ v, (y, v) ∈ AW)
     (hW : WitsOk O R.program (L.wits R) (L.sig R).kinds (CodeTy O R L))
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T →
       (AW ++ AWg).lookup y = AW.lookup y)
@@ -1049,7 +1050,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       obtain ⟨w, hw, hhas, v', hvk, hev⟩ := hEnv _ _ _ hctx
       have hev := hev (max B0 1) (le_max_left _ _)
       simp only [env_vars] at hw
-      have hqv : ∀ z, L.pre z = some q.1 → queryVal O cd R r L bs AW AWg WD sk z =
+      have hqv : ∀ z, L.pre z = some q.1 → queryVal O cd R r L bs AW AWg WD z =
           laVal cd R r L bs (AW ++ AWg) q := by
         intro z hz
         simp only [queryVal, hz, hT, hw, hfT, ite_true, hψq, laVal, Option.isSome_some]
@@ -1126,10 +1127,20 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
   obtain ⟨B1, hj1, hB1⟩ := hdec _ _ hvk1
   exact ⟨B1, hj1, hB1, hcd _ hhas1⟩
 
-/-- A proposition under assumptions has no applications of the function values of the query at
+/-- A proposition or a call under assumptions has no applications of the function values of the query at
 Boolean literals that `boolAppsT` reads. -/
-theorem boolAppsT_of_pchain {q : Expr} (h : pchain q = true) : Inox.Bridge.boolAppsT q = [] := by
-  cases q <;> simp_all [pchain, Inox.FMono.propForm, Inox.Bridge.boolAppsT, Inox.Bridge.boolApps]
+theorem boolAppsT_of_qchain {q : Expr} (h : qchain q = true) : Inox.Bridge.boolAppsT q = [] := by
+  cases q <;> simp_all [qchain, Inox.FMono.propForm, Inox.Bridge.boolAppsT, Inox.Bridge.boolApps]
+
+/-- Whether Inox types the values of the variable `x` of the input, of the type `T`, at the erasure of `T`: its type
+has no refinements, or its values are function values that terminate at the arguments of their types. -/
+def givenTy (R : InputRead) (x : Id) (T : Ty) : Bool :=
+  isFnTy T && !R.loose T || ebeq (R.tyOf x T) (erase T)
+
+/-- The variables of the input have values in `bs` of their types as Inox types them, where `givenTy` says so. -/
+def VarsGiven (O : Oracle) (R : InputRead) (bs : List Binding) : Prop :=
+  ∀ x T, R.vars.lookup x = some T → givenTy R x T = true → ∃ v, lookup_var bs x = .Ok v ∧
+    ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true
 
 /-- What the link theorem gives of the lambdas of the link: the link `L` is `L0` with or without
 its refinements of results, at some values `inBs` of the input, the lowering of the expressions of
@@ -1137,8 +1148,10 @@ the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variabl
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
-graph answers the calls of these variables with their values (`names`). The instances that the steps of
-the simplifications read are among some that Inox accepts (`steps`). -/
+graph answers the calls of these variables with their values (`names`). Those that name lambdas that the semantics
+types by what the constraints say are codes of values of these types (`inLams`). The instances that the steps of
+the simplifications read are among some that Inox accepts (`steps`). The values of the variables of the input are of
+their types as Inox types them (`given`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
@@ -1171,11 +1184,17 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
   names : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
       vs = .Ok bs →
     Inox.Subst.ConstsOk G (L.lmArgsW false) bs
+  inLams : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
+      vs = .Ok bs → ∀ c h T, inLamOk R r L0 c h T = true →
+    ∃ v v', lookup_var bs c = .Ok v' ∧ O.has_type R.program (.Env [] []) v T = true ∧
+      VK (L0.sig R).cmap (codesT O R.program (linkCd O R.program)) (.code h) v v' (linkCT O (linkCd O R.program) R L0)
+  given : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
+    ∃ bsI B0, EnvOk G O (linkProgram R r L0) (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (L.sig R).kinds
+      (CodeTy O R L) B0 (L.ctx R) (.Env [] bsI) (.Env [] bs) (linkCT O (linkCd O R.program) R L) ∧ VarsGiven O R bsI
 
 /-- What a solution of the input gives of the query, without the facts that the check doesn't
 cover: the
-graph `G` is that of a link `L` that `linkCheckAt` accepts, and at the values `bs` of the
-variables of the query, the base clauses hold whatever the values of `cxVars` (`SkolemsFree`). -/
+graph `G` is that of a link `L` that `linkCheckAt` accepts. -/
 def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : Graph)
     (vs : List Value) : Prop :=
   (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
@@ -1200,8 +1219,6 @@ def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : 
         (Inox.TypedTerms.witGroups R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         (DepGraph O R r L0 G)) ∧
     LamsLinked O R r L0 L G vs) ∧
-  (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-    SkolemsFree G O (linkProgram R r L0) R r L0 bs) ∧
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
 
@@ -1265,6 +1282,28 @@ theorem witArgsOk_spec {R : InputRead} {L : Link} {G : Graph} {O : Oracle} {P : 
       simp only [fevalA, env_vars] at hf0
       exact ⟨v' :: xs', .cons hf0 h1, by simp [h2], .tupleCons (has_sub hs hk) h3, by
         simp only [VKs]; exact ⟨vk_sub hs hvk, h4⟩⟩
+    · next y' w hy =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc1
+      obtain ⟨rfl, hs⟩ := hc1
+      obtain ⟨v, hv, hk, v', hvk, hf⟩ := hEnv _ _ _ hy
+      simp only [env_vars] at hv
+      rw [hx] at hv
+      cases hv
+      have hf0 := hf 0 (le_refl _)
+      cases hk with
+      | bv hb =>
+      simp only [VK] at hvk
+      simp only [fevalA, env_vars] at hf0
+      obtain ⟨-, rfl⟩ := hvk
+      split at hf0
+      · next a ha =>
+        split at hf0
+        · cases hf0
+          exact ⟨_ :: xs', .cons ha h1, by simp [h2], .tupleCons (has_sub hs (.sbv hb)) h3, by
+            simp only [VKs]; exact ⟨vk_sub hs ⟨_, rfl, rfl, hb⟩, h4⟩⟩
+        · cases hf0
+      · cases hf0
+      · cases hf0
     · cases hc1
   | [], _ :: _, _, hc, _ | _ :: _, [], _, hc, _ => by simp [witArgsOk] at hc
 

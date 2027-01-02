@@ -584,7 +584,7 @@ private theorem step_defineGuarded_only {Γ : List (Id × Ty)} {env : Env} {r : 
     (hc : __smtx_typeof (__eo_to_smt c) = SmtType.Bool)
     (hg : __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean false) :
     __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true := by
-  have ho := hM.2 _ hst
+  have ho := hM.2.1 _ hst
   simp only [SemOnly, Step.Only] at ho
   exact ho hc hg
 

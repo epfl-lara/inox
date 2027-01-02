@@ -79,6 +79,12 @@ def failC (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : SmtTerm →
   | some f => if noBinder f && noVarB f then [w f] else [.Boolean true]
   | none => [.Boolean true]
 
+/-- `w` in the body of a `let` of the variable `x`: the term of its value `a` replaces its constant. -/
+def letW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (x : Id) (a : Expr) (w : SmtTerm → SmtTerm) :
+    SmtTerm → SmtTerm :=
+  fun t => w (substSmt [(nm x, trT D (tyE D S Γ a), tr D S Γ a)] t)
+
+set_option maxHeartbeats 1000000 in
 /-- The conditions under which an expression of variables of the types `Γ` may have no value, given
 that the calls of `J` have some where their guards hold, as terms of the query through `w`. A call of `J`
 has some at values of the same SMT values: the function has one at those of the expression if it is one of
@@ -109,6 +115,10 @@ def valC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs : Li
   | .And es => chainC true (es.map fun e => (w (tr D S Γ e), valC D S J Rs Γ w e))
   | .Or es => chainC false (es.map fun e => (w (tr D S Γ e), valC D S J Rs Γ w e))
   | .Assume p b => valC D S J Rs Γ w p ++ .not (w (tr D S Γ p)) :: valC D S J Rs Γ w b
+  | .Let x a b => valC D S J Rs Γ w a ++ if noVarB (tr D S Γ a) then
+        valC D S J Rs ((x, tyE D S Γ a) :: Γ)
+          (letW D S Γ x a w) b
+      else [.Boolean true]
   | .Tuple es | .ADT _ _ es => es.flatMap (valC D S J Rs Γ w)
   | .FunctionInvocation f _ es => es.flatMap (valC D S J Rs Γ w) ++
       match findSig S f with
@@ -290,6 +300,46 @@ theorem At.val [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
     HasV D v T ∧ __smtx_model_eval M (w (tr D S Γ e)) = trV D v := by
   obtain ⟨h1, h2⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) h env v hA.ty hv
   exact ⟨h1, (hA.through e T h).trans (h2 N hA.wf (hA.calls n) hA.vars)⟩
+
+omit [FunTyping] in
+/-- Substituting terms without variables keeps a term without variables. -/
+theorem noVarB_substSmt {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, noVarB e.2.2 = true) (t : SmtTerm) (h : noVarB t = true) :
+    noVarB (substSmt σ t) = true := by
+  cases t
+  case UConst c U =>
+    simp only [substSmt, substConst]
+    cases he : List.find? (fun e => e.1 == c && e.2.1 == U) σ with
+    | none => rfl
+    | some e => exact hσ e (List.mem_of_find?_eq_some he)
+  all_goals
+    simp only [noVarB, Bool.and_eq_true] at h
+    first
+      | simp only [substSmt, noVarB, noVarB_substSmt hσ _ h]
+      | simp_all [noVarB, substSmt, noVarB_substSmt hσ]
+termination_by structural t
+
+/-- `At` in the body of a `let` whose value is `v`: the term of the value replaces the constant of the variable. -/
+theorem At.letIn [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
+    (hA : At G O P D S M Γ w N env) {x : Id} {a : Expr} {T : Ty} (hx : ∀ s ∈ S, x ≠ s.name)
+    (hu : Unreserved (nm x)) (ha : HasTy D S Γ a T) (hn : noVarB (tr D S Γ a) = true) {n : Int} {v : Value}
+    (hv : feval G O P n env a = .Ok v) :
+    ∃ N', At G O P D S M ((x, T) :: Γ) (fun t => w (substSmt [(nm x, trT D T, tr D S Γ a)] t)) N'
+      (env_bind env x v) := by
+  have hσ : ∀ e ∈ [(nm x, trT D T, tr D S Γ a)], Unreserved e.1 ∧ plainHead e.2.2 = true := fun e he => by
+    simp only [List.mem_singleton] at he; subst he; exact ⟨hu, plainHead_tr ha⟩
+  obtain ⟨hvT, hvt⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP n) ha env v hA.ty hv
+  have hm := fun m => letIn_model hS hx hvT hA.wf (hA.calls m) hA.vars (hvt N hA.wf (hA.calls n) hA.vars)
+  refine ⟨_, fun e U h => ?_, fun t hb hnv => ?_, (hm 0).1, fun m => (hm m).2.1, (hm 0).2.2,
+    envTy_bind hA.ty hvT, envBd_bind hA.bd, by rw [← hA.tys]; cases env; rfl⟩
+  · have h1 := hA.through _ _ (.letIn hx hu ha h)
+    rw [eval_tr_let hu ha h] at h1
+    simpa only [tr, tyE_eq ha] using h1
+  · have hn' : ∀ e ∈ [(nm x, trT D T, tr D S Γ a)], noVarB e.2.2 = true := fun e he => by
+      simp only [List.mem_singleton] at he; subst he; exact hn
+    exact (hA.subst _ (noBinder_substSmt (fun e he => noBinder_of_noVarB _ (hn' e he)) t hb)
+      (noVarB_substSmt hn' t hnv)).trans (eval_subst hσ N t hb)
 
 /-- `At.val`, of a Boolean. -/
 theorem At.bool [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
@@ -581,6 +631,21 @@ theorem valC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       rw [fevalA]
       simp only [feval_boolA, ev_mono hO (le_max_left n m) hx, dite_true]
       exact ev_mono hO (le_max_right n m) hy
+  | @letIn Γ x a b T U hx hu ha hb iha ihb =>
+    intro w N env hA
+    simp only [valC, tyE_eq ha]
+    rcases iha hA with h | ⟨n, v, hv⟩
+    · exact .inl h.left
+    split
+    swap
+    · exact .inl hit_true.right
+    next hn =>
+    obtain ⟨N', hA'⟩ := hA.letIn hO hty hS hP hx hu ha hn hv
+    rcases ihb hA' with h | ⟨m, y, hy⟩
+    · exact .inl (Hit.right (by rw [show letW D S Γ x a w = _ from funext fun t => by rw [letW, tyE_eq ha]]; exact h))
+    refine .inr ⟨max n m, y, ?_⟩
+    rw [fevalA, ev_mono hO (le_max_left n m) hv]
+    exact ev_mono hO (le_max_right n m) hy
   | and hes ih =>
     intro w N env hA
     simp only [valC]

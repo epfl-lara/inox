@@ -4,6 +4,7 @@ module
 public import Inox.Joined.BodySteps
 public import Inox.Joined.PolLink
 public import Inox.Joined.TruthTo
+public import Inox.PropContext
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -649,6 +650,12 @@ def stepRuleF (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s
     if s.rule == "logic" && propLogic cs part Fs t r ||
       matchUnfold fns (valuedVars cs ss Fs t) part t r && (!propForm t || propForm r) then some r else none
 
+/-- `t'` is the body of the let `t`, whose variable it doesn't mention. -/
+def dropsLet (t t' : Expr) : Bool :=
+  match t with
+  | .Let x _ b => !occurs_free x b && exprEq 1000 t' b
+  | _ => false
+
 /-- The step `s` of a body, at its position or of an expression around the one that it changes, where it
 keeps the truth of the body (`truthStep`). -/
 def truthStepAt (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot : Bool)
@@ -657,7 +664,8 @@ def truthStepAt (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) 
     let p := s.pos.take (s.pos.length - k)
     let q := s.pos.drop (s.pos.length - k)
     truthStep cs ss (stepRule fns cs ss s q) (stepRuleF fns cs ss s q)
-      (fun t => (placed q s.result t).filter (matchUnfold fns [] false t)) tot (2 * p.length + 2) Fs p e
+      (fun t => (placed q s.result t).filter fun t' => matchUnfold fns [] false t t' || dropsLet t t') tot
+      (2 * p.length + 2) Fs p e
 
 /-- `bodyStepsD`, with the steps that only keep the truth of the body too. -/
 def truthStepsD (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot : Bool) (Fs : List Fact) :
@@ -667,6 +675,27 @@ def truthStepsD (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) 
       (truthStepAt fns cs ss tot Fs (d.step s) e) with
     | some e' => truthStepsD fns cs ss tot Fs (d.taken s) steps e'
     | none => truthStepsD fns cs ss tot Fs (d.leave e s) steps e
+
+/-- The step `s` of a proposition that only has to hold and fail where it does (`bodyStep`, `truthStepAt`), also
+in the operands of its negations, conjunctions and disjunctions, in at most `n` of them. -/
+def truthStepC (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot : Bool) :
+    Nat → Step → Expr → Option Expr
+  | 0, _, _ => none
+  | n + 1, s, e =>
+    ((bodyStep fns cs ss tot false [] s e).or (truthStepAt fns cs ss tot [] s e)).or
+      (match s.pos, e with
+      | 1 :: p, .PropNot a => (truthStepC fns cs ss tot n { s with pos := p } a).map .PropNot
+      | (i + 1) :: p, .PropAnd es =>
+        match es.drop i with
+        | t :: post => (truthStepC fns cs ss tot n { s with pos := p } t).map fun t' =>
+            .PropAnd (es.take i ++ t' :: post)
+        | [] => none
+      | (i + 1) :: p, .PropOr es =>
+        match es.drop i with
+        | t :: post => (truthStepC fns cs ss tot n { s with pos := p } t).map fun t' =>
+            .PropOr (es.take i ++ t' :: post)
+        | [] => none
+      | _, _ => none)
 
 /-- `bodySimp` for the body of a predicate, whose steps only have to keep its truth. -/
 def predSimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (tot : Bool)
@@ -685,6 +714,41 @@ local notation "PP" => Program.Program fns cs ss is eqm ft
 theorem Keeps.truthAt {part : Bool} {Fs : List Fact} {e e' : Expr} {P : Program} (h : Keeps A O P part Fs e e')
     {env : Env} (hF : FHolds A O P Fs env) : TruthAt A noGraph O P env e e' :=
   .of_vals fun j v hv => h.1 j env v (fun f hf => hF f hf j) hv
+
+/-- A let whose variable its body doesn't mention has the values of its body. -/
+theorem dropsLet_vals {P : Program} (hA : Inox.FLocal.ALocal A) {t t' : Expr} (h : dropsLet t t' = true)
+    (env : Env) : ValsTr A O P env env t t' := by
+  unfold dropsLet at h
+  split at h
+  · next x v b =>
+    obtain ⟨hx, hb⟩ := Bool.and_eq_true_iff.mp h
+    cases exprEq_eq _ _ _ hb
+    intro j w hw
+    refine ⟨w, ?_, .refl w⟩
+    rw [fevalA] at hw
+    split at hw
+    · next w0 _ =>
+      obtain ⟨tys, vs⟩ := env
+      rw [env_bind] at hw
+      rw [← hw]
+      refine ((Inox.FLocal.flocal_all hA _).1 t' (Nat.lt_succ_self _) j tys _ _ fun z hz => ?_).symm
+      have hzx : z ≠ x := by
+        rintro rfl
+        rw [hz] at hx
+        cases hx
+      simp [lookup_var, hzx]
+    · cases hw
+    · cases hw
+  · cases h
+
+/-- What holds or fails after steps that keep the truth, at a level (`TruthAt`), holds or fails with some fuel. -/
+theorem TruthAt.ftruth {P : Program} (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {env : Env} {e e' : Expr}
+    (h : TruthAt A noGraph O P env e e') {m : Int} {b : Bool} (hm : ftruthA A noGraph O P m env e = .Ok b) :
+    ∃ m', ftruthA A noGraph O P m' env e' = .Ok b := by
+  have hm' := (ftruth_mono_allA hO (Asm.Le.refl A) (Int.le_max_left m 0) _ _).ok hm
+  obtain ⟨r, j, hB, hr⟩ := readA_of_truth hA (Int.le_max_right m 0) (j := 0) (by omega) hm'
+  obtain ⟨r', j', hB', hr'⟩ := h r j b hB.1 hB.2.2.1 hr
+  exact ⟨r' + 1, truth_of_readA hO hA hB'.1 hB'.2.2.1 hr'⟩
 
 theorem truthStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O PP A)
     {tot : Bool} (ht : tot = true → ft = .TotalFunctions) {Fs : List Fact} {s : Step} {e e' : Expr}
@@ -722,7 +786,9 @@ theorem truthStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL
         exact ValsTr.truth hO (hL.local hO) (hv hL hc env) (fun h => by simpa [h] using hp) hb
     · cases h
   · obtain ⟨-, h⟩ := Option.filter_eq_some_iff.mp h
-    exact hv hL h env
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact hv hL h env
+    · exact dropsLet_vals (hL.local hO) h env
 
 theorem truthStepsD_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O PP A)
     {tot : Bool} (ht : tot = true → ft = .TotalFunctions) {Fs : List Fact} {env : Env}
@@ -738,6 +804,41 @@ theorem truthStepsD_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL
       · exact (bodyStep_keeps hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ h).truthAt hF
       · exact truthStepAt_ok hO hRsp hTW hL ht h hF
     · exact truthStepsD_ok hO hRsp hTW hL ht hF steps _ e
+
+/-- **The steps of `truthStepC` keep where a proposition holds and fails**, with some fuel. -/
+theorem truthStepC_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {tot : Bool}
+    (ht : tot = true → ft = .TotalFunctions) : ∀ (n : Nat) (s : Step) (e e' : Expr),
+      truthStepC fns cs ss tot n s e = some e' → ∀ Cs, Inox.PropContext.RefinesC O PP [] Cs e e'
+  | 0, _, _, _ => fun h => by simp [truthStepC] at h
+  | n + 1, s, e, e' => by
+    intro h Cs
+    have hL : Lv noGraph O PP (asmC noGraph O PP) := Lv.asmC hO
+    have hA := hL.local hO
+    have hF : ∀ env, FHolds (asmC noGraph O PP) O PP [] env := fun _ f hf => by cases hf
+    unfold truthStepC at h
+    rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · intro fuel env r _ _ hr
+      rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+      · exact ((bodyStep_keeps hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ h).truthAt (hF env)).ftruth hO hA hr
+      · exact (truthStepAt_ok hO hRsp hTW hL ht h (hF env)).ftruth hO hA hr
+    · have ih := truthStepC_ok hO hRsp hTW ht n { s with pos := s.pos.tail }
+      split at h
+      · next p a hp _ =>
+        obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact Inox.PropContext.refinesC_PropNot (ih a a' (by simpa [hp] using ha) Cs)
+      · next i p es hp _ =>
+        split at h
+        · next t post hd =>
+          obtain ⟨t', ht', rfl⟩ := Option.map_eq_some_iff.mp h
+          exact Inox.PropContext.refinesC_PropAnd hO hd (ih t t' (by simpa [hp] using ht') _)
+        · cases h
+      · next i p es hp _ =>
+        split at h
+        · next t post hd =>
+          obtain ⟨t', ht', rfl⟩ := Option.map_eq_some_iff.mp h
+          exact Inox.PropContext.refinesC_PropOr hO hd (ih t t' (by simpa [hp] using ht') _)
+        · cases h
+      · cases h
 
 /-- **The body of a predicate after its steps keeps the truth of the body**, at arguments of the kinds of
 its parameters. -/

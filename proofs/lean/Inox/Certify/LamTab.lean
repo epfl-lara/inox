@@ -51,10 +51,9 @@ def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
   let L2 := L.withRefs R r
   let cs := (lamEqs r).flatMap fun e =>
     (lamGuardsW R r L L1 L2 D S Γ e).filterMap fun u => lamCode? D Γ u e
-  let ls := (liftLams r S L).flatMap fun l => if liftOk2W R L1 L2 D S Γ l then [l] else
-    (l.places.map fun ts => { l with place := ts.filter fun t =>
-      !(liftCond R L1 D S { l with place := [t] }
-        (((L.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2W R L1 L2 D S Γ)
+  let ls := (liftLams r S L).flatMap (liftPick (liftOk2W R L1 L2 D S Γ) (fun l t =>
+    !(liftCond R L1 D S { l with place := [t] }
+      (((L.sig R).lams l.sig.name).elim [] (·.1))).isEmpty) D)
   ⟨cs ++ ls.map (·.code D Γ), cs.filter fun q =>
       lamFailOkB true R r L1 q.guard q.eq && lamFailOkB true R r L2 q.guard q.eq,
     fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
@@ -76,41 +75,219 @@ of what they capture imply (`namePairs`), each once. -/
 def lamEqX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   (lamEqClauses (lamNames R r L) (namePairs R r L)).eraseDups
 
+/-- The bodies of the lambda `s` that `srcPairs` compares with those of others. -/
+def LamSrc.compared (R : InputRead) (L : Link) (s : LamSrc) : List Expr :=
+  match L.appTy R s.h with
+  | some (.FunctionType Ts U) => if resOkB R U then s.bodies R L Ts else [s.b]
+  | _ => []
+
+/-- A lambda of the query, with what the comparisons with others read of it, each computed once: whether the link
+accepts it, the bodies that they compare (`LamSrc.compared`), and the lambdas that capture the values of terms of these
+(`LamSrc.lifts`, `LamSrc.nestLifts`). -/
+structure ReadSrc where
+  src : LamSrc
+  ok : Bool
+  bodies : Thunk (List Expr)
+  lifts : Thunk (List (List HoleKind × LamSrc))
+  nests : Thunk (List (List HoleKind × LamSrc))
+
+/-- What the comparisons of the lambda `s` with others read of it. -/
+def LamSrc.read (R : InputRead) (L : Link) (s : LamSrc) : ReadSrc :=
+  ⟨s, s.okB && !L.jfTy (erase (L.dTy R s.h)), .mk fun _ => s.compared R L, .mk fun _ => s.lifts R L,
+    .mk fun _ => s.nestLifts R L⟩
+
+/-- `srcPairs` of the lambdas `s1` and `s2`, where `b1` and `b2` are the bodies to compare. -/
+def srcPairsB (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) (b1 b2 : Thunk (List Expr)) :
+    List (List (SmtTerm × SmtTerm)) :=
+  match L.appTy R s1.h with
+  | some (.FunctionType _ _) =>
+    if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
+        !L.jfTy (erase (L.dTy R s1.h)) && s1.okB && s2.okB then
+      let c2s := b2.get
+      b1.get.flatMap fun c1 => c2s.filterMap fun c2 =>
+        match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
+        | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
+            some (xs.filterMap (capPair D s1 s2)) else none
+        | none => none
+    else []
+  | _ => []
+
+theorem srcPairsB_eq (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
+    srcPairsB R L D s1 s2 (s1.read R L).bodies (s2.read R L).bodies = srcPairs R L D (LamSrc.bodies R L) s1 s2 := by
+  unfold srcPairsB srcPairs
+  cases h : L.appTy R s1.h with
+  | none => rfl
+  | some T =>
+    cases T <;> try rfl
+    dsimp only
+    split
+    · next hc =>
+      have hh : s2.h = s1.h := by
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        exact hc.1.1.1.1.2.symm
+      simp only [LamSrc.read, Thunk.get, LamSrc.compared, hh, h]
+      rfl
+    · rfl
+
+/-- `innerPairs` of the lambdas `s1` and `s2`, where `b1` and `b2` are the bodies to compare. -/
+def innerPairsB (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) (s1 s2 : LamSrc)
+    (b1 b2 : Thunk (List Expr)) : List (List (SmtTerm × SmtTerm)) :=
+  match L.appTy R s1.h with
+  | some (.FunctionType Ts U) =>
+    if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
+        !L.jfTy (erase (L.dTy R s1.h)) &&
+        resOkB R U &&
+        s1.okB && s2.okB && !(topLams 1000 s1.b).isEmpty && !(topLams 1000 s2.b).isEmpty then
+      let c2s := b2.get
+      b1.get.flatMap fun c1 => c2s.filterMap fun c2 =>
+        let ls := ((topLams 1000 c1).zip (topLams 1000 c2)).foldl (fun acc (l1, l2) =>
+          if acc.any fun q => exprEq 1000 q.1 l1 && exprEq 1000 q.2 l2 then acc else acc ++ [(l1, l2)]) []
+        let ls := ls.filter fun (l1, l2) => match lamPairsOf l1 l2 with
+          | some xs => !xs.all fun p => (capPair D s1 s2 p).isSome
+          | none => true
+        if ls.isEmpty then none else
+          (findInner R L D Ns s1 s2 ls).bind (innerTerms R L D s1 s2 Ts U c1 c2)
+    else []
+  | _ => []
+
+theorem innerPairsB_eq (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) (s1 s2 : LamSrc) :
+    innerPairsB R L D Ns s1 s2 (s1.read R L).bodies (s2.read R L).bodies = innerPairs R L D Ns s1 s2 := by
+  unfold innerPairsB innerPairs
+  cases h : L.appTy R s1.h with
+  | none => rfl
+  | some T =>
+    cases T <;> try rfl
+    next Ts U =>
+    dsimp only
+    split
+    · next hc =>
+      have hh : s2.h = s1.h ∧ resOkB R U = true := by
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        exact ⟨hc.1.1.1.1.1.1.1.2.symm, hc.1.1.1.1.2⟩
+      simp only [LamSrc.read, Thunk.get, LamSrc.compared, hh.1, h, hh.2, ite_true]
+      rfl
+    · rfl
+
+/-- The pairs of terms of the lambdas `l1` and `l2` that capture the values of terms of two others, without those of one
+term, where `p` holds of what these are. -/
+def liftedPairs (R : InputRead) (L : Link) (D : List Data) (p : List HoleKind → List HoleKind → Bool)
+    (l1 l2 : List (List HoleKind × LamSrc)) : List (List (SmtTerm × SmtTerm)) :=
+  l1.flatMap fun (k1, t1) => l2.flatMap fun (k2, t2) =>
+    if p k1 k2 then
+      (srcPairs R L D (fun s _ => [s.b]) t1 t2).map fun ts => (ts.filter fun t => t.1 != t.2).eraseDups
+    else []
+
 /-- `lamPairs` of the lambdas `o1` and `o2`. -/
-def lamPairsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option LamSrc) :
+def lamPairsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option ReadSrc) :
     List (List (SmtTerm × SmtTerm)) :=
   match o1, o2 with
   | some s1, some s2 =>
-    if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
-      srcPairs R L D (LamSrc.bodies R L) s1 s2 ++ liftPairs R L D s1 s2
+    if s1.ok && s2.ok then
+      srcPairsB R L D s1.src s2.src s1.bodies s2.bodies ++
+        liftedPairs R L D (fun k1 k2 => k1 != k2 || k1.contains .term) s1.lifts.get s2.lifts.get
     else []
   | _, _ => []
 
 /-- `nestRefs` of the lambdas `o1` and `o2`. -/
-def nestRefsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option LamSrc) :
+def nestRefsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option ReadSrc) :
     List (List (SmtTerm × SmtTerm)) :=
   match o1, o2 with
   | some s1, some s2 =>
-    if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
-      nestPairs R L D s1 s2 else []
+    if s1.ok && s2.ok then liftedPairs R L D (fun _ _ => true) s1.nests.get s2.nests.get else []
   | _, _ => []
 
-/-- What the rules read of a lambda that the query names: whether the link accepts it (`srcOk2`), and the
-lambda without the lets around it (`lamSrc?`) and with them (`letSrc?`). -/
+/-- What the rules read of a lambda that the query names: whether the link accepts it (`srcOk2`), whether it
+has no lets around it (`lamSrc?`), and the lambda with these (`letSrc?`). -/
 structure ReadName where
   ok : Bool
-  src : Option LamSrc
-  lets : Option LamSrc
+  plain : Bool
+  lets : Option ReadSrc
+
+/-- What the rules read of the lambda `n`. -/
+def readName (R : InputRead) (r : TermSteps) (L : Link) (n : LamRef) : ReadName :=
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  ⟨srcOk2 R r L n, (lamSrc? R L (dataOf r) Γ n).isSome, (letSrc? R L (dataOf r) Γ n).map (·.read R L)⟩
+
+/-- `innerPairs` of the lambdas `a1` and `a2` without lets around them. -/
+def innerPairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) (a1 a2 : ReadName) :
+    List (List (SmtTerm × SmtTerm)) :=
+  if a1.plain && a2.plain then match a1.lets, a2.lets with
+    | some s1, some s2 => innerPairsB R L D Ns s1.src s2.src s1.bodies s2.bodies
+    | _, _ => []
+  else []
 
 /-- `namePairsWith` of lambdas that are read once. -/
 def namePairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc)
     (a1 a2 : ReadName) : List (List (SmtTerm × SmtTerm)) :=
   let ps := if a1.ok && a2.ok then lamPairsS R L D a1.lets a2.lets else []
   if !ps.any (·.all fun t => t.1 == t.2) && a1.ok && a2.ok then
-    ps ++ ((match a1.src, a2.src with
-      | some s1, some s2 => innerPairs R L D Ns s1 s2
-      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets)
+    ps ++ (innerPairsS R L D Ns a1 a2 ++ nestRefsS R L D a1.lets a2.lets)
   else ps
+
+theorem innerPairsS_eq (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) {o1 o2 l1 l2 : Option LamSrc}
+    (b1 b2 : Bool) (h1 : ∀ s, o1 = some s → l1 = some s) (h2 : ∀ s, o2 = some s → l2 = some s) :
+    innerPairsS R L D Ns ⟨b1, o1.isSome, l1.map (·.read R L)⟩ ⟨b2, o2.isSome, l2.map (·.read R L)⟩ =
+      match (generalizing := false) o1, o2 with
+      | some s1, some s2 => innerPairs R L D Ns s1 s2
+      | _, _ => [] := by
+  cases o1 with
+  | none => rfl
+  | some s1 =>
+    cases o2 with
+    | none => rfl
+    | some s2 =>
+      rw [h1 s1 rfl, h2 s2 rfl]
+      exact innerPairsB_eq R L D Ns s1 s2
+
+omit [ByResults] in
+theorem letSrc_of_lamSrc {R : InputRead} {L : Link} {D : List Data} {Γ : List (Id × Ty)} {n : LamRef} {s : LamSrc}
+    (h : lamSrc? R L D Γ n = some s) : letSrc? R L D Γ n = some s := by
+  unfold letSrc?
+  rw [h]
+
+theorem namePairsS_eq (R : InputRead) (r : TermSteps) (L : Link) (Ns : List NamedSrc) (n1 n2 : LamRef) :
+    namePairsS R L (dataOf r) Ns (readName R r L n1) (readName R r L n2) = namePairsWith R r L Ns n1 n2 := by
+  have h1 : lamPairsS R L (dataOf r) (readName R r L n1).lets (readName R r L n2).lets =
+      lamPairs R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n1 n2 := by
+    unfold lamPairs lamPairsS readName
+    dsimp only
+    cases letSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n1 <;>
+      cases letSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n2 <;> try rfl
+    next s1 s2 =>
+    exact congrArg (fun l => if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
+      l ++ liftPairs R L (dataOf r) s1 s2 else []) (srcPairsB_eq R L (dataOf r) s1 s2)
+  have h2 : nestRefsS R L (dataOf r) (readName R r L n1).lets (readName R r L n2).lets =
+      nestRefs R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n1 n2 := by
+    unfold nestRefs nestRefsS readName
+    dsimp only
+    cases letSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n1 <;>
+      cases letSrc? R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) n2 <;> rfl
+  have h3 : innerPairsS R L (dataOf r) Ns (readName R r L n1) (readName R r L n2) = _ :=
+    innerPairsS_eq R L (dataOf r) Ns (srcOk2 R r L n1) (srcOk2 R r L n2) (fun _ => letSrc_of_lamSrc) fun _ => letSrc_of_lamSrc
+  unfold namePairsS namePairsWith refPairs
+  rw [h1, h2, h3]
+  rfl
+
+/-- The lambdas `ns` that the query names and the link accepts, of those read once. -/
+def readSrcs (ns : List (LamName LamRef × ReadName)) : List NamedSrc :=
+  ns.filterMap fun n => if n.2.ok && n.2.plain then
+    (((n.2.lets.map (·.src)).filter (·.okB)).map (⟨n.1, ·⟩)) else none
+
+theorem readSrcs_eq (R : InputRead) (r : TermSteps) (L : Link) :
+    readSrcs ((lamNames R r L).map fun n => (n, readName R r L n.ref)) = namedSrcs R r L := by
+  unfold readSrcs namedSrcs
+  rw [List.filterMap_map]
+  refine congrArg (List.filterMap · _) (funext fun n => ?_)
+  have h : ∀ (b : Bool) {o l : Option LamSrc}, (∀ s, o = some s → l = some s) →
+      (if b && o.isSome then (((l.map (·.read R L)).map (·.src)).filter (·.okB)).map (fun s => NamedSrc.mk n s) else none) =
+        if b then (o.filter (·.okB)).map (fun s => NamedSrc.mk n s) else none := fun b o l h => by
+    cases b with
+    | false => rfl
+    | true =>
+      cases o with
+      | none => rfl
+      | some s => rw [h s rfl]; rfl
+  exact h (srcOk2 R r L n.ref) fun _ => letSrc_of_lamSrc
 
 /-- `lamEqX`, which reads each lambda that the query names once. -/
 def lamEqXOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
@@ -122,8 +299,9 @@ def lamEqXOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let L1 := { L with ur := [] }
   let L2 := L.withRefs R r
   let ns : List (LamName LamRef × ReadName) := ns.map fun n =>
-    (n, ⟨n.ref.calls.isEmpty && (srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref), lamSrc? R L D Γ n.ref, letSrc? R L D Γ n.ref⟩)
-  let Ns := ns.filterMap fun n => if n.2.ok then (n.2.src.filter (·.okB)).map (⟨n.1, ·⟩) else none
+    (n, ⟨n.ref.calls.isEmpty && (srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref), (lamSrc? R L D Γ n.ref).isSome,
+      (letSrc? R L D Γ n.ref).map (·.read R L)⟩)
+  let Ns := readSrcs ns
   (ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.1.code = n2.1.code then [] else
     ((namePairsS R L D Ns n1.2 n2.2).map (Inox.Rules.lamEqClause n1.1 n2.1)).filter
       fun c => decide (__smtx_typeof c = .Bool)).eraseDups
@@ -131,11 +309,17 @@ def lamEqXOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 omit [ByResults] in
 @[csimp] theorem lamEqX_eq_once : @lamEqX = @lamEqXOnce := by
   funext _ R r L
-  unfold lamEqX lamEqXOnce Inox.Rules.lamEqClauses
+  have h : lamEqXOnce R r L = if (lamNames R r L).isEmpty then [] else
+      let ns := (lamNames R r L).map fun n => (n, readName R r L n.ref)
+      (ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.1.code = n2.1.code then [] else
+        ((namePairsS R L (dataOf r) (readSrcs ns) n1.2 n2.2).map (Inox.Rules.lamEqClause n1.1 n2.1)).filter
+          fun c => decide (__smtx_typeof c = .Bool)).eraseDups := rfl
+  rw [h]
+  unfold lamEqX Inox.Rules.lamEqClauses
   dsimp only
   split
   · next h => rw [List.isEmpty_iff.mp h]; rfl
-  · simp only [List.flatMap_map, List.filterMap_map]
+  · simp only [List.flatMap_map, readSrcs_eq, namePairsS_eq]
     rfl
 
 /-- The equalities of the lambdas that calls in the clauses `C` lift with those that the query names, as

@@ -51,14 +51,22 @@ theorem partFns_iff {P : Program} : partFns P = true ↔ Inox.Typing.PartialFns 
 theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
   cases h : R.total <;> simp [InputRead.program, partFns, h]
 
+/-- Whether no function value need terminate: `lo` has a type parameter, which stands for every type of
+functions. So the classes by results are of partial functions. -/
+def anyLooseIn (lo : List Ty) : Bool := lo.any fun | .TypeParameter _ => true | _ => false
+
+/-- `anyLooseIn` of the types of the classes. -/
+def ByResults.anyLoose [ByResults] : Bool := anyLooseIn ByResults.looses
+
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
 functions are partial (`part`), whether the classes go by results (`on`), the constructors `cs` and
 the sorts `ss`: of `fcTy`, and, where functions are partial or the classes go by results, of
 `knR`. Where they go by results, the function values of the types that `T` is made of all terminate: none of
-these is of `lo` (`tightTy`). -/
+these is of `lo` (`tightTy`), and only the types of `fcTy` are left where no function value need terminate
+(`anyLooseIn`). -/
 def toldTy (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   (fcTy ss (fcSorts cs ss) (fun _ => true) T && foKeys cs ss T ||
-    (part || on) && knR on cs ss T) && (!on || tightTy lo cs ss T)
+    (part || on) && !(on && anyLooseIn lo) && knR on cs ss T) && (!on || tightTy lo cs ss T)
 
 theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy lo part true cs ss T = true) : tightTy lo cs ss T = true := by
@@ -69,7 +77,14 @@ theorem toldTy_cases {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss
       fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∧ foKeys cs ss T = true ∨
       (part = true ∨ on = true) ∧ knR on cs ss T = true := by
   have h := (Bool.and_eq_true_iff.1 h).1
-  simpa only [Bool.or_eq_true, Bool.and_eq_true] using h
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+  exact h.imp_right fun h => ⟨h.1.1, h.2⟩
+
+/-- Where no function value need terminate, the types that the classes by results speak of are of `fcTy`. -/
+theorem toldTy_anyLoose {lo : List Ty} (hl : anyLooseIn lo = true) {part : Bool} {cs : List Constructor}
+    {ss : List ADTSort} {T : Ty} (h : toldTy lo part true cs ss T = true) :
+    fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∧ foKeys cs ss T = true := by
+  simpa [toldTy, hl] using (Bool.and_eq_true_iff.1 h).1
 
 /-- The types of `toldTy` are first-order, or of `knR`. -/
 theorem toldTy_fo {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}

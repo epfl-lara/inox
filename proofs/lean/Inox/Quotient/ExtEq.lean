@@ -41,7 +41,8 @@ inductive HasX : Shape → Value → Prop where
       (∀ p ∈ xs.zip ss, HasX p.2 p.1) → HasX (.tuple ss) (.TupleV xs)
   | set {s : Shape} {b : Ty} {xs : List Value} : (∀ x ∈ xs, HasX s x) → HasX (.set s) (.SetV b xs)
   | bag {s : Shape} {v : Value} : HasS O P F (BoolRep O P Rep) (.bag s) v → HasX (.bag s) v
-  | map {k w : Shape} {v : Value} : HasS O P F (BoolRep O P Rep) (.map k w) v → HasX (.map k w) v
+  | map {kt : Ty} {k w : Shape} {v : Value} : HasS O P F (BoolRep O P Rep) (.map kt k w) v →
+      HasX (.map kt k w) v
   | adt {s c : Id} {tps : List Ty} {ss : List Shape} {vs : List Value} : ctorSort P c = some s →
       sort_equality P c = none → F c tps = some ss → vs.length = ss.length →
       (∀ p ∈ vs.zip ss, HasX p.2 p.1) → HasX (.adt s tps) (.ADTV c tps vs)
@@ -139,7 +140,7 @@ theorem xeq_refl {T : Shape} {a : Value} (ha : HasX O P F Rep T a) : XEq O P a a
     | bag _ _ => exact .bag (veq_refl hO hL.bool (.bag ‹_› ‹_›))
   | map h =>
     cases h with
-    | map _ _ _ _ => exact .map (veq_refl hO hL.bool (.map ‹_› ‹_› ‹_› ‹_›))
+    | map _ _ _ _ _ _ => exact .map (veq_refl hO hL.bool (.map ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›))
   | adt _ hc _ _ _ ih =>
     rename_i ss vs _ _ _ _
     exact .adt hc rfl fun p hp => by
@@ -188,11 +189,11 @@ theorem xeq_symm {T : Shape} {a b : Value} (ha : HasX O P F Rep T a) (hb : HasX 
       | base hk => simp [baseKind] at hk
   | map h0 =>
     cases h0 with
-    | map h3 h4 h5 h6 =>
+    | map h3 h4 h5 h6 h7 h8 =>
       cases h with
       | map e =>
         cases hb with
-        | map hb' => exact .map (veq_symm hO hL.bool (.map h3 h4 h5 h6) hb' e)
+        | map hb' => exact .map (veq_symm hO hL.bool (.map h3 h4 h5 h6 h7 h8) hb' e)
       | base hk => simp [baseKind] at hk
   | @adt s c tps ss vs hs hc hF hl _ ih =>
     cases h with
@@ -278,7 +279,7 @@ theorem xeq_trans {T : Shape} {a b c : Value} (ha : HasX O P F Rep T a) (hb : Ha
       | base hk => simp [baseKind] at hk
   | map h0 =>
     cases h0 with
-    | map h3 h4 h5 h6 =>
+    | map h3 h4 h5 h6 h7 h8 =>
       cases h with
       | map e =>
         cases h' with
@@ -286,7 +287,7 @@ theorem xeq_trans {T : Shape} {a b c : Value} (ha : HasX O P F Rep T a) (hb : Ha
           cases hb with
           | map hb' =>
             cases hc with
-            | map hc' => exact .map (veq_trans hO hL.bool (.map h3 h4 h5 h6) hb' hc' e e')
+            | map hc' => exact .map (veq_trans hO hL.bool (.map h3 h4 h5 h6 h7 h8) hb' hc' e e')
         | base hk => simp [baseKind] at hk
       | base hk => simp [baseKind] at hk
   | @adt s c tps ss vs hs hcn hF hl _ ih =>
@@ -345,7 +346,7 @@ theorem hasX_of_hasS {T : Shape} {a : Value} (h : HasS O P F (BoolRep O P Rep) T
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag h1 h2 => exact .bag (.bag h1 h2)
-  | map h1 h2 h3 h4 => exact .map (.map h1 h2 h3 h4)
+  | map h1 h2 h3 h4 h5 h6 => exact .map (.map h1 h2 h3 h4 h5 h6)
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3.1
 

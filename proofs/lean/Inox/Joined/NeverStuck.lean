@@ -677,7 +677,7 @@ def okBody (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | .Ok (.FunDef _ [] ids pts _ b) =>
       noStuck fs cs ss GT (gtFns GT) (fun _ _ => false) 1000 [] (ids.zip (erase_all pts)) b
     | _ => true
-  | .UninterpretedFun _ => true
+  | .UninterpretedFun _ | .Assumption .. => true
 
 theorem okBodies_of {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : (GT.all fun q => okBody (pFs P) (pCs P) (pSs P) GT q.1) = true) : OkBodies P GT (gtFns GT) (fun _ _ => false) := by

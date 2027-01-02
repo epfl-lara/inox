@@ -115,11 +115,13 @@ theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Callee × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) :
-    tcE cs ss GT [] Γ p = some .BooleanType ∧ lamsPure cs ss GT [] Γ p = true := by
+    tcE cs ss GT [] Γ p = some .BooleanType ∧ lamsPure cs ss GT [] Γ p = true ∧
+      ∀ z, occurs_free z p = true → (ibVarTy Γ z).isSome = true := by
   unfold predCheck at h
+  obtain ⟨h, hfv⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, hp⟩ := Bool.and_eq_true_iff.mp h
   split at h
-  · exact ⟨by assumption, hp⟩
+  · exact ⟨by assumption, hp, fun z hz => List.all_eq_true.mp hfv z (fvE_sound p hz)⟩
   · cases h
 
 section Sound
@@ -166,65 +168,65 @@ theorem rawResCheck_sound {As : List Ty} {U : Ty} (h : rawResCheck (pCs P) (pSs 
   exact ⟨h.1, h.2.imp_left fun h => ⟨isErased_all h.1, h.2⟩⟩
 
 mutual
-theorem ctCheck_sound : ∀ {T : Ty} {er opn both same : Bool} {Γ : List (Id × Ty)},
-    ctCheck (pCs P) (pSs P) GT (totalFns P) er opn both same Γ T = true →
-      CtOk P GT er opn both same Γ T
-  | .RefinementType _ B _, _, _, _, _, _, h => by
+theorem ctCheck_sound : ∀ {T : Ty} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctCheck (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ T = true →
+      CtOk P GT (nf = true) er opn both same Γ T
+  | .RefinementType _ B _, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheck_sound h.1.1, predCheck_sound h.1.2, h.2⟩
-  | .TupleType Ts, _, _, _, _, _, h => by
+  | .TupleType Ts, _, _, _, _, _, _, h => by
     simp only [ctCheck] at h; simp only [CtOk]; exact ctChecks_sound h
-  | .FunctionType As U, er, _, _, _, _, h => by
+  | .FunctionType As U, _, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
       ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envChecks_sound h.2⟩, h.1.1.1.2,
-        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
+        h.1.1.2.imp_right (And.imp_right rawResCheck_sound), _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domChecks_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
-  | .PiType ps U, er, _, _, _, _, h => by
+  | .PiType ps U, _, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
     refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
       ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envCheckP_sound h.2⟩, h.1.1.1.2,
-        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
+        h.1.1.2.imp_right (And.imp_right rawResCheck_sound), _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domCheckP_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
-  | .SigmaType ps U, _, _, _, _, _, h => by
+  | .SigmaType ps U, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true] at h
     simp only [CtOk]
     exact ⟨ctCheckP_sound h.1, ctCheck_sound h.2⟩
-  | .IntegerType, _, _, _, _, _, h | .BooleanType, _, _, _, _, _, h
-  | .UnitType, _, _, _, _, _, h | .CharType, _, _, _, _, _, h | .RealType, _, _, _, _, _, h
-  | .StringType, _, _, _, _, _, h | .BVType _ _, _, _, _, _, _, h
-  | .FPType _ _, _, _, _, _, _, h | .RoundingModeType, _, _, _, _, _, h
-  | .TypeParameter _, _, _, _, _, _, h | .SetType _, _, _, _, _, _, h
-  | .BagType _, _, _, _, _, _, h | .MapType _ _, _, _, _, _, _, h
-  | .ADTType _ _, _, _, _, _, _, h | .PropType, _, _, _, _, _, h => by
+  | .IntegerType, _, _, _, _, _, _, h | .BooleanType, _, _, _, _, _, _, h
+  | .UnitType, _, _, _, _, _, _, h | .CharType, _, _, _, _, _, _, h | .RealType, _, _, _, _, _, _, h
+  | .StringType, _, _, _, _, _, _, h | .BVType _ _, _, _, _, _, _, _, h
+  | .FPType _ _, _, _, _, _, _, _, h | .RoundingModeType, _, _, _, _, _, _, h
+  | .TypeParameter _, _, _, _, _, _, _, h | .SetType _, _, _, _, _, _, _, h
+  | .BagType _, _, _, _, _, _, _, h | .MapType _ _, _, _, _, _, _, _, h
+  | .ADTType _ _, _, _, _, _, _, _, h | .PropType, _, _, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]; exact ⟨isErased_eq h.1, h.2⟩
-theorem ctChecks_sound : ∀ {Ts : List Ty} {er opn both same : Bool} {Γ : List (Id × Ty)},
-    ctChecks (pCs P) (pSs P) GT (totalFns P) er opn both same Γ Ts = true →
-      CtOks P GT er opn both same Γ Ts
-  | [], _, _, _, _, _, _ => by simp only [CtOks]
-  | T :: Ts, _, _, _, _, _, h => by
+theorem ctChecks_sound : ∀ {Ts : List Ty} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctChecks (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ Ts = true →
+      CtOks P GT (nf = true) er opn both same Γ Ts
+  | [], _, _, _, _, _, _, _ => by simp only [CtOks]
+  | T :: Ts, _, _, _, _, _, _, h => by
     simp only [ctChecks, Bool.and_eq_true] at h
     simp only [CtOks]
     exact ⟨ctCheck_sound h.1, ctChecks_sound h.2⟩
-theorem ctCheckP_sound : ∀ {ps : List Param} {er opn both same : Bool} {Γ : List (Id × Ty)},
-    ctCheckP (pCs P) (pSs P) GT (totalFns P) er opn both same Γ ps = true →
-      CtOkP P GT er opn both same Γ ps
-  | [], _, _, _, _, _, _ => by simp only [CtOkP]
-  | .Param _ T :: ps, _, _, _, _, _, h => by
+theorem ctCheckP_sound : ∀ {ps : List Param} {nf er opn both same : Bool} {Γ : List (Id × Ty)},
+    ctCheckP (pCs P) (pSs P) GT (totalFns P) nf er opn both same Γ ps = true →
+      CtOkP P GT (nf = true) er opn both same Γ ps
+  | [], _, _, _, _, _, _, _ => by simp only [CtOkP]
+  | .Param _ T :: ps, _, _, _, _, _, _, h => by
     simp only [ctCheckP, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOkP]
     exact ⟨ctCheck_sound h.1.1, h.1.2, ctCheckP_sound h.2⟩
 end
 
-theorem ctOk_sound {opn : Bool} {T : Ty}
-    (h : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true) :
-    CtOk P GT true opn true true [] T := ctCheck_sound h
+theorem ctOk_sound {nf opn : Bool} {T : Ty}
+    (h : ctOk (pCs P) (pSs P) GT (totalFns P) nf opn T = true) :
+    CtOk P GT (nf = true) true opn true true [] T := ctCheck_sound h
 end Sound
 
 end Inox.Joined

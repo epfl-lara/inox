@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.AdmitsLams
 public import Inox.Joined.GenericCheck
 public import Inox.Joined.InstComplete
 public import Inox.Joined.LamInstances
@@ -33,10 +34,14 @@ namespace Inox.Joined
 open Inox.Semantics
 
 /-- The interpretations of the input are of the types that it declares for their functions: as values
-(`InputRead.InterpsTyped`), and in the types that they name (`InputRead.SigsFit`). -/
+(`InputRead.InterpsTyped`), and in the types that they name (`InputRead.SigsFit`). The oracle admits what the
+input says that it admits (`InputRead.exact`, `InputRead.admLams`, `InputRead.constEntries`). -/
 class InterpsOk (O : Oracle) (R : InputRead) : Prop where
   typed : R.InterpsTyped O
   fit : R.SigsFit
+  noOpaque : R.exact = false → O.NoOpaque R.program
+  lams : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.admLams
+  consts : ¬ O.NoOpaque R.program → O.AdmitsLams R.program R.constEntries
 
 /-- An instance of an uninterpreted function that a checker reads is of its first declaration, without
 type parameters. -/
@@ -90,7 +95,7 @@ theorem body_of_tcv {O : Oracle} (hO : O.Sound) {A : Ask} {P : Program} {T : Ty}
   case clo GT hGT σ Γ U' hb hbd hval hag hA =>
     cases hv
     cases hT
-    obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+    obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
     obtain ⟨e1, h1⟩ := clo_type_of (P := P) (gt := gt0) hO.toSoundRest (instAgree_refl _) hb hag
     rw [show env_subst O [] = [] by simp [env_subst]] at e1 h1
     rw [erase_all_subst_none] at e1 h1
@@ -182,7 +187,7 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
   have hd1 : ∀ i ∈ gt, InstDecl R.program i := fun i hi => by
     have hi' := h i hi
     cases i with
-    | Instance => exact instDecl_of_ok hi'
+    | Instance | Assumption => exact instDecl_of_ok hi'
     | Interp f tps ts u =>
       exact instDecl_of_all hg _ (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩))
   have hdg := instDecl_of_all hg
@@ -193,7 +198,7 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
   rcases List.mem_append.mp hi with hi | hi
   · have hi' := h i hi
     cases i with
-    | Instance => exact instances_ok_mono hA _ hi'
+    | Instance | Assumption => exact instances_ok_mono hA _ hi'
     | Interp f tps ts u =>
       exact instances_ok_mono hB _ (instances_ok_mem hg _
         (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩)))
@@ -237,8 +242,8 @@ theorem keptFns_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [Keep
   refine ⟨interpClosure T ps b, ?_, fun n xs v => ?_⟩
   · rcases hc with hc | hc
     · have he : T = .FunctionType Ts U := (toldTy_erase (P := R.program) hc).symm.trans hE
-      exact he ▸ (((hR.told T hc) [] _).1 ht).2 on
-    · refine hR.loose _ _ hc hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
+      exact he ▸ (((hR.told.1 T hc) [] _).1 ht).2 on
+    · refine hR.loose _ _ (selfFn_res hc) hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
       rw [← hE, erase_erase]
   · have hl' : lookup_interpretation R.interps g (erase_all (O.resolve_all [] [])) =
         .Ok (.Interpretation g [] ps pts r b) := by

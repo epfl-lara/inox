@@ -73,11 +73,13 @@ def AbsTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value →
 /-- The function that gives the class of a construction of the constructor that `c` is lowered to at
 `tps`, that of a quotient with a representation of the kind `k`, on the graph of the lowered program:
 the lowering of the values that the input constructs of what is lowered to the representation in the
-argument (`AbsTo`). Where it constructs none, there is no answer, as of a call that doesn't end: the function
-never gets stuck (`absBy_ns`). -/
-noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop)
+argument (`AbsTo`). Where it constructs none, there is no answer, as of a call that doesn't end, and the function
+never gets stuck (`absBy_ns`), unless it is to get stuck there (`st`, `LSig.partInv`). -/
+noncomputable def absBy (st : Bool) (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop)
     (c : Id) (tps : List Ty) (s : Id) (k : LK) : List Value → Result Value
-  | [.ADTV d _ [x']] => if K c tps = some d then answered (someOf (AbsTo K Cd C CT N c tps s k x')) else .OutOfFuel
+  | [.ADTV d _ [x']] => if K c tps = some d then
+      if st then someOf (AbsTo K Cd C CT N c tps s k x') else answered (someOf (AbsTo K Cd C CT N c tps s k x'))
+    else .OutOfFuel
   | _ => .OutOfFuel
 
 /-- The kinds without components whose lowering is tight: scalars whose equality is kept, and codes. -/
@@ -401,7 +403,7 @@ open Classical in
 as the input constructs them (`Source.abs`), where the equivalence of the quotient holds of
 representations that the input finds equal, and these are of a kind that the lowered program compares
 (`hm`). -/
-theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
+theorem abs_chosen {st : Bool} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
     {G : LK → Prop} (hN : LowersTo K Cd C CT E N G) (hG : ∀ s, E s = true → G (.data s))
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd C.rep)
@@ -412,7 +414,7 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hc : K.kinds c tps = some (s, [k])) (hm : clK E' E'' k = true) {x x' : Value}
     (hx : Has K.kinds Cd k x)
     (hd : Cd.data (.ADTV c tps [x])) (h : VK K C k x x' CT) :
-    ∃ w', (∀ c' tps', K c tps = some c' → absBy K Cd C CT N c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
+    ∃ w', (∀ c' tps', K c tps = some c' → absBy st K Cd C CT N c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
       VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   have hs := hQ.quot hf hc
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
@@ -446,7 +448,7 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     | adt hu => exact ⟨_, .adt (ec ▸ hu), ou⟩
   obtain ⟨w', h1, h2⟩ := h0
   obtain ⟨w, h3, h4⟩ := someOf_ok (p := AbsTo K Cd C CT N c tps s k x') ⟨h1, ⟨x, hx, hd, h⟩, h2⟩
-  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3]; rfl, h4.2.2 x hx hd h⟩
+  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3]; cases st <;> rfl, h4.2.2 x hx hd h⟩
 
 /-- `XEq` of two values of a quotient is its equivalence of their representations. -/
 theorem xeq_quot_inv {c d f : Id} {tps tps' : List Ty} {x y : Value} (hf : sort_equality Ps c = some f)
@@ -546,8 +548,8 @@ theorem vk_of_eqvH (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
 
 /-- What the class function answers is the lowering of a value that the input constructs of one that
 is lowered to the argument. -/
-theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : Value}
-    (h : absBy K Cd C CT N c tps s k vs = .Ok w') : N (.data s) w' ∧
+theorem absBy_some {st : Bool} {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : Value}
+    (h : absBy st K Cd C CT N c tps s k vs = .Ok w') : N (.data s) w' ∧
       ∃ d tps' x x', vs = [.ADTV d tps' [x']] ∧ K c tps = some d ∧ Has K.kinds Cd k x ∧
       Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   unfold absBy at h
@@ -555,20 +557,31 @@ theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : V
   · next d tps' x' =>
     split at h
     · next hK =>
-      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some (answered_ok h)
+      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some (by cases st; exacts [answered_ok h, h])
       exact ⟨hn, d, tps', x, x', rfl, hK, hx, hd, hv, h2 x hx hd hv⟩
     · cases h
   · cases h
 
-/-- The class function never gets stuck. -/
+/-- The class function never gets stuck, unless it is to (`st`). -/
 theorem absBy_ns {c s : Id} {tps : List Ty} {k : LK} (vs : List Value) :
-    absBy K Cd C CT N c tps s k vs ≠ .Stuck := by
+    absBy false K Cd C CT N c tps s k vs ≠ .Stuck := by
   unfold absBy
   split
   · split
     · exact answered_ns _
     · simp
   · simp
+
+/-- A class function that is to get stuck where the input constructs no value does so at the lowering of a value that
+it constructs none of, where values of the kind of the representation with one lowering are the same. -/
+theorem absBy_part {c s d : Id} {tps tps' : List Ty} {k : LK} {x x' : Value} (hK : K c tps = some d)
+    (hinj : ∀ y, Has K.kinds Cd k y → VK K C k y x' CT → y = x) :
+    Cd.data (.ADTV c tps [x]) ∨ absBy true K Cd C CT N c tps s k [.ADTV d tps' [x']] = .Stuck := by
+  by_cases h : Cd.data (.ADTV c tps [x])
+  · exact .inl h
+  refine .inr ?_
+  rw [absBy, ite_eq_left hK]
+  exact someOf_stuck fun w ⟨_, ⟨y, hy, hd, hv⟩, _⟩ => h (hinj y hy hv ▸ hd)
 
 theorem select_one {ps : List Param} {f : Id} {v : Value} (h : fieldNames ps = [f]) :
     select_field ps [v] f = .Ok v := by
@@ -660,7 +673,12 @@ structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : V
   /-- the keys of the maps in the representations of the quotients are of kinds of elements -/
   keys : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → keysIns S.eqSorts ks = true
   abs : ∀ c tps g s k, S.absf c tps = some (g, s, k) → (∃ f, sort_equality Ps c = some f) ∧
-    S.kinds c tps = some (s, [k]) ∧ G g = some (absBy S.cmap Cd C CT N c tps s k)
+    S.kinds c tps = some (s, [k]) ∧ G g = some (absBy (S.partInv c) S.cmap Cd C CT N c tps s k)
+  /-- the representations of the constructors whose class functions get stuck are determined by their lowerings -/
+  part : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → ∀ x y x', Has S.kinds Cd k x →
+    Has S.kinds Cd k y → VK S.cmap C k x x' CT → VK S.cmap C k y x' CT → y = x
+  /-- the values of these are constructed with enough fuel -/
+  partOk : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → PartOk Gs O Ps Cd c tps
   read : ∀ f s f' k, S.reads f s = some (f', k) → ∃ sel, Gs f = some (readChosen Ps ch sel) ∧
     ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ f ps, sort_equality Ps c = some f ∧ CtorIn c ps Ps ∧ fieldNames ps = [sel]) ∧
@@ -705,10 +723,11 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
       Veq O Ps x y true → EqvH O Ps f tps x y)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
-    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
+    (hS : QuotSig (O := O) Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
     (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true)
-    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT)
+    (hip : ∀ c, S.invPred c = none) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
@@ -717,11 +736,14 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, fun f _ _ h => (by rw [hlem f] at h; cases h), hhold, hkeep,
     fun hb _ => hCd hb, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty,
-    uconstsOk_none hS.uconst⟩
+    fun c tps g s k h => ?_, fun c tps g s k h hp => ?_, hS.partOk, fun f s f' k h => ?_, fun f s f' k h => ?_, hqty,
+    uconstsOk_none hS.uconst, invPOk_none hip⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hkeep hcongr hf hc (hE hf hc) hx hd hv⟩
+  · obtain ⟨-, hc, hg⟩ := hS.abs c tps g s k h
+    exact ⟨_, hg, fun x x' hx hv d tps' hd => by
+      rw [hp]; exact absBy_part hd fun y hy hvy => hS.part c tps g s k h hp x y x' hx hy hv hvy⟩
   · obtain ⟨sel, hg, hf⟩ := hS.read f s f' k h
     exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hch hf hv h⟩
   · obtain ⟨hg, hf⟩ := hS.selRead f s f' k h
@@ -748,17 +770,18 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
         Cd.data (.ADTV c tps vs))
     (hcall : S.invSep = true → InvSound (Inox.Quotient.classGraph O Ps ch A Ans) G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT)
     (hA : QuotientAssumption Rep O Ps F A vars qs Ans I Pr ch')
-    (hS : QuotSig (Inox.Quotient.classGraph O Ps ch A Ans) G Ps P S
+    (hS : QuotSig (O := O) (Inox.Quotient.classGraph O Ps ch A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s)) (hcoll : Cd.CollOk O Ps)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (Inox.Quotient.classGraph O Ps ch A Ans) O Ps m env p = .Ok true)
-    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT)
+    (hip : ∀ c, S.invPred c = none) :
     Source (Inox.Quotient.classGraph O Ps ch A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hch hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
-    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hlem hhold hqty
+    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll hlem hhold hqty hip
 
 end
 

@@ -630,7 +630,7 @@ theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : L
         (.ClosureV ps b (.Env tys vs)) := by
   rcases hT with hall | hT
   · exact .inl (hall _ _ _)
-  · exact h Δ ps b hm U hU tys vs hag hT hB hV
+  · exact h.lams Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- `LamsAt` at a lambda. -/
 theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ : List (Id × Ty)}
@@ -642,24 +642,46 @@ theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ
     (hV : CtxVA A P Δ vs) (hR : RootAt Γ0 vs0 Δ vs (.Lambda ps b)) :
     CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) :=
-  h Δ ps b hm U hU hag vs hB hV hR
+  h.lams Δ ps b hm U hU hag vs hB hV hR
 
 theorem LamsAt.kid {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e a : Expr}
     (h : LamsAt A P GT σ Γ0 tys vs0 Γ e) (ha : a ∈ valKids e) : LamsAt A P GT σ Γ0 tys vs0 Γ a :=
-  fun Δ ps b hm => h Δ ps b (.kid ha hm)
+  ⟨fun Δ ps b hm => h.lams Δ ps b (.kid ha hm), fun Δ p hp => h.asms Δ p (.kid ha hp)⟩
+
+/-- What a lambda that the evaluation of `e` comes to assumes, `e` does. -/
+theorem AsmOf.of_lam {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ Θ : List (Id × Ty)} {e : Expr}
+    {ps : List Param} {b p : Expr} (h : AsmOf P GT σ Δ (.Lambda ps b) Θ p) (hm : LamIn P GT σ Γ e Δ ps b) :
+    AsmOf P GT σ Γ e Θ p := by
+  induction hm with
+  | lam => exact h
+  | kid ha _ ih => exact .kid ha (ih h)
+  | letV ha _ ih => exact .letV ha (ih h)
+  | letA _ ih => exact .letA (ih h)
 
 theorem LamsAt.lam {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr} {ps : List Param} {b : Expr}
     (h : LamsAt A P GT σ Γ0 tys vs0 Γ e) (hm : LamIn P GT σ Γ e Δ ps b) :
-    LamsAt A P GT σ Γ0 tys vs0 Δ (.Lambda ps b) := fun Δ' ps' b' hm' => by
-  cases hm' with
-  | lam => exact h _ _ _ hm
-  | kid ha => simp [valKids] at ha
+    LamsAt A P GT σ Γ0 tys vs0 Δ (.Lambda ps b) :=
+  ⟨fun Δ' ps' b' hm' => by
+    cases hm' with
+    | lam => exact h.lams _ _ _ hm
+    | kid ha => simp [valKids] at ha, fun Δ p hp => h.asms Δ p (hp.of_lam hm)⟩
+
+theorem LamsAt.letA {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
+    {tys : List TypeBinding} {vs0 : List Binding} {y : Id} {a c : Expr}
+    (h : LamsAt A P GT σ Γ0 tys vs0 Γ (.Let y a c)) : LamsAt A P GT σ Γ0 tys vs0 Γ a :=
+  ⟨fun Δ ps b hm => h.lams Δ ps b (.letA hm), fun Δ p hp => h.asms Δ p (.letA hp)⟩
+
+theorem LamsAt.letV {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
+    {tys : List TypeBinding} {vs0 : List Binding} {y : Id} {a c : Expr} {U : Ty}
+    (h : LamsAt A P GT σ Γ0 tys vs0 Γ (.Let y a c)) (hU : tcE (pCs P) (pSs P) GT σ Γ a = some U) :
+    LamsAt A P GT σ Γ0 tys vs0 ((y, U) :: Γ) c :=
+  ⟨fun Δ ps b hm => h.lams Δ ps b (.letV hU hm), fun Δ p hp => h.asms Δ p (.letV hU hp)⟩
 
 theorem LamsOk.kid {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e a : Expr}
     (h : LamsOk A P GT σ Γ e) (ha : a ∈ valKids e) : LamsOk A P GT σ Γ a :=
-  fun Δ ps b hm => h Δ ps b (.kid ha hm)
+  ⟨fun Δ ps b hm => h.lams Δ ps b (.kid ha hm), fun Δ p hp => h.asms Δ p (.kid ha hp)⟩
 
 theorem partsOkE_iff {Q : Parts} {tc : List (Id × Ty) → Expr → Option Ty} {Γ : List (Id × Ty)} :
     ∀ {es : List ExprPair}, partsOkE Q tc Γ es = true ↔
@@ -703,25 +725,46 @@ theorem partsOk_lam {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List 
     simp only [partsOk, Bool.and_eq_true] at h
     exact ih h.1
 
+/-- What the evaluation of an expression of the parts `Q` assumes is of `Q`, or in a lambda of `Q`. -/
+theorem partsOk_asm {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
+    {Γ Δ : List (Id × Ty)} {e p : Expr} (h : AsmOf P GT σ Γ e Δ p) :
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → Q.asm Δ p = true ∨
+      ∃ Θ ps b, Q.lam Θ ps b = true ∧ AsmOf P GT σ ((param_ids ps).zip
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Θ) b Δ p := by
+  induction h with
+  | here => intro h; simp only [partsOk, Bool.and_eq_true] at h; exact .inl h.1
+  | kid ha _ ih => exact fun h => ih (partsOk_kid h ha)
+  | letV ha _ ih =>
+    intro h
+    simp only [partsOk, ha, Bool.and_eq_true] at h
+    exact ih h.2
+  | letA _ ih =>
+    intro h
+    simp only [partsOk, Bool.and_eq_true] at h
+    exact ih h.1
+  | lam hb _ => exact fun h => .inr ⟨_, _, _, by simpa only [partsOk] using h, hb⟩
+
 set_option hygiene false in
 macro "kid_ok" : tactic => `(tactic|
-  exact ih _ (by omega) _ fun Δ ps b hm => h Δ ps b (.kid (by simp [valKids]) hm))
+  exact ih _ (by omega) _ (fun Δ ps b hm => h Δ ps b (.kid (by simp [valKids]) hm))
+    fun Δ p hm => hA Δ p (.kid (by simp [valKids]) hm))
 
-/-- An expression whose evaluation comes to lambdas of `Q` alone is of `Q`, if `Q` has all else. -/
-theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
+/-- An expression whose evaluation comes to lambdas and assumptions of `Q` alone is of `Q`, if `Q` has all else. -/
+theorem partsOk_of_lams_asms {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
     (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) (hu : Q.unint = true) :
     ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ,
       (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
-      partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true
-  | 0, _, h, _, _ => by omega
-  | s + 1, e, hs, Γ, h => by
+      (∀ Δ p, AsmOf P GT σ Γ e Δ p → Q.asm Δ p = true) → partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true
+  | 0, _, h, _, _, _ => by omega
+  | s + 1, e, hs, Γ, h, hA => by
     have ih : ∀ (e : Expr), sizeOf e < s → ∀ Γ,
         (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
-        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams hc hct hp hu s
+        (∀ Δ p, AsmOf P GT σ Γ e Δ p → Q.asm Δ p = true) →
+        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams_asms hc hct hp hu s
     have ihL : ∀ es : List Expr, sizeOf es < s → (∀ a ∈ es, a ∈ valKids e) →
         partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true := fun es hes hk =>
       partsOkL_iff.2 fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) Γ
-        fun Δ ps b hm => h Δ ps b (.kid (hk a ha) hm)
+        (fun Δ ps b hm => h Δ ps b (.kid (hk a ha) hm)) fun Δ p hm => hA Δ p (.kid (hk a ha) hm)
     have ihE : ∀ es : List ExprPair, sizeOf es < s →
         (∀ a ∈ es.flatMap (fun | .ExprPair a b => [a, b]), a ∈ valKids e) →
         partsOkE Q (tcE (pCs P) (pSs P) GT σ) Γ es = true := fun es hes hk =>
@@ -730,15 +773,20 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
         have := List.sizeOf_lt_of_mem hm
         simp only [ExprPair.ExprPair.sizeOf_spec] at this
         simp only [List.mem_cons, List.not_mem_nil, or_false] at ha'
-        rcases ha' with rfl | rfl <;> omega) Γ fun Δ ps b hm => h Δ ps b (.kid (hk a ha) hm)
+        rcases ha' with rfl | rfl <;> omega) Γ (fun Δ ps b hm => h Δ ps b (.kid (hk a ha) hm))
+          fun Δ p hm => hA Δ p (.kid (hk a ha) hm)
     cases e
     case Lambda ps b => exact h _ _ _ .lam
+    case PropAssume p b =>
+      simp only [Expr.PropAssume.sizeOf_spec] at hs
+      simp only [partsOk, hA Γ p .here, Bool.true_and]
+      kid_ok
     case Let y a c =>
       simp only [Expr.Let.sizeOf_spec] at hs
       simp only [partsOk, Bool.and_eq_true]
-      refine ⟨ih a (by omega) Γ fun Δ ps b hm => h Δ ps b (.letA hm), ?_⟩
+      refine ⟨ih a (by omega) Γ (fun Δ ps b hm => h Δ ps b (.letA hm)) fun Δ p hm => hA Δ p (.letA hm), ?_⟩
       split
-      · exact ih c (by omega) _ fun Δ ps b hm => h Δ ps b (.letV ‹_› hm)
+      · exact ih c (by omega) _ (fun Δ ps b hm => h Δ ps b (.letV ‹_› hm)) fun Δ p hm => hA Δ p (.letV ‹_› hm)
       · rw [hu]; rfl
     all_goals
       simp at hs
@@ -749,6 +797,14 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
         | exact ihL _ (by omega) fun a ha => by simp [valKids, ha]
         | exact ihE _ (by omega) fun a ha => by
             simp only [valKids]; first | exact ha | exact .tail _ ha
+
+/-- An expression whose evaluation comes to lambdas of `Q` alone is of `Q`, if `Q` has all else. -/
+theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
+    (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) (hu : Q.unint = true)
+    (ha : ∀ Γ p, Q.asm Γ p = true) (s : Nat) (e : Expr) (hs : sizeOf e < s) (Γ : List (Id × Ty))
+    (h : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) :
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true :=
+  partsOk_of_lams_asms hc hct hp hu s e hs Γ h fun Γ p _ => ha Γ p
 
 section
 variable [EvalLams A P] {n : Int} (hpred : 0 < n → TcvHA A O P (n - 1))
@@ -985,7 +1041,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
     intro e hs σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
-    · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag v hv
+    · obtain ⟨w, hw⟩ := tr_typed (Ws := fun _ => True) trivial hO hM hGT hok
+        (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag hv
       exact tcv_of_tr_scalar hsc hw
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ∀ v, eval O P true n (.Env tys vs) a = .Ok v →
@@ -1029,9 +1086,9 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
         split at hv
         · rename_i w hw
           simp only [env_bind] at hv
-          have hw' := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+          have hw' := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU hL.letA hR hE
               (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw
-          exact ih b (by omega) σ _ T tys _ Γ0 vs0 hok (fun Δ ps b hm => hL Δ ps b (.letV hU hm))
+          exact ih b (by omega) σ _ T tys _ Γ0 vs0 hok (hL.letV hU)
             (hR.cons y U w) (ctxV_cons hE y hw')
             (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag v hv
         all_goals cases hv
@@ -1149,7 +1206,7 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
         · cases hok
       · cases hok
     case Lambda ps b =>
-      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
       rw [eval] at hv; cases hv
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))
@@ -1596,6 +1653,7 @@ def askLeaf (A : Ask) (P : Program) (rel : List Ty → Ty → Value → Value �
   asks := TCVA A P
   lams GT σ Γ0 tys vs0 Γ ps b := LamsAt A P GT σ Γ0 tys vs0 Γ (.Lambda ps b)
   tys _ _ := True
+  asms := AsmAsk A P
 
 section
 variable {rel : List Ty → Ty → Value → Value → Prop}
@@ -1604,13 +1662,19 @@ theorem lamsAt_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : L
     {r : Root} :
     (LamsAt A P GT σ r.ctx r.tys r.vs1 Γ e ∧ LamsAt A P GT σ r.ctx r.tys r.vs2 Γ e) ↔
       partsOk (leafParts (some (askLeaf A P rel)) GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
-  refine ⟨fun h => ?_, fun h => ⟨fun Δ ps b hm => ?_, fun Δ ps b hm => ?_⟩⟩
-  · refine partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
-      fun Δ ps b hm => leafParts_lam.2 fun L hL => ?_
-    cases hL
-    exact ⟨h.1.lam hm, h.2.lam hm⟩
-  · exact (leafParts_lam.1 (partsOk_lam hm h) _ rfl).1 _ _ _ .lam
-  · exact (leafParts_lam.1 (partsOk_lam hm h) _ rfl).2 _ _ _ .lam
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · refine partsOk_of_lams_asms (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
+      (fun Δ ps b hm => leafParts_lam.2 fun L hL => ?_) fun Δ p hp => leafParts_asm.2 fun L hL => ?_
+    · cases hL
+      exact ⟨h.1.lam hm, h.2.lam hm⟩
+    · cases hL
+      exact h.1.asms Δ p hp
+  · have hA : ∀ Δ p, AsmOf P GT σ Γ e Δ p → AsmAsk A P r.tys Δ p := fun Δ p hp => by
+      rcases partsOk_asm hp h with h | ⟨Δ, ps, b, h, hb⟩
+      · exact leafParts_asm.1 h _ rfl
+      · exact (leafParts_lam.1 h _ rfl).1.asms _ p (.lam hb)
+    exact ⟨⟨fun Δ ps b hm => (leafParts_lam.1 (partsOk_lam hm h) _ rfl).1.lams _ _ _ .lam, hA⟩,
+      ⟨fun Δ ps b hm => (leafParts_lam.1 (partsOk_lam hm h) _ rfl).2.lams _ _ _ .lam, hA⟩⟩
 
 theorem lamsOk_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk A P GT σ Γ e) (r : Root) (hT : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ r.tys) :
@@ -1640,10 +1704,13 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
   syn := fun L h => by cases h; trivial
   asks := leafAsks_ask.2
   parts := lamsOk_parts
+  partsAt := fun _ h1 h2 => lamsAt_parts.1 ⟨h1, h2⟩
   body := fun hGT hb hbd1 hbd2 hval1 hval2 hag hA1 hA2 => lamsAt_parts.1
     ⟨EvalLams.apply hGT hb hbd1 hval1 hag hA1, EvalLams.apply hGT hb hbd2 hval2 hag hA2⟩
   tys := fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, fun _ hL => by cases hL; trivial⟩
   tysOk := fun _ _ hL => by cases hL; trivial
+  asms := fun h L hL => by cases hL; exact h _ rfl
+  tcv := fun _ hL {_ _} h => by cases hL; exact h
 
 /-- `A` asks nothing of data. -/
 class DataFree (A : Ask) : Prop where
@@ -1709,8 +1776,10 @@ class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.a
   colls : CollsOk (.admitted O P) O P
   collsWith : ∀ {qa : Question → Bool}, O.ConsistentC qa →
     CollsOk (.admitted O P) (O.withAnswers qa) P
+  /-- what type-checked bodies assume holds alike in related environments -/
+  asms : AsmsAlike O P
 
-attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls
+attribute [instance] KeepsAdmitted.admits KeepsAdmitted.colls KeepsAdmitted.asms
 
 /-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
 def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=
@@ -1743,8 +1812,8 @@ theorem eval_with_tcva [EvalLams A P] (hO : O.Sound) (qa : Question → Bool)
 
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
-    LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  .inl trivial
+    LamsOk (.none O) P GT σ Γ e :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ _ => .inl trivial, fun _ _ _ _ => .inr (.inl trivial)⟩
 
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ _ => trivial)

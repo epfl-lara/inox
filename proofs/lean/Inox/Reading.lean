@@ -78,13 +78,14 @@ reader makes them as the embedding of Inox in the semantics does (`Embedding.isP
 
 /-- Whether an expression that is read is a proposition, where the functions of `props` are
 those whose bodies are propositions, so that their calls are too, and the variables of `vars` are
-bound to propositions. -/
+bound to propositions. A conditional on a proposition is one whatever its branches, as the
+semantics evaluates `PropIf` to a proposition value; another one is where a branch is. -/
 def isProp (e : Expr) (props : List Id := []) (vars : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .PropIf _ _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | .Variable x => vars.contains x
   | .FunctionInvocation f _ _ => props.contains f
-  | .IfExpr _ t f | .PropIf _ t f => isProp t props vars || isProp f props vars
+  | .IfExpr _ t f => isProp t props vars || isProp f props vars
   | .Assume _ b | .PropAssume _ b => isProp b props vars
   | .Let x v b => isProp b props (letVars x (isProp v props vars) vars)
   | _ => false

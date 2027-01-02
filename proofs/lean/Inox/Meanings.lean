@@ -56,6 +56,13 @@ partial def unassumed : Sexp → Sexp
   | .expr es => .expr (es.map unassumed)
   | a => a
 
+/-- `e` has the assumption of the invariant of a datatype as a call of the function of the
+invariant, `(assume (inv$T v) v)`, as the construction of a value whose invariant is a proposition. -/
+partial def invAssumed : Sexp → Bool
+  | .expr [.atom "assume", .expr (.atom f :: _), _] => f.startsWith "inv$"
+  | .expr es => es.any invAssumed
+  | _ => false
+
 /-- `e` with `(ite c a a)` as `a`. -/
 partial def collapse : Sexp → Sexp
   | .expr es => match es.map collapse with
@@ -266,7 +273,10 @@ def meanings (params : List Sexp) (locals : List String) (body : List Sexp)
   | .atom start :: _ =>
     let localSet := Std.HashSet.ofList locals
     let givenMap := Std.HashMap.ofList (givenMeanings.filterMap fun (v, m) =>
-      if localSet.contains v then some (v, unassumed m) else none)
+      -- the meaning of the construction of a value whose invariant is a proposition, with its lets in place,
+      -- as the clauses have it, with no binder, where they read it
+      if localSet.contains v then some (v, if invAssumed m then inlined (unassumed m) else unassumed m)
+      else none)
     let s :=
       Shape.of start (fun a => localSet.contains a && !givenMap.contains a) givenMap call body
     locals.filterMap fun v => (s.meaning [] v).map fun m => (v, collapse m)

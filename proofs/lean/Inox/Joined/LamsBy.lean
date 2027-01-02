@@ -243,18 +243,20 @@ variable {C : List Param → Expr → Prop} {O : Oracle} {P : Program}
 theorem lamsOk_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) (hC : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → C ps b) :
     LamsOk (.lamsBy C O P) P GT σ Γ e :=
-  fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    cloAsk_lamsBy.2 ⟨h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
-      lamsBy_admitted (hv x T a hx ha), hC Δ ps b hm⟩
+  ⟨fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
+    cloAsk_lamsBy.2 ⟨h.lams Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+      lamsBy_admitted (hv x T a hx ha), hC Δ ps b hm⟩,
+    fun Δ p hp tys => (h.asms Δ p hp tys).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 /-- `lamsOk_lamsBy`, at a root. -/
 theorem lamsAt_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) (hC : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → C ps b) :
     LamsAt (.lamsBy C O P) P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hb hag vs hbd hv hR =>
-    cloAsk_lamsBy.2 ⟨h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
-      lamsBy_admitted (hv x T a hx ha)) hR, hC Δ ps b hm⟩
+  ⟨fun Δ ps b hm U hb hag vs hbd hv hR =>
+    cloAsk_lamsBy.2 ⟨h.lams Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+      lamsBy_admitted (hv x T a hx ha)) hR, hC Δ ps b hm⟩,
+    fun Δ p hp => (h.asms Δ p hp).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 /-- The lambdas of `C` are closed under the lambdas of their bodies, and the bodies of the functions of the
 program have lambdas of `C` only. -/

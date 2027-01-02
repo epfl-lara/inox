@@ -275,6 +275,7 @@ inductive SortDepth : Type where
 inductive Inst : Type where
   | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
   | Interp (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
+  | Assumption (prop : Expr) (sub : List Param) (ctx : List Param) : Inst
 
 inductive LambdaEntry : Type where
   | LambdaEntry (params : List Param) (body : Expr) (ctx : List Param) : LambdaEntry
@@ -3265,8 +3266,17 @@ def construct (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : En
               (match holds with
               | (Value.BoolV true) =>
                 (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
-              | (Value.PropV _ _) =>
-                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+              | (Value.PropV t penv) =>
+                (if _h : guarded = true then
+                  (if _h : (O.assumption_holds P (capture penv t) t) = true then
+                    (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+                  else
+                    (if _h : (O.assumption_fails P (capture penv t) t) = true then
+                      Result.Stuck
+                    else
+                      Result.OutOfFuel))
+                else
+                  (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)))
               | _ =>
                 Result.Stuck)
             | Result.Stuck => Result.Stuck
@@ -4372,6 +4382,20 @@ def declared_params (ss : List ADTSort) (ps : List Param) : Bool :=
     ((declared_type ss t) && (declared_params ss rest)))
 end
 
+def free_ctx (e : Expr) (ctx : List Param) (rest : List Param) : List Param :=
+  (match rest with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param x _) more) =>
+    (if _h : (occurs_free x e) = true then
+      (match (ctx_type ctx x) with
+      | (Option.some t) =>
+        (List.cons (Param.Param x (erase t)) (free_ctx e ctx more))
+      | Option.none =>
+        (free_ctx e ctx more))
+    else
+      (free_ctx e ctx more)))
+
 mutual
 def eq_type (ss : List ADTSort) (es : List Id) (sets : Bool) (t : Ty) : Bool :=
   (match t with
@@ -4651,6 +4675,8 @@ def find_instance (gt : List Inst) (g : Id) (tps : List Ty) : Option Inst :=
       else
         (find_instance rest g tps))
     | (Inst.Interp _ _ _ _) =>
+      (find_instance rest g tps)
+    | (Inst.Assumption _ _ _) =>
       (find_instance rest g tps)))
 
 def find_interp (gt : List Inst) (f : Id) (tps : List Ty) : Option Inst :=
@@ -4665,7 +4691,9 @@ def find_interp (gt : List Inst) (f : Id) (tps : List Ty) : Option Inst :=
       (if _h : (h = f) ∧ ((erase_all us) = tps) then
         (Option.some i)
       else
-        (find_interp rest f tps))))
+        (find_interp rest f tps))
+    | (Inst.Assumption _ _ _) =>
+      (find_interp rest f tps)))
 
 def invariant_ok (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) : Bool :=
   (match (lookup_sort ss s) with
@@ -4713,6 +4741,31 @@ def eq_vars (cs : List Constructor) (ss : List ADTSort) (ctx : List Param) (e : 
       (eq_type ss (eq_sorts cs ss false) false t)
     | Option.none =>
       false)) = true))
+
+def same_subst (sub : List Param) (sub2 : List Param) : Bool :=
+  (decide (∀ (x : Id), (decide ((erase (subst_type sub (Ty.TypeParameter x))) = (erase (subst_type sub2 (Ty.TypeParameter x))))) = true))
+
+def same_ctx (ctx : List Param) (ctx2 : List Param) (e : Expr) : Bool :=
+  (decide (∀ (z : Id), ((!(occurs_free z e)) || (match (ctx_type ctx z) with
+    | (Option.some t) =>
+      (match (ctx_type ctx2 z) with
+      | (Option.some u) =>
+        (decide ((erase t) = (erase u)))
+      | Option.none =>
+        false)
+    | Option.none =>
+      false)) = true))
+
+def assumed_at (gt : List Inst) (sub : List Param) (ctx : List Param) (p : Expr) : Bool :=
+  (match gt with
+  | List.nil =>
+    false
+  | (List.cons i rest) =>
+    ((match i with
+    | (Inst.Assumption q sub2 ctx2) =>
+      ((decide (q = p)) && ((same_subst sub2 sub) && (same_ctx ctx2 ctx p)))
+    | _ =>
+      false) || (assumed_at rest sub ctx p)))
 
 def all_boolean (ts : List Ty) : Bool :=
   (match ts with
@@ -5126,12 +5179,15 @@ def type_of (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param)
       | _ =>
         Option.none)
     | (Expr.Lambda ps b) =>
-      (let ts := (subst_types sub (param_types ps))
-      (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
-      | (Option.some u) =>
-        (Option.some (Ty.FunctionType (erase_all ts) u))
-      | Option.none =>
-        Option.none))
+      (if _h : ((ctx_vars ctx e) = true) ∧ ((declared_params ss (free_ctx e ctx ctx)) = true) then
+        (let ts := (subst_types sub (param_types ps))
+        (match (type_of P gt sub (append_params (zip_params (param_ids ps) (erase_all ts)) ctx) b) with
+        | (Option.some u) =>
+          (Option.some (Ty.FunctionType (erase_all ts) u))
+        | Option.none =>
+          Option.none))
+      else
+        Option.none)
     | (Expr.Application f args) =>
       (match (type_of P gt sub ctx f) with
       | (Option.some (Ty.FunctionType ts u)) =>
@@ -5373,7 +5429,7 @@ def type_of (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param)
       else
         Option.none)
     | (Expr.PropAssume p b) =>
-      (if _h : (eq_vars cs ss ctx p) = true then
+      (if _h : ((eq_vars cs ss ctx p) = true) ∨ ((assumed_at gt sub ctx p) = true) then
         (type_of P gt sub ctx b)
       else
         Option.none)
@@ -5403,539 +5459,335 @@ def type_of_pairs (P : Program) (gt : List Inst) (sub : List Param) (ctx : List 
     (((is_type k (type_of P gt sub ctx a)) && (is_type v (type_of P gt sub ctx b))) && (type_of_pairs P gt sub ctx k v rest)))
 end
 
-def ids_fit_exactly (xs : List Id) (ts : List Ty) : Bool :=
-  (match xs with
-  | List.nil =>
-    (match ts with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons _ rest) =>
-    (match ts with
-    | List.nil =>
-      false
-    | (List.cons _ more) =>
-      (ids_fit_exactly rest more)))
+def param_ctx (sub : List Param) (ps : List Param) : List Param :=
+  (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps))))
 
-def program_sorts (P : Program) : List ADTSort :=
-  (match P with
-  | (Program.Program _ _ ss _ _ _) =>
-    ss)
-
-def instances_ok (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
-  (match insts with
+def bind_params (sub : List Param) (ctx : List Param) (ps : List Param) : List Param :=
+  (match ps with
   | List.nil =>
-    true
-  | (List.cons (Inst.Instance g tps ts u) rest) =>
-    ((match P with
-    | (Program.Program fs _ _ _ _ _) =>
-      (match (lookup_fun fs g) with
-      | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
-        (let sub := (zip_params tparams tps)
-        (((((ids_fit_exactly ids ts) && (ids_fit_exactly tparams tps)) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
-      | _ =>
-        false)) && (instances_ok P gt rest))
-  | (List.cons (Inst.Interp f tps ts u) rest) =>
-    (((declared_types (program_sorts P) tps) && (match P with
-    | (Program.Program _ _ _ is _ _) =>
-      (match (lookup_interpretation is f (erase_all tps)) with
-      | (Result.Ok (Interpretation.Interpretation _ _ params pts r body)) =>
-        (((ids_fit_exactly params ts) && ((decide ((erase_all ts) = (erase_all pts))) && (decide ((erase u) = (erase r))))) && (is_type (erase u) (type_of P gt List.nil (zip_params params ts) body)))
-      | _ =>
-        false))) && (instances_ok P gt rest)))
-
-def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
-  (match tys with
-  | List.nil =>
-    List.nil
-  | (List.cons (TypeBinding.TypeBinding x u uenv) rest) =>
-    (List.cons (Param.Param x (O.resolve uenv u)) (env_subst O rest)))
+    ctx
+  | (List.cons (Param.Param x t) rest) =>
+    (bind_params sub (List.cons (Param.Param x (erase (subst_type sub t))) ctx) rest))
 
 mutual
-def pure_expr (ss : List ADTSort) (e : Expr) : Bool :=
-  match e with
-  | (Expr.Assume x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Variable _) =>
-    true
-  | (Expr.Let _ x1 x2) =>
-    ((pure_expr ss x1) && (pure_expr ss x2))
-  | (Expr.Application x0 x1) =>
-    ((pure_expr ss x0) && (pure_exprs ss x1))
-  | (Expr.Lambda x0 x1) =>
-    ((declared_params ss x0) && (pure_expr ss x1))
-  | (Expr.Forall _ x1) =>
-    false
-  | (Expr.UninterpretedCall _ x1 x2) =>
-    ((declared_types ss x1) && (pure_exprs ss x2))
-  | Expr.Error =>
-    true
-  | (Expr.FunctionInvocation _ x1 x2) =>
-    ((declared_types ss x1) && (pure_exprs ss x2))
-  | (Expr.IfExpr x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.CharLiteral _) =>
-    true
-  | (Expr.BVLiteral _ _ _) =>
-    true
-  | (Expr.IntegerLiteral _) =>
-    true
-  | (Expr.FractionLiteral _ _) =>
-    true
-  | (Expr.FPLiteral _ _ _) =>
-    true
-  | (Expr.BooleanLiteral _) =>
-    true
-  | (Expr.StringLiteral _) =>
-    true
-  | Expr.UnitLiteral =>
-    true
-  | Expr.RoundNearestTiesToEven =>
-    true
-  | Expr.RoundNearestTiesToAway =>
-    true
-  | Expr.RoundTowardPositive =>
-    true
-  | Expr.RoundTowardNegative =>
-    true
-  | Expr.RoundTowardZero =>
-    true
-  | (Expr.ADT _ x1 x2) =>
-    ((declared_types ss x1) && (pure_exprs ss x2))
-  | (Expr.IsConstructor x0 _) =>
-    (pure_expr ss x0)
-  | (Expr.ADTSelector x0 _) =>
-    (pure_expr ss x0)
-  | (Expr.Equals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.And x0) =>
-    (pure_exprs ss x0)
-  | (Expr.Or x0) =>
-    (pure_exprs ss x0)
-  | (Expr.Implies x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Not x0) =>
-    (pure_expr ss x0)
-  | (Expr.StringConcat x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.SubString x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.StringLength x0) =>
-    (pure_expr ss x0)
-  | (Expr.Plus x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Minus x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.UMinus x0) =>
-    (pure_expr ss x0)
-  | (Expr.Times x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Division x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Remainder x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Modulo x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.LessThan x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.GreaterThan x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.LessEquals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.GreaterEquals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVNot x0) =>
-    (pure_expr ss x0)
-  | (Expr.BVAnd x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVOr x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVXor x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVShiftLeft x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVAShiftRight x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVLShiftRight x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BVNarrowingCast x0 _) =>
-    (pure_expr ss x0)
-  | (Expr.BVWideningCast x0 _) =>
-    (pure_expr ss x0)
-  | (Expr.BVUnsignedToSigned x0) =>
-    (pure_expr ss x0)
-  | (Expr.BVSignedToUnsigned x0) =>
-    (pure_expr ss x0)
-  | (Expr.BVToInt x0) =>
-    (pure_expr ss x0)
-  | (Expr.IntToBV _ _ x2) =>
-    (pure_expr ss x2)
-  | (Expr.FPEquals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPAdd x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.FPSub x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.FPUMinus x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPFMA x0 x1 x2 x3) =>
-    ((((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2)) && (pure_expr ss x3))
-  | (Expr.FPMul x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.FPDiv x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.FPAbs x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPMax x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPMin x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPRound x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.Sqrt x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPCast _ _ x2 x3) =>
-    ((pure_expr ss x2) && (pure_expr ss x3))
-  | (Expr.FPFromBinary _ _ x2) =>
-    (pure_expr ss x2)
-  | (Expr.FPToBV _ _ x2 x3) =>
-    ((pure_expr ss x2) && (pure_expr ss x3))
-  | (Expr.FPToReal x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPLessThan x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPGreaterThan x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPLessEquals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPGreaterEquals x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FPIsZero x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsInfinite x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsNaN x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsNegative x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsPositive x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsNormal x0) =>
-    (pure_expr ss x0)
-  | (Expr.FPIsSubnormal x0) =>
-    (pure_expr ss x0)
-  | (Expr.Tuple x0) =>
-    (pure_exprs ss x0)
-  | (Expr.TupleSelect x0 _) =>
-    (pure_expr ss x0)
-  | (Expr.FiniteSet x0 x1) =>
-    ((pure_exprs ss x0) && (declared_type ss x1))
-  | (Expr.SetAdd x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.ElementOfSet x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.SubsetOf x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.SetIntersection x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.SetUnion x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.SetDifference x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FiniteBag x0 x1) =>
-    ((pure_entries ss x0) && (declared_type ss x1))
-  | (Expr.BagAdd x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.MultiplicityInBag x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BagIntersection x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BagUnion x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.BagDifference x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.FiniteMap x0 x1 x2 x3) =>
-    (((pure_entries ss x0) && (pure_expr ss x1)) && ((declared_type ss x2) && (declared_type ss x3)))
-  | (Expr.MapApply x0 x1) =>
-    ((pure_expr ss x0) && (pure_expr ss x1))
-  | (Expr.MapUpdated x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.MapMerge x0 x1 x2) =>
-    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
-  | (Expr.PropAnd x0) =>
-    false
-  | (Expr.PropOr x0) =>
-    false
-  | (Expr.PropImplies x0 x1) =>
-    false
-  | (Expr.PropNot x0) =>
-    false
-  | (Expr.PropEquals x0 x1) =>
-    false
-  | (Expr.PropIf x0 x1 x2) =>
-    false
-  | (Expr.PropAssume x0 x1) =>
-    false
-  | (Expr.ExtEquals x0 x1) =>
-    false
-  | (Expr.ExtElementOfSet x0 x1) =>
-    false
-  | (Expr.ExtSubsetOf x0 x1) =>
-    false
+def prop_checks (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (p : Expr) : Bool :=
+  (match p with
+  | (Expr.Forall ps b) =>
+    ((params_check P gt sub ctx ps) && (operand_checks P gt sub (append_params (param_ctx sub ps) ctx) b))
+  | (Expr.PropAnd es) =>
+    (operands_check P gt sub ctx es)
+  | (Expr.PropOr es) =>
+    (operands_check P gt sub ctx es)
+  | (Expr.PropNot a) =>
+    (operand_checks P gt sub ctx a)
+  | (Expr.PropImplies a b) =>
+    ((operand_checks P gt sub ctx a) && (operand_checks P gt sub ctx b))
+  | (Expr.PropEquals a b) =>
+    ((operand_checks P gt sub ctx a) && (operand_checks P gt sub ctx b))
+  | (Expr.PropIf c a b) =>
+    (((operand_checks P gt sub ctx c) && (operand_checks P gt sub ctx a)) && (operand_checks P gt sub ctx b))
+  | _ =>
+    false)
 
-def pure_exprs (ss : List ADTSort) (es : List Expr) : Bool :=
+def operand_checks (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (e : Expr) : Bool :=
+  ((is_type Ty.BooleanType (type_of P gt sub ctx e)) || (prop_checks P gt sub ctx e))
+
+def operands_check (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
     true
   | (List.cons e rest) =>
-    ((pure_expr ss e) && (pure_exprs ss rest)))
+    ((operand_checks P gt sub ctx e) && (operands_check P gt sub ctx rest)))
 
-def pure_entries (ss : List ADTSort) (es : List ExprPair) : Bool :=
-  (match es with
-  | List.nil =>
-    true
-  | (List.cons (ExprPair.ExprPair a b) rest) =>
-    (((pure_expr ss a) && (pure_expr ss b)) && (pure_entries ss rest)))
-end
-
-def ctx_bound (ctx : List Param) (bs : List Binding) : Bool :=
-  (match ctx with
-  | List.nil =>
-    true
-  | (List.cons (Param.Param x _) rest) =>
-    ((match (lookup_var bs x) with
-    | (Result.Ok _) =>
-      true
-    | _ =>
-      false) && (ctx_bound rest bs)))
-
-def ctx_covers (ctx : List Param) (bs : List Binding) (e : Expr) : Bool :=
-  (match bs with
-  | List.nil =>
-    true
-  | (List.cons (Binding.Binding y _) rest) =>
-    (((!(occurs_free y e)) || (is_some_type (ctx_type ctx y))) && (ctx_covers ctx rest e)))
-
-def base_value (t : Ty) (v : Value) : Bool :=
+def preds_check (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (t : Ty) : Bool :=
   (match t with
-  | Ty.IntegerType =>
-    (match v with
-    | (Value.IntV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.BooleanType =>
-    (match v with
-    | (Value.BoolV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.UnitType =>
-    (match v with
-    | Value.UnitV =>
-      true
-    | _ =>
-      false)
-  | Ty.CharType =>
-    (match v with
-    | (Value.CharV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.RealType =>
-    (match v with
-    | (Value.RealV _ _) =>
-      true
-    | _ =>
-      false)
-  | Ty.StringType =>
-    (match v with
-    | (Value.StringV _) =>
-      true
-    | _ =>
-      false)
-  | Ty.RoundingModeType =>
-    (match v with
-    | (Value.RoundingModeV _) =>
-      true
-    | _ =>
-      false)
-  | (Ty.TypeParameter x) =>
-    (match v with
-    | (Value.GenericV y _) =>
-      (decide (x = y))
-    | _ =>
-      false)
-  | (Ty.BVType sg w) =>
-    (match v with
-    | (Value.BVV sg2 w2 _) =>
-      ((decide (sg = sg2)) && (decide (w = w2)))
-    | _ =>
-      false)
-  | (Ty.FPType ex m) =>
-    (match v with
-    | (Value.FPV ex2 m2 _) =>
-      ((decide (ex = ex2)) && (decide (m = m2)))
-    | _ =>
-      false)
+  | (Ty.RefinementType x u p) =>
+    ((preds_check P gt sub ctx u) && (operand_checks P gt sub (List.cons (Param.Param x (erase (subst_type sub u))) ctx) p))
+  | (Ty.TupleType ts) =>
+    (all_preds_check P gt sub ctx ts)
+  | (Ty.SetType u) =>
+    (preds_check P gt sub ctx u)
+  | (Ty.BagType u) =>
+    (preds_check P gt sub ctx u)
+  | (Ty.MapType k v) =>
+    ((preds_check P gt sub ctx k) && (preds_check P gt sub ctx v))
+  | (Ty.FunctionType ts u) =>
+    ((all_preds_check P gt sub ctx ts) && (preds_check P gt sub ctx u))
+  | (Ty.PiType ps u) =>
+    ((params_check P gt sub ctx ps) && (preds_check P gt sub (append_params (param_ctx sub ps) ctx) u))
+  | (Ty.SigmaType ps u) =>
+    ((params_check P gt sub ctx ps) && (preds_check P gt sub (bind_params sub ctx ps) u))
   | _ =>
-    false)
+    true)
 
-def mem_lambda (ps : List Param) (b : Expr) (ctx : List Param) (L : List LambdaEntry) : Bool :=
-  (match L with
+def all_preds_check (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (ts : List Ty) : Bool :=
+  (match ts with
   | List.nil =>
-    false
-  | (List.cons (LambdaEntry.LambdaEntry qs c d) rest) =>
-    ((((decide (ps = qs)) && (decide (b = c))) && (decide (ctx = d))) || (mem_lambda ps b ctx rest)))
+    true
+  | (List.cons t rest) =>
+    ((preds_check P gt sub ctx t) && (all_preds_check P gt sub ctx rest)))
 
-def reads_declared (ss : List ADTSort) (ps : List Param) (e : Expr) : Bool :=
+def params_check (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param) (ps : List Param) : Bool :=
   (match ps with
   | List.nil =>
     true
   | (List.cons (Param.Param x t) rest) =>
-    (((!(occurs_free x e)) || (declared_type ss t)) && (reads_declared ss rest e)))
-
-def no_type_bindings (tys : List TypeBinding) : Bool :=
-  (match tys with
-  | List.nil =>
-    true
-  | _ =>
-    false)
-
-mutual
-def value_checks (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
-  (match t with
-  | (Ty.TupleType ts) =>
-    (match v with
-    | (Value.TupleV xs) =>
-      (values_check O P gt L ts xs)
-    | _ =>
-      false)
-  | (Ty.ADTType s tps) =>
-    (match v with
-    | (Value.ADTV c vtps xs) =>
-      (match P with
-      | (Program.Program _ cs ss _ _ _) =>
-        (match (field_types cs ss s tps c) with
-        | (Option.some fs) =>
-          (((decide (vtps = (erase_all tps))) && ((equality_ok ss gt s tps fs) && ((!(sort_has_equality ss s)) || (eq_types ss (eq_sorts cs ss true) true (erase_all fs))))) && (values_check O P gt L (erase_all fs) xs))
-        | Option.none =>
-          false))
-    | _ =>
-      false)
-  | Ty.PropType =>
-    (match v with
-    | (Value.PropV e (Env.Env _ vars)) =>
-      (decide (∃ (ctx : List Param), (((ctx_vars ctx e) && (ctx_bound ctx vars)) && (captured_typed O P gt L ctx List.nil vars)) = true))
-    | _ =>
-      false)
-  | (Ty.SetType u) =>
-    (match v with
-    | (Value.SetV st xs) =>
-      (((decide ((erase st) = (erase u))) && ((prims_distinct xs) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))) && (all_check O P gt L u xs))
-    | _ =>
-      false)
-  | (Ty.BagType u) =>
-    (match v with
-    | (Value.BagV bt xs) =>
-      ((((decide ((erase bt) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
-    | _ =>
-      false)
-  | (Ty.MapType k w) =>
-    (match v with
-    | (Value.MapV kt wt xs d) =>
-      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && ((prims_distinct (map_keys xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d)))
-    | _ =>
-      false)
-  | (Ty.RefinementType _ u _) =>
-    (value_checks O P gt L u v)
-  | (Ty.FunctionType ts u) =>
-    (match v with
-    | (Value.ClosureV ps b (Env.Env tys vars)) =>
-      (let sub := (env_subst O tys)
-      (let pts := (erase_all (subst_types sub (param_types ps)))
-      ((decide (pts = (erase_all ts))) && (((((pure_expr (program_sorts P) b) && (reads_declared (program_sorts P) ps b)) && (no_type_bindings tys)) && (decide (∃ (ctx : List Param), (((((ctx_bound ctx vars) && (ctx_covers ctx vars (Expr.Lambda ps b))) && (declared_params (program_sorts P) ctx)) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (erase_all (subst_params sub ctx)))
-        (((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) ctx)) && (declared_params (program_sorts P) sub)) && (((ctx_bound c vars) && (ctx_covers c vars (Expr.Lambda ps b))) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
-    | _ =>
-      false)
-  | _ =>
-    ((base_value t v) && (value_in_range v)))
-termination_by (sizeOf v, sizeOf t)
-
-def values_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
-  (match ts with
-  | List.nil =>
-    (match vs with
-    | List.nil =>
-      true
-    | _ =>
-      false)
-  | (List.cons t rest) =>
-    (match vs with
-    | List.nil =>
-      false
-    | (List.cons v more) =>
-      ((value_checks O P gt L t v) && (values_check O P gt L rest more))))
-termination_by (sizeOf vs, 0)
-
-def all_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (vs : List Value) : Bool :=
-  (match vs with
-  | List.nil =>
-    true
-  | (List.cons v rest) =>
-    ((value_checks O P gt L t v) && (all_check O P gt L t rest)))
-termination_by (sizeOf vs, 0)
-
-def bag_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (xs : List BagEntry) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons (BagEntry.BagEntry v n) rest) =>
-    (((decide ((0 : Int) < n)) && (value_checks O P gt L t v)) && (bag_check O P gt L t rest)))
-termination_by (sizeOf xs, 0)
-
-def map_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
-  (match xs with
-  | List.nil =>
-    true
-  | (List.cons (MapEntry.MapEntry a b) rest) =>
-    (((value_checks O P gt L k a) && (value_checks O P gt L w b)) && (map_check O P gt L k w rest)))
-termination_by (sizeOf xs, 0)
-
-def captured_typed (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
-  (match bs with
-  | List.nil =>
-    true
-  | (List.cons (Binding.Binding x v) rest) =>
-    (if _h : (mem_id x seen) = true then
-      (captured_typed O P gt L ctx seen rest)
-    else
-      ((match (ctx_type ctx x) with
-      | (Option.some t) =>
-        (value_checks O P gt L (erase t) v)
-      | Option.none =>
-        true) && (captured_typed O P gt L ctx (List.cons x seen) rest))))
-termination_by (sizeOf bs, 0)
+    ((preds_check P gt sub ctx t) && (params_check P gt sub (List.cons (Param.Param x (erase (subst_type sub t))) ctx) rest)))
 end
 
-def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
-  (match xs with
-  | List.nil =>
-    ys
-  | (List.cons x rest) =>
-    (List.cons x (append_pairs rest ys)))
+mutual
+def assumes (q : Expr) (e : Expr) : Bool :=
+  match e with
+  | (Expr.Assume x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Variable _) =>
+    false
+  | (Expr.Let _ x1 x2) =>
+    ((assumes q x1) || (assumes q x2))
+  | (Expr.Application x0 x1) =>
+    ((assumes q x0) || (list_assumes q x1))
+  | (Expr.Lambda _ x1) =>
+    (assumes q x1)
+  | (Expr.Forall _ x1) =>
+    (assumes q x1)
+  | (Expr.UninterpretedCall _ _ x2) =>
+    (list_assumes q x2)
+  | Expr.Error =>
+    false
+  | (Expr.FunctionInvocation _ _ x2) =>
+    (list_assumes q x2)
+  | (Expr.IfExpr x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.CharLiteral _) =>
+    false
+  | (Expr.BVLiteral _ _ _) =>
+    false
+  | (Expr.IntegerLiteral _) =>
+    false
+  | (Expr.FractionLiteral _ _) =>
+    false
+  | (Expr.FPLiteral _ _ _) =>
+    false
+  | (Expr.BooleanLiteral _) =>
+    false
+  | (Expr.StringLiteral _) =>
+    false
+  | Expr.UnitLiteral =>
+    false
+  | Expr.RoundNearestTiesToEven =>
+    false
+  | Expr.RoundNearestTiesToAway =>
+    false
+  | Expr.RoundTowardPositive =>
+    false
+  | Expr.RoundTowardNegative =>
+    false
+  | Expr.RoundTowardZero =>
+    false
+  | (Expr.ADT _ _ x2) =>
+    (list_assumes q x2)
+  | (Expr.IsConstructor x0 _) =>
+    (assumes q x0)
+  | (Expr.ADTSelector x0 _) =>
+    (assumes q x0)
+  | (Expr.Equals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.And x0) =>
+    (list_assumes q x0)
+  | (Expr.Or x0) =>
+    (list_assumes q x0)
+  | (Expr.Implies x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Not x0) =>
+    (assumes q x0)
+  | (Expr.StringConcat x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.SubString x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.StringLength x0) =>
+    (assumes q x0)
+  | (Expr.Plus x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Minus x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.UMinus x0) =>
+    (assumes q x0)
+  | (Expr.Times x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Division x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Remainder x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Modulo x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.LessThan x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.GreaterThan x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.LessEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.GreaterEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVNot x0) =>
+    (assumes q x0)
+  | (Expr.BVAnd x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVOr x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVXor x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVShiftLeft x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVAShiftRight x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVLShiftRight x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BVNarrowingCast x0 _) =>
+    (assumes q x0)
+  | (Expr.BVWideningCast x0 _) =>
+    (assumes q x0)
+  | (Expr.BVUnsignedToSigned x0) =>
+    (assumes q x0)
+  | (Expr.BVSignedToUnsigned x0) =>
+    (assumes q x0)
+  | (Expr.BVToInt x0) =>
+    (assumes q x0)
+  | (Expr.IntToBV _ _ x2) =>
+    (assumes q x2)
+  | (Expr.FPEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPAdd x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.FPSub x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.FPUMinus x0) =>
+    (assumes q x0)
+  | (Expr.FPFMA x0 x1 x2 x3) =>
+    ((((assumes q x0) || (assumes q x1)) || (assumes q x2)) || (assumes q x3))
+  | (Expr.FPMul x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.FPDiv x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.FPAbs x0) =>
+    (assumes q x0)
+  | (Expr.FPMax x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPMin x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPRound x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.Sqrt x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPCast _ _ x2 x3) =>
+    ((assumes q x2) || (assumes q x3))
+  | (Expr.FPFromBinary _ _ x2) =>
+    (assumes q x2)
+  | (Expr.FPToBV _ _ x2 x3) =>
+    ((assumes q x2) || (assumes q x3))
+  | (Expr.FPToReal x0) =>
+    (assumes q x0)
+  | (Expr.FPLessThan x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPGreaterThan x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPLessEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPGreaterEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FPIsZero x0) =>
+    (assumes q x0)
+  | (Expr.FPIsInfinite x0) =>
+    (assumes q x0)
+  | (Expr.FPIsNaN x0) =>
+    (assumes q x0)
+  | (Expr.FPIsNegative x0) =>
+    (assumes q x0)
+  | (Expr.FPIsPositive x0) =>
+    (assumes q x0)
+  | (Expr.FPIsNormal x0) =>
+    (assumes q x0)
+  | (Expr.FPIsSubnormal x0) =>
+    (assumes q x0)
+  | (Expr.Tuple x0) =>
+    (list_assumes q x0)
+  | (Expr.TupleSelect x0 _) =>
+    (assumes q x0)
+  | (Expr.FiniteSet x0 _) =>
+    (list_assumes q x0)
+  | (Expr.SetAdd x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.ElementOfSet x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.SubsetOf x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.SetIntersection x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.SetUnion x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.SetDifference x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FiniteBag x0 _) =>
+    (pairs_assume q x0)
+  | (Expr.BagAdd x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.MultiplicityInBag x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BagIntersection x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BagUnion x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.BagDifference x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.FiniteMap x0 x1 _ _) =>
+    ((pairs_assume q x0) || (assumes q x1))
+  | (Expr.MapApply x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.MapUpdated x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.MapMerge x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.PropAnd x0) =>
+    (list_assumes q x0)
+  | (Expr.PropOr x0) =>
+    (list_assumes q x0)
+  | (Expr.PropImplies x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.PropNot x0) =>
+    (assumes q x0)
+  | (Expr.PropEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.PropIf x0 x1 x2) =>
+    (((assumes q x0) || (assumes q x1)) || (assumes q x2))
+  | (Expr.PropAssume x0 x1) =>
+    (((decide (x0 = q)) || (assumes q x0)) || (assumes q x1))
+  | (Expr.ExtEquals x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.ExtElementOfSet x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
+  | (Expr.ExtSubsetOf x0 x1) =>
+    ((assumes q x0) || (assumes q x1))
 
-def join_pairs (a : Option (List IdPair)) (b : Option (List IdPair)) : Option (List IdPair) :=
-  (match a with
-  | Option.none =>
-    Option.none
-  | (Option.some xs) =>
-    (match b with
-    | Option.none =>
-      Option.none
-    | (Option.some ys) =>
-      (Option.some (append_pairs xs ys))))
+def list_assumes (q : Expr) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons e rest) =>
+    ((assumes q e) || (list_assumes q rest)))
+
+def pairs_assume (q : Expr) (es : List ExprPair) : Bool :=
+  (match es with
+  | List.nil =>
+    false
+  | (List.cons (ExprPair.ExprPair a b) rest) =>
+    (((assumes q a) || (assumes q b)) || (pairs_assume q rest)))
+end
+
+def functions_assume (p : Expr) (fs : List FunDef) : Bool :=
+  (match fs with
+  | List.nil =>
+    false
+  | (List.cons (FunDef.FunDef _ _ _ _ _ body) rest) =>
+    ((assumes p body) || (functions_assume p rest)))
 
 def bound (tys : List TypeBinding) (t : Ty) : Bool :=
   (match t with
@@ -5961,6 +5813,24 @@ def closed_pairs (p : Option (List IdPair)) : Option (List IdPair) :=
     (Option.some List.nil)
   | _ =>
     Option.none)
+
+def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
+  (match xs with
+  | List.nil =>
+    ys
+  | (List.cons x rest) =>
+    (List.cons x (append_pairs rest ys)))
+
+def join_pairs (a : Option (List IdPair)) (b : Option (List IdPair)) : Option (List IdPair) :=
+  (match a with
+  | Option.none =>
+    Option.none
+  | (Option.some xs) =>
+    (match b with
+    | Option.none =>
+      Option.none
+    | (Option.some ys) =>
+      (Option.some (append_pairs xs ys))))
 
 def pairs_if (c : Bool) : Option (List IdPair) :=
   (if _h : c = true then
@@ -6947,6 +6817,557 @@ def pair_types (tys1 : List TypeBinding) (tys2 : List TypeBinding) (rho : List I
       Option.none))
 termination_by (sizeOf tys1 + sizeOf tys2, sizeOf ts, 4)
 decreasing_by all_goals pair_decreasing
+end
+
+def same_types (tys : List TypeBinding) (tys2 : List TypeBinding) (sub : List Param) (sub2 : List Param) : Bool :=
+  (decide (∀ (rho : List IdPair) (t : Ty) (u : Ty), ((decide ((pair_type tys tys2 rho t u) = Option.none)) || (decide ((erase (subst_type sub t)) = (erase (subst_type sub2 u))))) = true))
+
+def same_pairs (ctx : List Param) (ctx2 : List Param) (pairs : List IdPair) : Bool :=
+  (match pairs with
+  | List.nil =>
+    true
+  | (List.cons (IdPair.IdPair x y) rest) =>
+    ((decide ((erase_type (ctx_type ctx x)) = (erase_type (ctx_type ctx2 y)))) && (same_pairs ctx ctx2 rest)))
+
+def same_assumption (p : Expr) (sub : List Param) (ctx : List Param) (q : Expr) (sub2 : List Param) (ctx2 : List Param) : Bool :=
+  (decide (∃ (tys : List TypeBinding) (tys2 : List TypeBinding), ((same_types tys tys2 sub sub2) && (match (pair_expr tys tys2 List.nil p q) with
+    | (Option.some pairs) =>
+      (same_pairs ctx ctx2 pairs)
+    | Option.none =>
+      false)) = true))
+
+def assumption_ok (P : Program) (gt : List Inst) (steps : List Inst) (p : Expr) (sub : List Param) (ctx : List Param) : Bool :=
+  (match steps with
+  | List.nil =>
+    (match P with
+    | (Program.Program fs cs ss _ _ _) =>
+      (((!(eq_vars cs ss ctx p)) && (functions_assume p fs)) && (prop_checks P gt sub ctx p)))
+  | (List.cons i rest) =>
+    (match i with
+    | (Inst.Assumption q sub2 ctx2) =>
+      ((same_assumption q sub2 ctx2 p sub ctx) && (assumption_ok P gt rest q sub2 ctx2))
+    | _ =>
+      false))
+
+def some_assumption_ok (P : Program) (gt : List Inst) (p : Expr) (sub : List Param) (ctx : List Param) : Bool :=
+  (decide (∃ (steps : List Inst), (assumption_ok P gt steps p sub ctx) = true))
+
+def ids_fit_exactly (xs : List Id) (ts : List Ty) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ts with
+    | List.nil =>
+      true
+    | _ =>
+      false)
+  | (List.cons _ rest) =>
+    (match ts with
+    | List.nil =>
+      false
+    | (List.cons _ more) =>
+      (ids_fit_exactly rest more)))
+
+def program_sorts (P : Program) : List ADTSort :=
+  (match P with
+  | (Program.Program _ _ ss _ _ _) =>
+    ss)
+
+def instances_ok (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
+  (match insts with
+  | List.nil =>
+    true
+  | (List.cons (Inst.Instance g tps ts u) rest) =>
+    ((match P with
+    | (Program.Program fs _ _ _ _ _) =>
+      (match (lookup_fun fs g) with
+      | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
+        (let sub := (zip_params tparams tps)
+        (((((ids_fit_exactly ids ts) && (ids_fit_exactly tparams tps)) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
+      | _ =>
+        false)) && (instances_ok P gt rest))
+  | (List.cons (Inst.Interp f tps ts u) rest) =>
+    (((declared_types (program_sorts P) tps) && (match P with
+    | (Program.Program _ _ _ is _ _) =>
+      (match (lookup_interpretation is f (erase_all tps)) with
+      | (Result.Ok (Interpretation.Interpretation _ _ params pts r body)) =>
+        (((ids_fit_exactly params ts) && ((decide ((erase_all ts) = (erase_all pts))) && (decide ((erase u) = (erase r))))) && (is_type (erase u) (type_of P gt List.nil (zip_params params ts) body)))
+      | _ =>
+        false))) && (instances_ok P gt rest))
+  | (List.cons (Inst.Assumption p sub ctx) rest) =>
+    ((some_assumption_ok P gt p sub ctx) && (instances_ok P gt rest)))
+
+def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
+  (match tys with
+  | List.nil =>
+    List.nil
+  | (List.cons (TypeBinding.TypeBinding x u uenv) rest) =>
+    (List.cons (Param.Param x (O.resolve uenv u)) (env_subst O rest)))
+
+mutual
+def pure_expr (ss : List ADTSort) (e : Expr) : Bool :=
+  match e with
+  | (Expr.Assume x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Variable _) =>
+    true
+  | (Expr.Let _ x1 x2) =>
+    ((pure_expr ss x1) && (pure_expr ss x2))
+  | (Expr.Application x0 x1) =>
+    ((pure_expr ss x0) && (pure_exprs ss x1))
+  | (Expr.Lambda x0 x1) =>
+    ((declared_params ss x0) && (pure_expr ss x1))
+  | (Expr.Forall _ x1) =>
+    false
+  | (Expr.UninterpretedCall _ x1 x2) =>
+    ((declared_types ss x1) && (pure_exprs ss x2))
+  | Expr.Error =>
+    true
+  | (Expr.FunctionInvocation _ x1 x2) =>
+    ((declared_types ss x1) && (pure_exprs ss x2))
+  | (Expr.IfExpr x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.CharLiteral _) =>
+    true
+  | (Expr.BVLiteral _ _ _) =>
+    true
+  | (Expr.IntegerLiteral _) =>
+    true
+  | (Expr.FractionLiteral _ _) =>
+    true
+  | (Expr.FPLiteral _ _ _) =>
+    true
+  | (Expr.BooleanLiteral _) =>
+    true
+  | (Expr.StringLiteral _) =>
+    true
+  | Expr.UnitLiteral =>
+    true
+  | Expr.RoundNearestTiesToEven =>
+    true
+  | Expr.RoundNearestTiesToAway =>
+    true
+  | Expr.RoundTowardPositive =>
+    true
+  | Expr.RoundTowardNegative =>
+    true
+  | Expr.RoundTowardZero =>
+    true
+  | (Expr.ADT _ x1 x2) =>
+    ((declared_types ss x1) && (pure_exprs ss x2))
+  | (Expr.IsConstructor x0 _) =>
+    (pure_expr ss x0)
+  | (Expr.ADTSelector x0 _) =>
+    (pure_expr ss x0)
+  | (Expr.Equals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.And x0) =>
+    (pure_exprs ss x0)
+  | (Expr.Or x0) =>
+    (pure_exprs ss x0)
+  | (Expr.Implies x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Not x0) =>
+    (pure_expr ss x0)
+  | (Expr.StringConcat x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.SubString x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.StringLength x0) =>
+    (pure_expr ss x0)
+  | (Expr.Plus x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Minus x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.UMinus x0) =>
+    (pure_expr ss x0)
+  | (Expr.Times x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Division x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Remainder x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Modulo x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.LessThan x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.GreaterThan x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.LessEquals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.GreaterEquals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVNot x0) =>
+    (pure_expr ss x0)
+  | (Expr.BVAnd x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVOr x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVXor x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVShiftLeft x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVAShiftRight x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVLShiftRight x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BVNarrowingCast x0 _) =>
+    (pure_expr ss x0)
+  | (Expr.BVWideningCast x0 _) =>
+    (pure_expr ss x0)
+  | (Expr.BVUnsignedToSigned x0) =>
+    (pure_expr ss x0)
+  | (Expr.BVSignedToUnsigned x0) =>
+    (pure_expr ss x0)
+  | (Expr.BVToInt x0) =>
+    (pure_expr ss x0)
+  | (Expr.IntToBV _ _ x2) =>
+    (pure_expr ss x2)
+  | (Expr.FPEquals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPAdd x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.FPSub x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.FPUMinus x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPFMA x0 x1 x2 x3) =>
+    ((((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2)) && (pure_expr ss x3))
+  | (Expr.FPMul x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.FPDiv x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.FPAbs x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPMax x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPMin x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPRound x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.Sqrt x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPCast _ _ x2 x3) =>
+    ((pure_expr ss x2) && (pure_expr ss x3))
+  | (Expr.FPFromBinary _ _ x2) =>
+    (pure_expr ss x2)
+  | (Expr.FPToBV _ _ x2 x3) =>
+    ((pure_expr ss x2) && (pure_expr ss x3))
+  | (Expr.FPToReal x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPLessThan x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPGreaterThan x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPLessEquals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPGreaterEquals x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FPIsZero x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsInfinite x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsNaN x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsNegative x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsPositive x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsNormal x0) =>
+    (pure_expr ss x0)
+  | (Expr.FPIsSubnormal x0) =>
+    (pure_expr ss x0)
+  | (Expr.Tuple x0) =>
+    (pure_exprs ss x0)
+  | (Expr.TupleSelect x0 _) =>
+    (pure_expr ss x0)
+  | (Expr.FiniteSet x0 x1) =>
+    ((pure_exprs ss x0) && (declared_type ss x1))
+  | (Expr.SetAdd x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.ElementOfSet x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.SubsetOf x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.SetIntersection x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.SetUnion x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.SetDifference x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FiniteBag x0 x1) =>
+    ((pure_entries ss x0) && (declared_type ss x1))
+  | (Expr.BagAdd x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.MultiplicityInBag x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BagIntersection x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BagUnion x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.BagDifference x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.FiniteMap x0 x1 x2 x3) =>
+    (((pure_entries ss x0) && (pure_expr ss x1)) && ((declared_type ss x2) && (declared_type ss x3)))
+  | (Expr.MapApply x0 x1) =>
+    ((pure_expr ss x0) && (pure_expr ss x1))
+  | (Expr.MapUpdated x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.MapMerge x0 x1 x2) =>
+    (((pure_expr ss x0) && (pure_expr ss x1)) && (pure_expr ss x2))
+  | (Expr.PropAnd x0) =>
+    false
+  | (Expr.PropOr x0) =>
+    false
+  | (Expr.PropImplies x0 x1) =>
+    false
+  | (Expr.PropNot x0) =>
+    false
+  | (Expr.PropEquals x0 x1) =>
+    false
+  | (Expr.PropIf x0 x1 x2) =>
+    false
+  | (Expr.PropAssume x0 x1) =>
+    false
+  | (Expr.ExtEquals x0 x1) =>
+    false
+  | (Expr.ExtElementOfSet x0 x1) =>
+    false
+  | (Expr.ExtSubsetOf x0 x1) =>
+    false
+
+def pure_exprs (ss : List ADTSort) (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((pure_expr ss e) && (pure_exprs ss rest)))
+
+def pure_entries (ss : List ADTSort) (es : List ExprPair) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons (ExprPair.ExprPair a b) rest) =>
+    (((pure_expr ss a) && (pure_expr ss b)) && (pure_entries ss rest)))
+end
+
+def ctx_bound (ctx : List Param) (bs : List Binding) : Bool :=
+  (match ctx with
+  | List.nil =>
+    true
+  | (List.cons (Param.Param x _) rest) =>
+    ((match (lookup_var bs x) with
+    | (Result.Ok _) =>
+      true
+    | _ =>
+      false) && (ctx_bound rest bs)))
+
+def ctx_covers (ctx : List Param) (bs : List Binding) (e : Expr) : Bool :=
+  (match bs with
+  | List.nil =>
+    true
+  | (List.cons (Binding.Binding y _) rest) =>
+    (((!(occurs_free y e)) || (is_some_type (ctx_type ctx y))) && (ctx_covers ctx rest e)))
+
+def base_value (t : Ty) (v : Value) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    (match v with
+    | (Value.IntV _) =>
+      true
+    | _ =>
+      false)
+  | Ty.BooleanType =>
+    (match v with
+    | (Value.BoolV _) =>
+      true
+    | _ =>
+      false)
+  | Ty.UnitType =>
+    (match v with
+    | Value.UnitV =>
+      true
+    | _ =>
+      false)
+  | Ty.CharType =>
+    (match v with
+    | (Value.CharV _) =>
+      true
+    | _ =>
+      false)
+  | Ty.RealType =>
+    (match v with
+    | (Value.RealV _ _) =>
+      true
+    | _ =>
+      false)
+  | Ty.StringType =>
+    (match v with
+    | (Value.StringV _) =>
+      true
+    | _ =>
+      false)
+  | Ty.RoundingModeType =>
+    (match v with
+    | (Value.RoundingModeV _) =>
+      true
+    | _ =>
+      false)
+  | (Ty.TypeParameter x) =>
+    (match v with
+    | (Value.GenericV y _) =>
+      (decide (x = y))
+    | _ =>
+      false)
+  | (Ty.BVType sg w) =>
+    (match v with
+    | (Value.BVV sg2 w2 _) =>
+      ((decide (sg = sg2)) && (decide (w = w2)))
+    | _ =>
+      false)
+  | (Ty.FPType ex m) =>
+    (match v with
+    | (Value.FPV ex2 m2 _) =>
+      ((decide (ex = ex2)) && (decide (m = m2)))
+    | _ =>
+      false)
+  | _ =>
+    false)
+
+def mem_lambda (ps : List Param) (b : Expr) (ctx : List Param) (L : List LambdaEntry) : Bool :=
+  (match L with
+  | List.nil =>
+    false
+  | (List.cons (LambdaEntry.LambdaEntry qs c d) rest) =>
+    ((((decide (ps = qs)) && (decide (b = c))) && (decide (ctx = d))) || (mem_lambda ps b ctx rest)))
+
+def reads_declared (ss : List ADTSort) (ps : List Param) (e : Expr) : Bool :=
+  (match ps with
+  | List.nil =>
+    true
+  | (List.cons (Param.Param x t) rest) =>
+    (((!(occurs_free x e)) || (declared_type ss t)) && (reads_declared ss rest e)))
+
+def no_type_bindings (tys : List TypeBinding) : Bool :=
+  (match tys with
+  | List.nil =>
+    true
+  | _ =>
+    false)
+
+mutual
+def value_checks (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (v : Value) : Bool :=
+  (match t with
+  | (Ty.TupleType ts) =>
+    (match v with
+    | (Value.TupleV xs) =>
+      (values_check O P gt L ts xs)
+    | _ =>
+      false)
+  | (Ty.ADTType s tps) =>
+    (match v with
+    | (Value.ADTV c vtps xs) =>
+      (match P with
+      | (Program.Program _ cs ss _ _ _) =>
+        (match (field_types cs ss s tps c) with
+        | (Option.some fs) =>
+          (((decide (vtps = (erase_all tps))) && ((equality_ok ss gt s tps fs) && ((!(sort_has_equality ss s)) || (eq_types ss (eq_sorts cs ss true) true (erase_all fs))))) && (values_check O P gt L (erase_all fs) xs))
+        | Option.none =>
+          false))
+    | _ =>
+      false)
+  | Ty.PropType =>
+    (match v with
+    | (Value.PropV e (Env.Env _ vars)) =>
+      (decide (∃ (ctx : List Param), (((ctx_vars ctx e) && (ctx_bound ctx vars)) && (captured_typed O P gt L ctx List.nil vars)) = true))
+    | _ =>
+      false)
+  | (Ty.SetType u) =>
+    (match v with
+    | (Value.SetV st xs) =>
+      (((decide ((erase st) = (erase u))) && ((prims_distinct xs) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))) && (all_check O P gt L u xs))
+    | _ =>
+      false)
+  | (Ty.BagType u) =>
+    (match v with
+    | (Value.BagV bt xs) =>
+      ((((decide ((erase bt) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+    | _ =>
+      false)
+  | (Ty.MapType k w) =>
+    (match v with
+    | (Value.MapV kt wt xs d) =>
+      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && ((prims_distinct (map_keys xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d)))
+    | _ =>
+      false)
+  | (Ty.RefinementType _ u _) =>
+    (value_checks O P gt L u v)
+  | (Ty.FunctionType ts u) =>
+    (match v with
+    | (Value.ClosureV ps b (Env.Env tys vars)) =>
+      (let sub := (env_subst O tys)
+      (let pts := (erase_all (subst_types sub (param_types ps)))
+      ((decide (pts = (erase_all ts))) && (((((pure_expr (program_sorts P) b) && (reads_declared (program_sorts P) ps b)) && (no_type_bindings tys)) && (decide (∃ (ctx : List Param), (((((ctx_bound ctx vars) && (ctx_covers ctx vars (Expr.Lambda ps b))) && (declared_params (program_sorts P) ctx)) && (captured_typed O P gt L ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true))) || (decide (∃ (ctx : List Param), (let c := (zip_params (param_ids ctx) (erase_all (subst_params sub ctx)))
+        (((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) ctx)) && (declared_params (program_sorts P) sub)) && (((ctx_bound c vars) && (ctx_covers c vars (Expr.Lambda ps b))) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
+    | _ =>
+      false)
+  | _ =>
+    ((base_value t v) && (value_in_range v)))
+termination_by (sizeOf v, sizeOf t)
+
+def values_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
+  (match ts with
+  | List.nil =>
+    (match vs with
+    | List.nil =>
+      true
+    | _ =>
+      false)
+  | (List.cons t rest) =>
+    (match vs with
+    | List.nil =>
+      false
+    | (List.cons v more) =>
+      ((value_checks O P gt L t v) && (values_check O P gt L rest more))))
+termination_by (sizeOf vs, 0)
+
+def all_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (vs : List Value) : Bool :=
+  (match vs with
+  | List.nil =>
+    true
+  | (List.cons v rest) =>
+    ((value_checks O P gt L t v) && (all_check O P gt L t rest)))
+termination_by (sizeOf vs, 0)
+
+def bag_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (t : Ty) (xs : List BagEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (BagEntry.BagEntry v n) rest) =>
+    (((decide ((0 : Int) < n)) && (value_checks O P gt L t v)) && (bag_check O P gt L t rest)))
+termination_by (sizeOf xs, 0)
+
+def map_check (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (k : Ty) (w : Ty) (xs : List MapEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons (MapEntry.MapEntry a b) rest) =>
+    (((value_checks O P gt L k a) && (value_checks O P gt L w b)) && (map_check O P gt L k w rest)))
+termination_by (sizeOf xs, 0)
+
+def captured_typed (O : Oracle) (P : Program) (gt : List Inst) (L : List LambdaEntry) (ctx : List Param) (seen : List Id) (bs : List Binding) : Bool :=
+  (match bs with
+  | List.nil =>
+    true
+  | (List.cons (Binding.Binding x v) rest) =>
+    (if _h : (mem_id x seen) = true then
+      (captured_typed O P gt L ctx seen rest)
+    else
+      ((match (ctx_type ctx x) with
+      | (Option.some t) =>
+        (value_checks O P gt L (erase t) v)
+      | Option.none =>
+        true) && (captured_typed O P gt L ctx (List.cons x seen) rest))))
+termination_by (sizeOf bs, 0)
 end
 
 def unbound (y : Id) (vars : List Binding) : Bool :=
@@ -8386,8 +8807,17 @@ def construct_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded 
               (match holds with
               | (Value.BoolV true) =>
                 (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
-              | (Value.PropV _ _) =>
-                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+              | (Value.PropV t penv) =>
+                (if _h : guarded = true then
+                  (if _h : (qa (Question.assumption_holds P (capture penv t) t)) = true then
+                    (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+                  else
+                    (if _h : (qa (Question.assumption_fails P (capture penv t) t)) = true then
+                      Result.Stuck
+                    else
+                      Result.OutOfFuel))
+                else
+                  (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)))
               | _ =>
                 Result.Stuck)
             | Result.Stuck => Result.Stuck

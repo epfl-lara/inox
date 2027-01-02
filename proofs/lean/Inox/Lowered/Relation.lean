@@ -702,6 +702,25 @@ theorem invCallChk_spec {S : LSig} {chk chkB : (Id → Option (Expr × LK)) → 
     · simp only [hs] at h; exact .inr ⟨rfl, h⟩
   · cases h
 
+/-- The assumption `J` of a construction of the constructor `c`, whose invariant gives a proposition,
+lowered to the construction of `c'` at `tps'` of `vs` (`adtInvProp`): the call of the predicate of
+the query that the invariant is lowered to (`LSig.invPred`) on that construction. -/
+def invPropChk (S : LSig) (c c' : Id) (tps' : List Ty) (vs : List Expr) (k : LK) (J : Expr) : Bool :=
+  match S.invFn c, S.invPred c with
+  | some _, some (g, kp) => Sub k kp && exprEq 1000 J (.FunctionInvocation g [] [.ADT c' tps' vs])
+  | _, _ => false
+
+theorem invPropChk_spec {S : LSig} {c c' : Id} {tps' : List Ty} {vs : List Expr} {k : LK} {J : Expr}
+    (h : invPropChk S c c' tps' vs k J = true) :
+    ∃ f g kp, S.invFn c = some f ∧ S.invPred c = some (g, kp) ∧ Sub k kp = true ∧
+      J = .FunctionInvocation g [] [.ADT c' tps' vs] := by
+  unfold invPropChk at h
+  split at h
+  · next f g kp hf hg =>
+    simp only [Bool.and_eq_true] at h
+    exact ⟨f, g, kp, hf, hg, h.1, exprEq_eq _ _ _ h.2⟩
+  · cases h
+
 /-- The check of a construction with an invariant that is lowered to lets of its arguments
 (`adtInvLet`, `adtInvCall`), with the checks `chk` of expressions and `args` of the arguments. -/
 def adtInvLetArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
@@ -718,6 +737,15 @@ def adtInvLetArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr �
         | none => false) ||
         (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length &&
           (chkI (es.map fun _ => .any) J || invCallChk S chk chkB c tps c' tps' u.1 .any J)))
+  | .PropAssume J (.ADT c' tps' vs) =>
+    S.propAsm && !S.invSep && S.ctorAtB c tps c' && varsEq vs u.1 &&
+      letsOk u.1 u.2.1 &&
+      ((match S.kindsAt c tps with
+        | some (s, ks) => Sub (.data s) k && invPropChk S c c' tps' vs (.data s) J &&
+          args es u.2.1 ks && u.1.length == ks.length
+        | none => false) ||
+        (Sub .any k && invPropChk S c c' tps' vs .any J && args es u.2.1 (es.map fun _ => .any) &&
+          u.1.length == es.length))
   | _ => false
 
 /-- The check of a finite map that is lowered to lets of its keys, values and default
@@ -883,16 +911,51 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _ => false
   | _, _, _ => false
 
-/-- The checks of a construction of a value of a quotient (`quot`) and of a call that reads its
+/-- The assumption `J` calls a function on the call of the class function `g` on the construction of `b'` with
+`c'`, so that it gets stuck where that call does. -/
+def invStuckB (g c' : Id) (b' : Expr) : Expr → Bool
+  | .FunctionInvocation _ _ [.FunctionInvocation g1 _ [.ADT c1 _ [b1]]] => g1 == g && c1 == c' && exprEq 1000 b1 b'
+  | _ => false
+
+theorem invStuckB_spec {g c' : Id} {b' J : Expr} (h : invStuckB g c' b' J = true) :
+    ∃ f' t1 t2 t3, J = .FunctionInvocation f' t1 [.FunctionInvocation g t2 [.ADT c' t3 [b']]] := by
+  unfold invStuckB at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    cases exprEq_eq _ _ _ h
+    exact ⟨_, _, _, _, rfl⟩
+  · cases h
+
+/-- The check of a construction of a value of a quotient with an invariant (`quotInv`), which is lowered to
+the call `e1` of its class function under the assumption `J`, with the let `l` of the representation, if
+any. The variable of the value is named `c`. -/
+def quotInvChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (c : Id) (tps : List Ty) (a : Expr) (l : Option (Id × Expr))
+    (J e1 : Expr) (k : LK) : Bool :=
+  match e1, S.absAt c tps, S.invFn c with
+  | .FunctionInvocation g tps' [.ADT c' tps0 [b']], some (g0, s, k0), some f =>
+    (!S.isPartial || S.partInv c && invStuckB g c' b' J) && g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && Sub (.data s) k &&
+      (match l with
+        | none => chk Γ a b' k0
+        | some (x, a') => (match b' with | .Variable y => y == x | _ => false) &&
+          !occurs_free_exprs x [a'] && chk Γ a a' k0) &&
+      chk (bindCtx (fun _ => none) c (some (.FunctionInvocation g tps' [.ADT c' tps0 [b']], .data s)))
+        (.FunctionInvocation f tps [.Variable c]) J .prim
+  | _, _, _ => false
+
+/-- The checks of a construction of a value of a quotient (`quot`, `quotInv`) and of a call that reads its
 representative (`read`), with the check `chk` of their arguments. -/
 def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
   match e, e' with
   | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a]) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || S.invTrue c [a] || S.partInv c) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
+  | .ADT c tps [a], .Assume J e1 => quotInvChk S chk Γ c tps a none J e1 k
+  | .ADT c tps [a], .Let x a' (.Assume J e1) => quotInvChk S chk Γ c tps a (some (x, a')) J e1 k
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
     (S.instsOf Γ a f).any fun s => match S.reads f s with
       | some (f0, k0) => f0 == f' && Sub k0 k && chk Γ a a' (.data s)
@@ -1369,8 +1432,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       (match S.gfuns f with
-      | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
-        lowersArgs S n Γ es es' ks
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       -- a function whose body is itself such a call
       inlineArm S (lowersCheck S n)
@@ -2300,11 +2362,10 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- A call of a function of the input that is lowered to a call of a free function of the
-  program of Logos that the graph answers as the function (`LSig.gfuns`), of integers and
-  Booleans. -/
+  program of Logos that the graph answers as the function (`LSig.gfuns`), at the lowered
+  arguments: what the graph answers is the lowering of the value of the call (`GfCalls`). -/
   | callG {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k)) (hk : k.primLike = true)
-      (hks : ks.all LK.primLike = true)
+      {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
@@ -2723,20 +2784,60 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
         S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
         boundTys Θ tps = true) :
       LowersAt S Θ Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
+  /-- A construction of a constructor whose invariant may give a proposition, lowered as in
+  `adtInvCall` where the check of the invariant is the assumption of the call of the predicate of the
+  query that the invariant is lowered to (`LSig.invPred`) on the lowered construction: the input
+  decides the proposition of the invariant as an assumption and builds the value where it holds, as
+  the query does of the call (`Source.invP`). -/
+  | adtInvProp {Γ : Id → Option (Expr × LK)} {c c' f g : Id} {ks : List LK} {k kp : LK}
+      {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
+      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f) (hg : S.invPred c = some (g, kp))
+      (hkp : Sub k kp = true)
+      (hsep : S.invSep = false) (hpa : S.propAsm = true)
+      (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
+      (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
+        S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
+        boundTys Θ tps = true) :
+      LowersAt S Θ Γ (.ADT c tps es) (lets xs es'
+        (.PropAssume (.FunctionInvocation g [] [.ADT c' tps' (xs.map .Variable)])
+          (.ADT c' tps' (xs.map .Variable)))) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
       (hf : S.fields s f = some f') (hk : S.fieldKinds s f = some k)
       (hqf : S.quotf f = false) (he : LowersAt S Θ Γ e e' (.data s)) :
       LowersAt S Θ Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- A construction of a value of a quotient, which is a call of the function that gives the class
-  of the construction of the datatype it is lowered to (`LSig.absf`). -/
+  of the construction of the datatype it is lowered to (`LSig.absf`). Under partial functions, the invariant of
+  the sort holds (`LSig.invTrue`), or the class function gets stuck where it fails (`LSig.partInv`). -/
   | quot {Γ : Id → Option (Expr × LK)} {c c' g s : Id} {k : LK} {tps tps' tps0 : List Ty}
       {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
       (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
-      (hni : S.isPartial = true → S.invTrue c [a] = true) :
+      (hni : S.isPartial = true → S.invTrue c [a] = true ∨ S.partInv c = true) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
+  /-- A construction of a value of a quotient whose sort has an invariant: the call of the class function
+  of `quot` under the assumption `J` of the invariant of its value, which is the lowering of a call of
+  the function `f` of the invariant on a variable `q` of the value. The representation `b'` may be that of
+  a let around both. Where the invariant fails, the class function gives no value. Under partial functions, it
+  gets stuck there (`LSig.partInv`), and with it the assumption, as the construction of the input. -/
+  | quotInv {Γ : Id → Option (Expr × LK)} {c c' f g q s : Id} {k : LK} {tps tps' tps0 : List Ty}
+      {a a' b' J : Expr} {xs : List Id} {es' : List Expr}
+      (hnp : S.isPartial = true → S.partInv c = true ∧ invStuckB g c' b' J = true)
+      (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
+      (htp : boundTys Θ tps = true)
+      (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c')
+      (hf : S.invFn c = some f)
+      (hb : xs = [] ∧ es' = [] ∧ b' = a' ∨
+        ∃ x, xs = [x] ∧ es' = [a'] ∧ b' = .Variable x ∧ occurs_free_exprs x [a'] = false)
+      (hi : LowersAt S Θ (bindCtx (fun _ => none) q
+        (some (.FunctionInvocation g tps' [.ADT c' tps0 [b']], .data s)))
+        (.FunctionInvocation f tps [.Variable q]) J .prim)
+      (ha : LowersAt S Θ Γ a a' k) :
+      LowersAt S Θ Γ (.ADT c tps [a])
+        (lets xs es' (.Assume J (.FunctionInvocation g tps' [.ADT c' tps0 [b']]))) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
   | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}
@@ -3088,6 +3189,34 @@ def Funs (Gs : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
       params.length = ks.length ∧ params'.length = ks.length ∧
       BodyTo Gs O Ps S (S.scope o tparams).tenv params ks k body body1 ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k
+
+/-- The graph `G` answers the functions of the query that `S.gfuns` lowers the calls of functions of
+the input to: where such a call, at arguments of their kinds, has a value, the graph answers the
+lowered arguments with the lowering of that value. -/
+def GfCalls (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs' v,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+    fcall Gs O Ps fuel f tps tenv vs = .Ok v →
+    Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ ∃ gg, G g = some gg ∧ gg vs' = .Ok v'
+
+/-- The graph `G` gets stuck on the lowered arguments of the calls of the functions of `S.gfuns`
+that get stuck. -/
+def GfStuck (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+    fcall Gs O Ps fuel f tps tenv vs = .Stuck → ∃ gg, G g = some gg ∧ gg vs' = .Stuck
+
+/-- `GfCalls` where `S.gfuns` lowers no call. -/
+theorem gfCalls_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ f, S.gfuns f = none) : GfCalls Gs G O Ps S C Cd CT :=
+  fun f _ _ _ hf => by rw [h f] at hf; cases hf
+
+/-- `GfStuck` where `S.gfuns` lowers no call. -/
+theorem gfStuck_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ f, S.gfuns f = none) : GfStuck Gs G O Ps S C Cd CT :=
+  fun f _ _ _ hf => by rw [h f] at hf; cases hf
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/

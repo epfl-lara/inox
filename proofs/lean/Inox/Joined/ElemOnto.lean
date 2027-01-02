@@ -286,19 +286,19 @@ theorem lookRel_right {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk : 
     exact ⟨_, by rwa [mget_of_nodup hn hm] at r⟩
 
 /-- `lookRel_right` at tables. -/
-theorem tab_right {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+theorem tab_right {Rk Rw : Value → Value → Prop} {L X : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
     (hLm : ∀ a a', Rk a a' → a' ∈ L) {A B A' B' : Ty}
-    {xs xs' ys : List MapEntry} {d d' e : Value} (hx : TabRel Rk Rw L xs d xs' d')
+    {xs xs' ys : List MapEntry} {d d' e : Value} (hx : TabRel Rk Rw L X xs d xs' d')
     (hd : ∀ a', ∀ v v', Rw v v' → canonD v' = canonD (mget ys e a') → Rw v (mget ys e a'))
     (he0 : ∀ v v', Rw v v' → canonD v' = canonD e → Rw v e)
     (hy : ∀ a' ∈ entryKeys ys, ∃ a, FoV a ∧ Rk a a') (hn : ((entryKeys ys).map canonD).Nodup)
-    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L xs d ys e := by
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L X xs d ys e := by
   have hg := mget_canonD he
   have hT : ∀ {v a'}, Rw v (mget xs' d' a') → Rw v (mget ys e a') := fun {v a'} h => hd a' _ _ h (hg a')
   rw [tabRel_iff hLp] at hx ⊢
   have hkL : ∀ a' ∈ entryKeys ys, a' ∈ L := fun a' ha =>
     let ⟨_, _, r⟩ := hy a' ha; hLm _ _ r
-  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, hkL,
+  refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => .inl (hkL a' ha),
     (let ⟨u, r⟩ := hx.2.2.2.1; ⟨u, he0 _ _ r (canonD_map_get.mp he).1⟩),
     fun a' b' hm => ?_⟩
   · obtain ⟨a, fa, r1, r2⟩ := hx.1 a' ha
@@ -324,12 +324,12 @@ theorem mapLooks_right {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk :
     exact tab_right (fun _ => tabAt_prim hL) (hLm _ hL) hx hd he0 hy hn he
 
 /-- `lookRel_unmap` at tables. -/
-theorem tabRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List Value}
+theorem tabRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L X : List Value}
     (hLp : ∀ a ∈ L, IsPrim a = true) (hLr : ∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a')
     (hLm : ∀ a a', Rk a a' → a' ∈ L) {ua ub : Value → Value} {es : List MapEntry} {d : Value}
     (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV (ua a) ∧ Rk (ua a) a ∧ Rw (ub b) b)
     (hd : Rw (ub d) d) :
-    TabRel Rk Rw L (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) (ub d) es d := by
+    TabRel Rk Rw L X (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) (ub d) es d := by
   obtain ⟨-, h2, h3, h4⟩ := lookRel_unmap hk h hd
   rw [tabRel_iff hLp]
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨_, hd⟩, h4⟩
@@ -352,11 +352,11 @@ theorem tabRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : Li
   · obtain ⟨a', ra, r⟩ := h2 a ha hn
     exact ⟨a', hLm _ _ ra, ra, r⟩
   · obtain ⟨w, hm⟩ := entryKeys_mem ha
-    exact hLm _ _ (h _ _ hm).2.1
+    exact .inl (hLm _ _ (h _ _ hm).2.1)
 
-theorem tabRel_dedup_left {Rk Rw : Value → Value → Prop} {L : List Value}
+theorem tabRel_dedup_left {Rk Rw : Value → Value → Prop} {L X : List Value}
     (hLp : ∀ a ∈ L, IsPrim a = true) {es es' : List MapEntry} {d d' : Value}
-    (h : TabRel Rk Rw L es d es' d') : TabRel Rk Rw L (dedupE es) d es' d' := by
+    (h : TabRel Rk Rw L X es d es' d') : TabRel Rk Rw L X (dedupE es) d es' d' := by
   rw [tabRel_iff hLp] at h ⊢
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h3, h4, h5⟩

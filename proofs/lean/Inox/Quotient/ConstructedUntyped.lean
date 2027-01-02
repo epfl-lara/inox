@@ -12,9 +12,10 @@ import all Inox.Semantics
 # A value that is constructed and has no type
 
 The invariant of the sort `S` is `forall((x: Int) => false)`. Its result is a proposition, which the
-construction of a value of `S` takes to hold (`constructed`), while no value of `S` has a type
-(`not_typed`). So what is constructed only has its type where the invariants that are propositions
-are known to hold, as `constructed_checked` assumes.
+construction of a value of `S` asks the assumptions to hold: the value is constructed where they say
+that it does (`constructed`), while no value of `S` has a type (`not_typed`). So what is constructed
+only has its type where the assumptions are sound, and the invariants that are propositions are
+known to hold where they say so.
 -/
 
 namespace Inox.Quotient.Untyped
@@ -32,8 +33,10 @@ def value (z : Int) : Value := .ADTV "C" [] [.IntV z]
 
 variable {O : Oracle}
 
-/-- The value is constructed, with any graph that doesn't answer the invariant. -/
-theorem constructed (hO : O.Sound) {G : Graph} (hG : G "never" = none) (X : Asm) (z : Int) :
+/-- The value is constructed, with any graph that doesn't answer the invariant, where the assumptions
+say that the proposition of the invariant holds. -/
+theorem constructed (hO : O.Sound) {G : Graph} (hG : G "never" = none) (X : Asm) (z : Int)
+    (hX : X.as (capture (.Env [] [.Binding "s" (value z)]) never) never = some true) :
     fconstructA X G O prog 2 (.Env [] []) "C" [] [.IntV z] = .Ok (value z) := by
   have e : O.resolve_all [] [] = [] := resolveAll_nil hO.toSoundRest []
   rw [fconstructA]
@@ -41,7 +44,8 @@ theorem constructed (hO : O.Sound) {G : Graph} (hG : G "never" = none) (X : Asm)
   rw [fcallA]
   simp only [hG, lookup_fun, dite_true, bind_all, bind_types, never]
   rw [fevalA]
-  simp [value]
+  simp only [value, never] at hX
+  simp [value, hX]
 
 /-- The value has no type. -/
 theorem not_typed {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (env : Env) (T : List Ty)

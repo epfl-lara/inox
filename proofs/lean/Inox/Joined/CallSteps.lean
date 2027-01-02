@@ -145,9 +145,97 @@ def alignSteps : Nat → List Nat → Expr → Expr → List Step
     | .ADT _ _ es, .ADT _ _ es' | .Tuple es, .Tuple es' => args es es'
     | e, e' => (valueSteps 100 p e e').getD [⟨"logic", p, e'⟩]
 
+/-- The steps that give the operands of the connectives of the proposition `e` at the position `p`, `n`
+deep under quantifiers, the shape of Booleans: twice their negation, where they don't have it. -/
+def shapeSteps : Nat → List Nat → Expr → List Step
+  | 0, _, _ => []
+  | n + 1, p, e => match e with
+    | .Forall _ b => shapeSteps n (p ++ [2]) b
+    | .PropAnd es | .PropOr es => (es.zipIdx 1).flatMap fun (a, i) => shapeSteps n (p ++ [i]) a
+    | .PropImplies a b => shapeSteps n (p ++ [1]) a ++ shapeSteps n (p ++ [2]) b
+    | e => if Inox.Simplified.boolShaped 1000 e || Inox.FMono.propForm e then [] else
+      [⟨"logic", p, .Not (.Not e)⟩]
+
+/-- The steps in between of a step at `p` that takes quantifiers out of the proposition `t`, whose
+connective becomes the one of Booleans in `t'`: the quantifiers come out where the operands have the shape of
+Booleans (`shapeSteps`), which they lose again in the quantifier that comes out. -/
+def prenexSteps (p : List Nat) (t t' : Expr) : List Step :=
+  let shape := fun e => if Inox.Simplified.boolShaped 1000 e then e else .Not (.Not e)
+  let back := fun (es : List Expr) => (es.zipIdx 1).filterMap fun (e, i) =>
+    if Inox.Simplified.boolShaped 1000 e then none else some ⟨"logic", p ++ [2, i], e⟩
+  match shapeSteps 100 p t, t' with
+  | [], _ => []
+  | ss, .Forall ps (.And es) => ss ++ ⟨"prenex", p, .Forall ps (.And (es.map shape))⟩ :: back es
+  | ss, .Forall ps (.Or es) => ss ++ ⟨"prenex", p, .Forall ps (.Or (es.map shape))⟩ :: back es
+  | ss, .Forall ps (.Implies a b) => ss ++ ⟨"prenex", p, .Forall ps (.Implies (shape a) (shape b))⟩ :: back [a, b]
+  | _, _ => []
+
+/-- The operand `i` of `e`, also in the body of a binder, and what `e` is of another one. -/
+def operandAt (e : Expr) (i : Nat) : Option (Expr × (Expr → Expr)) :=
+  let arg := fun (es : List Expr) (mk : List Expr → Expr) =>
+    if i = 0 then none else es[i - 1]?.map fun a => (a, fun b => mk (es.set (i - 1) b))
+  match e with
+  | .Let x v b => if i = 2 then some (b, .Let x v) else none
+  | .Lambda ps b => if i = 2 then some (b, .Lambda ps) else none
+  | .Forall ps b => if i = 2 then some (b, .Forall ps) else none
+  | .PropNot (.Forall ps (.PropNot b)) =>
+    if i = 2 then some (b, fun b => .PropNot (.Forall ps (.PropNot b))) else arg [.Forall ps (.PropNot b)] (ofOp1 .PropNot)
+  | .PropNot (.Forall ps (.Not b)) =>
+    if i = 2 then some (b, fun b => .PropNot (.Forall ps (.Not b))) else arg [.Forall ps (.Not b)] (ofOp1 .PropNot)
+  | .PropNot a => arg [a] (ofOp1 .PropNot)
+  | .IfExpr a b c => arg [a, b, c] (ofOp3 .IfExpr)
+  | .PropIf a b c => arg [a, b, c] (ofOp3 .PropIf)
+  | .Assume a b => arg [a, b] (ofOp2 .Assume)
+  | .Implies a b => arg [a, b] (ofOp2 .Implies)
+  | .PropAssume a b => arg [a, b] (ofOp2 .PropAssume)
+  | .PropImplies a b => arg [a, b] (ofOp2 .PropImplies)
+  | .PropEquals a b => arg [a, b] (ofOp2 .PropEquals)
+  | .And es => arg es .And
+  | .Or es => arg es .Or
+  | .PropAnd es => arg es .PropAnd
+  | .PropOr es => arg es .PropOr
+  | e => (view e).bind fun (op, es) => arg es op
+
+/-- The steps of the step `s` at the position `p` of `e`, which is at the position `q`, and what they make
+of `e`, where the operands of the connectives of propositions on the way know of the Booleans before them: an
+operand of a disjunction is that of a conditional on these while the step is taken, and so on. -/
+def pathGo (s : Step) : Nat → List Nat → Expr → List Nat → Option (List Step × Expr)
+  | _, q, _, [] => some ([⟨s.rule, q, s.result⟩], s.result)
+  | 0, _, _, _ => none
+  | n + 1, q, e, i :: p =>
+    let bools := fun (es : List Expr) => (es.take (i - 1)).filter (!Inox.FMono.propForm ·)
+    -- the conditional `ite` of the operand, whose branch `j` it is
+    let guarded := fun (ite : Expr → Expr) (j : Nat) => do
+      let (a, mk) ← operandAt e i
+      let (ss, a') ← pathGo s n (q ++ [i, j]) a p
+      return (⟨"logic", q, mk (ite a)⟩ :: ss ++ [⟨"logic", q, mk a'⟩], mk a')
+    let plain := do
+      let (a, mk) ← operandAt e i
+      let (ss, a') ← pathGo s n (q ++ [i]) a p
+      return (ss, mk a')
+    match e with
+    | .PropOr es => match bools es with
+      | [] => plain
+      | [c] => guarded (.IfExpr c (.BooleanLiteral true)) 3
+      | cs => guarded (.IfExpr (.Or cs) (.BooleanLiteral true)) 3
+    | .PropAnd es => match bools es with
+      | [] => plain
+      | [c] => guarded (.IfExpr c · (.BooleanLiteral false)) 2
+      | cs => guarded (.IfExpr (.And cs) · (.BooleanLiteral false)) 2
+    | .PropImplies c _ => if i = 2 && !Inox.FMono.propForm c then
+        guarded (.IfExpr c · (.BooleanLiteral true)) 2 else plain
+    | _ => plain
+
+/-- The steps of `pathGo`, where there are others than `s`. -/
+def pathSteps (e : Expr) (s : Step) : List Step :=
+  match pathGo s 1000 [] e s.pos with
+  | some (ss@(_ :: _ :: _), _) => ss
+  | _ => []
+
 /-- The steps in between of the step `s` of `e`, but for the last one that renames the parameters of the
 lambdas of its result: those of the evaluation of a ground call, and those of a simplification that also
-puts the value of a let in the places of its variable, which come first. -/
+puts the value of a let in the places of its variable, which come first, and those of `prenexSteps`
+and of `pathSteps`. -/
 def callSteps (fns : List FunDef) (e : Expr) (s : Step) : List Step :=
   match s.rule, termAt s.pos e with
   | "evaluate", some t@(.FunctionInvocation _ _ _) | "evaluate", some t@(.Application _ _) =>
@@ -155,8 +243,9 @@ def callSteps (fns : List FunDef) (e : Expr) (s : Step) : List Step :=
     ss ++ alignSteps 100 s.pos r s.result
   | "logic", some (.Let x v b) =>
     match occAt x 1000 b with
-    | [] => []
+    | [] => pathSteps e s
     | qs => qs.map (fun q => ⟨"expand", s.pos ++ 2 :: q, v⟩) ++ [s]
-  | _, _ => []
+  | "prenex", some t => prenexSteps s.pos t s.result
+  | _, _ => pathSteps e s
 
 end Inox.Joined.CallSteps

@@ -353,7 +353,7 @@ theorem settled_invariant (hO : O.Sound) (hT : O.Answered)
   obtain ⟨n, r, hr, hv⟩ := hr
   have key : ∀ qa', call_with O qa' (.Program fns cs ss is eqs ft) true n f args tenv [v] = .Ok r :=
     fun qa' => (le_call_qf hF (Int.le_refl n) (fun _ e env he =>
-      eval_qaFree hO hF (Int.le_refl _) env he) f (hF.2 _ _ _ _ _ hs) args tenv [v]).ok hr
+      eval_qaFree hO hF (Int.le_refl _) env he) f (hF.2 _ _ _ _ _ hs).1 args tenv [v]).ok hr
   obtain ⟨b, rfl⟩ := allInvsBool_sound (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) hO hB
     _ _ _ _ _ hs n args tenv [v] r (by rw [← call_with_answer_eq]; exact key _)
   simp only [value_holds_with] at hv

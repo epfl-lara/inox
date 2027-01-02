@@ -40,6 +40,14 @@ def pchain : Expr → Bool
   | .PropAssume _ b => pchain b
   | e => propForm e
 
+/-- Propositions under assumptions of propositions (`pcondsE`), as `pchain` says, or calls of
+functions of no type arguments under them: the forms of the expressions of the query that are
+propositions. A call of a predicate holds as the proposition of its body does (`ftruthA`). -/
+def qchain : Expr → Bool
+  | .PropAssume _ b => qchain b
+  | .FunctionInvocation _ [] _ => true
+  | e => propForm e
+
 theorem pchain_cases {b : Expr} (h : pchain b = true) :
     propForm b = true ∨ ∃ p c, b = .PropAssume p c ∧ pchain c = true := by
   cases b

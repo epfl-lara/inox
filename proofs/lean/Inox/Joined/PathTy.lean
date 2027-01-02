@@ -684,25 +684,6 @@ theorem fevalA_assume_of_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {
     fevalA A G O P n env (.Assume q b) = fevalA A G O P n env b := by
   simp [fevalA, hq]
 
-/-- An assumption that evaluates to `v` has a condition that is `true` and a body that evaluates
-to `v`. -/
-theorem fevalA_assume_inv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
-    {env : Env} {a b : Expr} {v : Value} (h : fevalA A G O P n env (.Assume a b) = .Ok v) :
-    fevalA A G O P n env a = .Ok (.BoolV true) ∧ fevalA A G O P n env b = .Ok v := by
-  simp only [fevalA] at h
-  unfold feval_boolA at h
-  cases ha : fevalA A G O P n env a with
-  | Ok va =>
-    rw [ha] at h
-    cases va with
-    | BoolV ba =>
-      cases ba with
-      | true => simp only [↓reduceDIte] at h; exact ⟨rfl, h⟩
-      | false => simp at h
-    | _ => simp at h
-  | Stuck => rw [ha] at h; cases h
-  | OutOfFuel => rw [ha] at h; cases h
-
 /-- The expressions of a conjunction whose conjunction `restOf` is `true` are `true`. -/
 theorem restOf_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} :
     ∀ {l : List Expr} {a : Expr}, restOf l = some a → fevalA A G O P n env a = .Ok (.BoolV true) →

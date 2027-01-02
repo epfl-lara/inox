@@ -455,12 +455,39 @@ def tysP : List ExprPair → List Ty
   | .ExprPair a b :: es => tysE a ++ tysE b ++ tysP es
 end
 
+theorem tys_dropComps {d : Id} {A : Ty} : ∀ {cs : List Expr} {Ts : List (Option Ty)}, A ∈ tysL cs →
+    A ∈ tysL (dropComps d cs Ts)
+  | [], _, h => by simp [tysL] at h
+  | _ :: _, [], h => h
+  | c :: cs, T :: Ts, h => by
+    simp only [tysL, List.mem_append] at h
+    simp only [dropComps, tysL, List.mem_append]
+    rcases h with h | h
+    · refine .inl ?_
+      cases T <;> simp [tysE, tysL, argTys, h]
+    · exact .inr (tys_dropComps h)
+
+/-- The type arguments of the encoding of a body of a lambda that gives tuples are those of the rebuilt body. -/
+theorem tys_tupleBody {d : Id} {Ts : List (Option Ty)} {b e' : Expr} {A : Ty} (hne : Ts ≠ []) (h : A ∈ tysE e') :
+    A ∈ tysE (tupleBody d Ts b e') := by
+  unfold tupleBody
+  split
+  · simp only [tysE, argTys, List.nil_append] at h ⊢; exact tys_dropComps h
+  · simp only [rebuildTuple, tysE, argTys, List.nil_append]
+    cases Ts with
+    | nil => exact absurd rfl hne
+    | cons T Ts =>
+      simp only [rebuildComps, tysL, List.mem_append]
+      refine .inl ?_
+      cases T <;> simp [tysE, tysL, argTys, h]
+
 /-- The type arguments of the encoding of the expression are those of the encoding of the body. -/
 theorem tys_encLamBody {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param} {b : Expr}
     {A : Ty} (h : A ∈ tysE (enc N K P gt sub ctx b)) : A ∈ tysE (encLamBody N K P gt sub ctx b) := by
-  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ | ⟨us, d, -, -, hdt, e⟩ <;> rw [e]
   · exact h
   · simp [tysE, tysL, argTys, h]
+  · exact tys_tupleBody (rebuildTs_ne hdt) h
 
 /-! ## The hypotheses -/
 
@@ -473,6 +500,10 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
     (U : Ty → Prop) : Prop where
   /-- The constructors of the input are those of the encoded program, of the encoded fields. -/
   ctor : ∀ c s, ctor_sort cs c = some s → ctor_sort cs' c = some s
+  /-- The encodings of declared types are declared, so that lambdas capture what they did. -/
+  declEnc : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true
+  /-- The types of the elements of bags mention no variables. -/
+  elemClosed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fields : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
     field_types cs' ss' s (encTys N tps) c = some (encTys N fts)
   inv : ∀ c s tps, ctor_sort cs c = some s → invariant_ok ss gt s tps = true →
@@ -841,6 +872,130 @@ theorem all_same_encTys {N : Names} {t : Ty} : ∀ {ts : List Ty}, all_same_type
     simp only [all_same_type, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨rfl, h2⟩ := h
     simp [encTys, all_same_type, all_same_encTys h2]
+
+theorem type_at_append : ∀ (pre : List Ty) (u : Ty) (rest : List Ty),
+    type_at (pre ++ u :: rest) ((pre.length : Int) + 1) = some u
+  | [], u, rest => by simp [type_at]
+  | w :: pre, u, rest => by
+    have := type_at_append pre u rest
+    simp only [List.cons_append, type_at, List.length_cons]
+    rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [show ((pre.length + 1 : Nat) : Int) + 1 - 1 = (pre.length : Int) + 1 by omega]
+    exact this
+
+/-- What the function `d` that drops the keys of multiplicity 0 gives, in the encoded program `P'`: the type of an
+encoded bag of elements `t` at which the encoder drops them, given one. -/
+def DropCallTyped (N : Names) (K : EncCfg) (P' : Program) (gt' : List Inst) (s ctx : List Param) (d : Id) : Prop :=
+  ∀ c t, erase t = t → K.dropTys (encTy N (K.elemTy t)) = true →
+    type_of P' gt' s ctx c = some (encTy N (.BagType t)) →
+    type_of P' gt' s ctx (.UninterpretedCall d [encTy N (K.elemTy t)] [c]) = some (encTy N (.BagType t))
+
+theorem type_dropCall_of {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {c : Expr} {u A : Ty} (hu : erase u = u)
+    (hA : rebuildT N K.dropTys (K.elemTy u) = some A) (hc : type_of P' gt' s ctx c = some (encTy N u)) :
+    type_of P' gt' s ctx (.UninterpretedCall d [A] [c]) = some (encTy N u) := by
+  obtain ⟨t, ht, rfl, hdt, -⟩ := rebuildT_elem hA
+  have hb := bagElemOf_erased hu ht
+  subst hb
+  have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at hu; exact hu
+  exact hcall c t g2 hdt hc
+
+theorem erased_of_mem : ∀ {us : List Ty} {u : Ty}, erase_all us = us → u ∈ us → erase u = u
+  | v :: us, u, h, hu => by
+    simp only [erase_all, List.cons.injEq] at h
+    rcases List.mem_cons.1 hu with rfl | hu
+    · exact h.1
+    · exact erased_of_mem h.2 hu
+
+/-- The components of a tuple literal, some given to the function that drops keys, have the types of the components. -/
+theorem types_dropComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) : ∀ {us : List Ty} {cs0 : List Expr}, erase_all us = us →
+    type_of_list P' gt' s ctx cs0 = some (encTys N us) →
+    type_of_list P' gt' s ctx (dropComps d cs0 ((us.map K.elemTy).map (rebuildT N K.dropTys))) = some (encTys N us)
+  | [], cs0, _, h => by
+    cases cs0 with
+    | nil => exact h
+    | cons c cs0 =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · split at h <;> cases h
+      · cases h
+  | u :: us, cs0, hE, h => by
+    simp only [erase_all, List.cons.injEq] at hE
+    cases cs0 with
+    | nil => simp [type_of_list, encTys] at h
+    | cons c cs0 =>
+      simp only [type_of_list, encTys] at h
+      split at h
+      · rename_i v hv
+        split at h
+        · rename_i vs hvs
+          simp only [Option.some.injEq, List.cons.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have ih := types_dropComps hcall hE.2 hvs
+          simp only [List.map_cons, dropComps, type_of_list, encTys]
+          cases hA : rebuildT N K.dropTys (K.elemTy u) with
+          | none => simp only [hv, ih]
+          | some A => simp only [type_dropCall_of hcall hE.1 hA hv, ih]
+        · cases h
+      · cases h
+
+/-- The rebuilt components of a tuple, from the one after those of `pre`, have the types of the components. -/
+theorem types_rebuildComps {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {e : Expr} : ∀ (pre : List Ty) {us : List Ty}, erase_all us = us →
+    type_of P' gt' s ctx e = some (.TupleType (pre ++ encTys N us)) →
+    type_of_list P' gt' s ctx
+      (rebuildComps d e ((pre.length : Int) + 1) ((us.map K.elemTy).map (rebuildT N K.dropTys))) = some (encTys N us)
+  | _, [], _, _ => by simp [rebuildComps, type_of_list, encTys]
+  | pre, u :: us, hE, he => by
+    simp only [erase_all, List.cons.injEq] at hE
+    have hsel : type_of P' gt' s ctx (.TupleSelect e ((pre.length : Int) + 1)) = some (encTy N u) := by
+      cases P'
+      rw [type_of, he]
+      simp only [encTys]
+      rw [dite_eq_left (by omega), type_at_append]
+    have ih := types_rebuildComps hcall (pre ++ [encTy N u]) hE.2 (by simpa [encTys] using he)
+    rw [List.length_append, List.length_singleton, Int.natCast_add, Int.natCast_one] at ih
+    simp only [List.map_cons, rebuildComps, type_of_list, encTys]
+    cases hA : rebuildT N K.dropTys (K.elemTy u) with
+    | none => simp only [hsel, ih]
+    | some A => simp only [type_dropCall_of hcall hE.1 hA hsel, ih]
+
+/-- A rebuilt body of a lambda that gives tuples has the type of its encoding, in the encoded program. -/
+theorem type_tupleBody {N : Names} {K : EncCfg} {P' : Program} {gt' : List Inst} {s ctx : List Param} {d : Id}
+    (hcall : DropCallTyped N K P' gt' s ctx d) {b e' : Expr} {us : List Ty} (hE : erase_all us = us)
+    (he : type_of P' gt' s ctx e' = some (encTy N (.TupleType us))) :
+    type_of P' gt' s ctx (tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b e') =
+      some (encTy N (.TupleType us)) := by
+  cases P'
+  unfold tupleBody
+  split
+  · rename_i cs0
+    simp only [encTy] at he ⊢
+    rw [type_of] at he ⊢
+    cases hl : type_of_list _ gt' s ctx cs0 with
+    | none => rw [hl] at he; cases he
+    | some ts =>
+      rw [hl] at he
+      simp only [map_tuple_type, Option.some.injEq, Ty.TupleType.injEq] at he
+      subst he
+      rw [types_dropComps hcall hE hl]; rfl
+  · simp only [encTy] at he ⊢
+    have h := types_rebuildComps (e := e') hcall [] hE (by simpa using he)
+    simp only [List.length_nil, Int.natCast_zero, Int.zero_add] at h
+    rw [rebuildTuple, type_of, h]; rfl
+
+/-- The function that drops keys types its calls at the encoded types of bags, where `TypesFit` has it. -/
+theorem TypesFit.dropCall (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {d : Id} (hd : K.drop = some d)
+    (ctx : List Param) : DropCallTyped N K (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) ctx d := by
+  intro c t g2 hdt hc
+  obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.drop t d hd hdt g2
+  rw [type_of]
+  have htps : erase_all (subst_types (encParams N sub) [encTy N (K.elemTy t)]) =
+      [encTy N (erase (subst_type sub (K.elemTy t)))] := by
+    have := eraseAll_subst_enc N sub [K.elemTy t]
+    simpa [encTys, erase_all, subst_types] using this
+  simp [htps, hfi, type_of_list, hc, hts, hu]
 
 /-- The pairs that `f` maps to pairs of the types `k'` and `v'` have those types. -/
 theorem pairs_typed {N : Names} {K : EncCfg} {P P' : Program} {gt gt' : List Inst}
@@ -1546,8 +1701,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1561,13 +1717,132 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           simp only [enc]; rw [type_of]
           simp [eraseAll_subst_enc, hfi', eargs, hts', hu']
         · cases hT
-  | Forall _ _ => simp [anyE, gapE] at hg
-  | PropAnd _ => simp [anyE, gapE] at hg
-  | PropOr _ => simp [anyE, gapE] at hg
-  | PropImplies _ _ => simp [anyE, gapE] at hg
-  | PropNot _ => simp [anyE, gapE] at hg
-  | PropEquals _ _ => simp [anyE, gapE] at hg
-  | PropIf _ _ _ => simp [anyE, gapE] at hg
+  | Forall ps b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Forall ps b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Forall ps b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.Forall ps b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropAnd es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropAnd es)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropAnd es)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropAnd es) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropOr es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropOr es)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropOr es)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropOr es) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropImplies a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropImplies a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropImplies a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropImplies a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropNot a =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropNot a)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropNot a)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropNot a) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropEquals a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropEquals a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropEquals a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropEquals a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
+  | PropIf c a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    rename_i h1
+    simp only [Option.some.injEq] at hT; subst hT
+    refine ⟨rfl, ?_⟩
+    have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropIf c a b)) = true := by
+      simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+      intro z
+      cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.PropIf c a b)) <;>
+        simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or]
+      have hz' := fv_enc hF.elemClosed (.PropIf c a b) ctx z hz
+      rw [hag z hz, ctx_type_encParams]
+      have := h1 z; rw [hz'] at this
+      cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+    simp only [enc] at hv ⊢
+    rw [type_of]; simp [hv, encTy]
   | PropAssume _ _ => simp [anyE, gapE] at hg
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
@@ -1643,7 +1918,9 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1664,7 +1941,30 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      rename_i hcap
+      simp only [Option.some.injEq] at hT; subst hT
+      have hv : ctx_vars ctx' (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b)) = true ∧
+          declared_params ss' (free_ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b))
+            ctx' ctx') = true := by
+        obtain ⟨h1, h2⟩ := hcap
+        rw [Inox.QEquiv.free_ctx_declared_self] at h2 ⊢
+        simp only [ctx_vars, decide_eq_true_eq] at h1 ⊢
+        refine ⟨fun z => ?_, fun z => ?_⟩ <;> cases hz : occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b)) <;>
+          simp only [Bool.not_false, Bool.true_or, Bool.not_true, Bool.false_or] <;>
+          have hz' := fv_enc hF.elemClosed (.Lambda ps b) ctx z hz <;>
+          rw [hag z hz, ctx_type_encParams]
+        · have := h1 z; rw [hz'] at this
+          cases hc : ctx_type ctx z <;> simp_all [is_some_type]
+        · have := h2 z; rw [hz'] at this
+          cases hc : ctx_type ctx z with
+          | none => rfl
+          | some t =>
+            simp only [hc, Bool.not_true, Bool.false_or, Inox.QEquiv.capDeclared] at this
+            simp only [Option.map_some, Inox.QEquiv.capDeclared, erase_enc]
+            exact hF.declEnc _ this
       have hlen := param_tys_length sub ps
       have hlen' : (param_ids ps).length = (encTys N (erase_all (subst_types sub (param_types ps)))).length := by
         rw [encTys_len]; exact hlen
@@ -1686,7 +1986,8 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
             (erase_all (subst_types sub (param_types ps)))) ctx) b) = some (encTy N u) := by
         rcases encLamBody_cases N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩ <;> rw [h]
+            (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩ |
+            ⟨us, d, ht, hd, hdt, h⟩ <;> rw [h]
         · exact eb
         · rw [hb] at ht; cases ht
           have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at g1; exact g1
@@ -1697,8 +1998,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             have := eraseAll_subst_enc N sub [K.elemTy t]
             simpa [encTys, erase_all, subst_types] using this
           simp [htps, hfi, type_of_list, eb, hts, hu]
+        · rw [hb] at ht; cases ht
+          have g2 : erase_all us = us := by simp only [erase, Ty.TupleType.injEq] at g1; exact g1
+          exact type_tupleBody (hF.dropCall hd _) g2 eb
       refine ⟨by simp [erase, erase_all_erase_all, g1], ?_⟩
-      rw [enc_lambda]; rw [type_of]
+      rw [enc_lambda] at hv ⊢; rw [type_of, dite_eq_left hv]
       simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb', encTy]
   | BagUnion a b =>
     simp only [type_of] at hT

@@ -972,11 +972,11 @@ theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
 end Ty
 
 theorem countless_of_finTag : ∀ {K : Ty}, finTag (erase K) = true → countless K = false
-  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ => rfl
+  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
   | .RefinementType _ T _, h => by
     simp only [erase] at h; simp only [countless]; exact countless_of_finTag h
   | .IntegerType, h | .UnitType, h | .RealType, h | .StringType, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .FunctionType _ _, h
+  | .TypeParameter _, h | .FunctionType _ _, h
   | .TupleType _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [erase, finTag] at h
@@ -1100,8 +1100,10 @@ theorem canonK_head (l : List MapEntry) (d : Value) :
 /-- The keys of the type of a map over Booleans or bit-vectors. -/
 theorem tagKeys_canon {A : Ty} {τ : Value} (h : τ ∈ tagKeys A) : canonK τ = τ ∧ canonD τ = τ ∧
     noFin τ = true := by
-  cases A <;> simp only [tagKeys, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    List.mem_range] at h
+  cases A <;> simp only [tagKeys, KeyCount.fpKeys, List.mem_cons, List.not_mem_nil, or_false,
+    List.mem_map, List.mem_range] at h
+  case FPType => obtain ⟨i, -, rfl⟩ := h; simp [canonK, canonD, noFin]
+  case RoundingModeType => obtain ⟨m, -, rfl⟩ := h; simp [canonK, canonD, noFin]
   case BooleanType => rcases h with rfl | rfl <;> simp [canonK, canonD, noFin]
   case BVType s w => obtain ⟨i, -, rfl⟩ := h; simp [canonK, canonD, noFin]
   case CharType => obtain ⟨i, -, rfl⟩ := h; simp [canonK, canonD, noFin]
@@ -1225,7 +1227,8 @@ theorem tr_foK : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     cases hf : finTag (erase k)
     · exact (canonK_map_iff hf (by rw [hkK', ← hkK]; exact hf) hx hy).mpr ⟨tr_foK hd hT.2, hl⟩
     · exact (canonK_map_iff_fin hf (hkK'.trans hkK.symm) hx hy).mpr fun τ _ => hl _
-  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
+  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT
+  | _, _, _, _, .any, hT => by
     simp [foTy] at hT
 
 theorem trl_foK : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →

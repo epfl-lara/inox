@@ -1144,4 +1144,61 @@ theorem drop_sums (hN : N.Distinct) (hD : DropOnly N walk drop D P)
 
 end Sums
 
+/-! ## Rebuilding tuples whose components are bags -/
+
+/-- The lists relate elementwise by `R`. -/
+inductive Pairs {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+  | nil : Pairs R [] []
+  | cons {a : α} {b : β} {l₁ : List α} {l₂ : List β} (h : R a b) (t : Pairs R l₁ l₂) : Pairs R (a :: l₁) (b :: l₂)
+
+theorem Pairs.imp {α β : Type} {R R' : α → β → Prop} (hR : ∀ {a b}, R a b → R' a b) :
+    ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → Pairs R' l₁ l₂
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (hR h) (Pairs.imp hR t)
+
+/-- The components from the `j`-th (counted from 1) of the tuple `x`, where those of an element type `some A` are given
+to `drop` at the type `A`. -/
+def rebuildComps (drop : Id) (x : Expr) : Int → List (Option Ty) → List Expr
+  | _, [] => []
+  | j, T :: Ts => (match T with
+      | some A => .UninterpretedCall drop [A] [.TupleSelect x j]
+      | none => .TupleSelect x j) :: rebuildComps drop x (j + 1) Ts
+
+/-- The tuple that `e` gives, rebuilt with the keys of multiplicity 0 dropped from the bags of the components whose
+types of elements `Ts` has. Each component evaluates `e` again, to the same tuple. -/
+def rebuildTuple (drop : Id) (Ts : List (Option Ty)) (e : Expr) : Expr :=
+  .Tuple (rebuildComps drop e 1 Ts)
+
+theorem nth_append_length : ∀ (pre : List Value) (v : Value) (rest : List Value),
+    nth (pre ++ v :: rest) ((pre.length : Int) + 1) = .Ok v
+  | [], v, rest => by simp [nth]
+  | w :: pre, v, rest => by
+    have := nth_append_length pre v rest
+    simp only [List.cons_append, nth, List.length_cons]
+    rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+    rw [show ((pre.length + 1 : Nat) : Int) + 1 - 1 = (pre.length : Int) + 1 by omega]
+    exact this
+
+/-- The components of a tuple that the encoder gives for one whose components are bags from which it drops the keys
+of multiplicity 0 (`Ts`): calls of the function `drop` that drops them, at the type of the elements. -/
+def DropComp (drop : Id) (c : Expr) (T : Option Ty) : Prop := ∀ A, T = some A → ∃ args, c = .UninterpretedCall drop [A] args
+
+theorem rebuildComps_dropComp {drop : Id} {x : Expr} :
+    ∀ (j : Int) (Ts : List (Option Ty)), Pairs (DropComp drop) (rebuildComps drop x j Ts) Ts
+  | _, [] => .nil
+  | j, T :: Ts => by
+    refine .cons ?_ (rebuildComps_dropComp (j + 1) Ts)
+    rintro A rfl
+    exact ⟨_, rfl⟩
+
+theorem pairs_length {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β}, Pairs R l₁ l₂ → l₁.length = l₂.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ t => by simp only [List.length_cons, pairs_length t]
+
+
+theorem rebuildComps_length {drop : Id} {x : Expr} : ∀ (j : Int) (Ts : List (Option Ty)),
+    (rebuildComps drop x j Ts).length = Ts.length
+  | _, [] => rfl
+  | j, _ :: Ts => by simp only [rebuildComps, List.length_cons, rebuildComps_length (j + 1) Ts]
+
 end Inox.Bags

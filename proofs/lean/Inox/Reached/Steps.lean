@@ -227,6 +227,67 @@ theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e
     exact ih (eval_bool_ok hb) f (by simpa [assumedAlls] using hf)
   | implies => intro n v _ f hf; simp [assumedAlls] at hf
 
+/-- The parts of an expression of the query that holds are expressions of the query that hold. -/
+theorem trueParts_ok {Γ : List (Id × Ty)} {env : Env} {n : Int} : ∀ {e : Expr},
+    (∃ e', QTy D S Γ e e') → feval G O P n env e = .Ok (.BoolV true) →
+      ∀ c ∈ trueParts e, (∃ c', QTy D S Γ c c') ∧ feval G O P n env c = .Ok (.BoolV true) := by
+  intro e
+  induction e using trueParts.induct with
+  | case1 es ih =>
+    intro ⟨e', h⟩ he c hc
+    rw [trueParts, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · exact ⟨⟨e', h⟩, he⟩
+    obtain ⟨⟨a, ha⟩, -, hc⟩ := List.mem_flatMap.mp hc
+    have hs : ∃ a', QTy D S Γ a a' := by
+      cases h with
+      | leaf h =>
+        cases h with
+        | and hs => exact ⟨a, .leaf (hs a ha)⟩
+      | and hl hs =>
+        obtain ⟨a', ha'⟩ := exists_zip_left hl ha
+        exact ⟨a', hs _ ha'⟩
+    refine ih a ha hs ?_ c hc
+    rw [fevalA] at he
+    exact and_true_mem he a ha
+  | case2 p b ih =>
+    intro ⟨e', h⟩ he c hc
+    rw [trueParts, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · exact ⟨⟨e', h⟩, he⟩
+    have hb : ∃ b', QTy D S Γ b b' := by
+      cases h with
+      | leaf h =>
+        cases h with
+        | assume _ hb => exact ⟨b, .leaf hb⟩
+      | assume _ hb => exact ⟨_, hb⟩
+    refine ih hb ?_ c hc
+    rw [fevalA] at he
+    ok_split he
+    rename_i x hx
+    cases x
+    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+      cases he
+    rwa [dite_eq_left_of_eq_true (eq_true rfl)] at he
+  | case3 p b ih =>
+    intro ⟨e', h⟩ he c hc
+    rw [trueParts, List.mem_cons] at hc
+    rcases hc with rfl | hc
+    · exact ⟨⟨e', h⟩, he⟩
+    have hb : ∃ b', QTy D S Γ b b' := by
+      cases h with
+      | leaf h =>
+        cases h with
+        | assumeAll _ _ _ hb => exact ⟨b, .leaf hb⟩
+        | assumeAlls _ _ _ _ _ hb => exact ⟨b, .leaf hb⟩
+        | assumeP _ hb => exact ⟨b, .leaf hb⟩
+      | assumeQ _ hb => exact ⟨_, hb⟩
+    exact ih hb (Inox.FMono.feval_propAssume_body he) c hc
+  | case4 e h1 h2 h3 =>
+    intro h he c hc
+    rw [trueParts.eq_def] at hc
+    split at hc <;> simp_all
+
 theorem guardedBy_spec {S : List Sig} {gs : List Id} {x : Id} {T : Ty} {b : Expr}
     (h : guardedBy S gs x T b = true) : ∃ s ∈ S, ∃ y b', gs.contains s.name = true ∧
       s.params = [(y, T)] ∧ b = .Implies (.FunctionInvocation s.name [] [.Variable x]) b' := by
@@ -242,14 +303,14 @@ theorem guardedBy_spec {S : List Sig} {gs : List Id} {x : Id} {T : Ty} {b : Expr
     · cases hp
   · cases h
 
-/-- The bodies of the universal quantifiers that the expressions of the query that have values
+/-- The bodies of the universal quantifiers that the expressions of the query that hold
 assume are those of quantifiers of the query that hold, over types that the program gives their
 values (`QTyped`), or guarded by the call of a typing symbol of `gs` at their variable, which is a
 guard of `GuardOk` (`QGuarded`). -/
 theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : List (Id × Ty)}
     {env : Env} {qs : List Expr} {gs : List Id}
     (hgs : GuardsOk G O P D S env gs)
-    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v) :
+    (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n, feval G O P n env q = .Ok (.BoolV true)) :
     ∀ a ∈ allBodies D S Γ qs gs, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ safeB D S ((x, T) :: Γ) b = true ∧
@@ -263,9 +324,10 @@ theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : L
     · obtain ⟨s, hs, y, b', hc, hp, rfl⟩ := guardedBy_spec h
       exact .inr ⟨_, b', rfl, hgs s hs hc y T hp x⟩
   intro a ha
-  simp only [allBodies, List.mem_flatMap, List.mem_filterMap] at ha
-  obtain ⟨q, hq', f, hf, ha⟩ := ha
-  obtain ⟨⟨q', hq''⟩, n, v, hv⟩ := hqs q hq'
+  simp only [allBodies, List.mem_eraseDups, List.mem_flatMap, List.mem_filterMap] at ha
+  obtain ⟨q, ⟨q0, hq0, hq'⟩, f, hf, ha⟩ := ha
+  obtain ⟨hT, n, hv0⟩ := hqs q0 hq0
+  obtain ⟨⟨q', hq''⟩, hv⟩ := trueParts_ok hT hv0 q hq'
   obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq'' hv f hf
   replace hF := hF <| by
     match ps, ha with
@@ -432,7 +494,7 @@ theorem appOkClause_sound {Γ : List (Id × Ty)} {env : Env} {S : List Sig}
     induction a.2.2 with
     | nil => exact .nil
     | cons c cs ih => exact .cons (by simp [HasV]) ih
-  have hF := (hA.1 0).2.2 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
+  have hF := (hA.1 0).2.2.1 a.1 hs hf cf (a.2.2.map Value.BoolV) hargs
   have hnf : decide (Fails G O P cf (a.2.2.map Value.BoolV)) = false :=
     decide_eq_false fun hfl => hfl n x hx
   simp only [appOkClause, __smtx_model_eval]
@@ -590,7 +652,7 @@ theorem witClauseF_sound {Γ : List (Id × Ty)} {env : Env}
     have hcv : List.Forall₂ (HasV D) (c :: cs) (w.1.params.map Prod.snd) := by
       rw [hs.tys]; exact .cons hc hcs2
     rcases hb with ⟨hfail, hb⟩ | ⟨n, tenv, hb⟩
-    · refine ((hA.1 0).2.2 w.1 hs.sig hfail c cs hcv).trans ?_
+    · refine ((hA.1 0).2.2.1 w.1 hs.sig hfail c cs hcv).trans ?_
       rw [show decide (Fails G O P c cs) = b by simp only [hb, Bool.decide_eq_true]]
     · exact (hA.1 n).1 w.1 hs.sig hs.noPropS tenv (c :: cs) (.BoolV b) hcv hb
   have hap : ∀ (q : Id × Ty) c x, __smtx_model_eval M (gconst D q) = trV D c →
@@ -895,7 +957,7 @@ theorem closFailClause_sound [G.Reads] [G.Unfolds] (hO : O.Sound) (hty : LogosTy
       ((sigOf e).params.map Prod.snd) := by
     rw [hps]
     exact .cons hclo (List.forall₂_map_right_iff.mpr hxs)
-  have hcF := (hA.1 1).2.2 sF hsF hfail (.ClosureV (lamParams xs) (bodyOf e) enve) ws
+  have hcF := (hA.1 1).2.2.1 sF hsF hfail (.ClosureV (lamParams xs) (bodyOf e) enve) ws
     (by rw [hFp, ← hps]; exact hvs')
   rw [hb] at hcF
   have hlhs : __smtx_model_eval M (spine (smtHead t) (.UConst (nm c) (trT D C) :: us)) =

@@ -35,8 +35,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `intendedCheck`: the targets of the `Enables` steps are distinct, and the steps can be
   introduced block by block, so that the intended model exists.
 - `apart`: the symbols that the steps introduce are not functions or variables of the input.
-- `cxsOk` or `cxAllsCheck`: the counterexamples of the quantifiers of the query are ones, or are
-  vacuous.
+- `cxsOk`: each counterexample of a quantifier of the query is vacuous, or the query assumes its
+  quantifier (`cxQueryB`), at any sort.
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 
@@ -109,6 +109,67 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   ([`Inox/Bridge/StuckTerm.lean`](../Inox/Bridge/StuckTerm.lean)) gives one that is true where the body
   gets stuck (`stuckT_true`): one of its assumptions, divisions, selections, calls or applications gets
   stuck under the facts of the path to it, and `safeE` checks that no others can.
+  An instance also holds where the query shows that the calls of its body have values (`altInstClauses`), which
+  needs no body: in `x = h(G, c) ∧ ∀F. h(F, c) < x` the call `h(G, c)` has one, as the conjunction
+  does (`quantHeads`).
+- `nestedInstClauses`: an instance of a quantifier whose body has other quantifiers, at any place under
+  connectives, at any depth and in either polarity. The body is read as a term that is true where it holds
+  (`lit`, `lit_ok` in [`Joined/PropLit.lean`](../Inox/Joined/PropLit.lean)): a nested quantifier that has to
+  hold is its instances, each under the conditions of its parameters, and one that has to fail is the
+  existential quantifier of the term of its body that is true where that fails. The literal that the
+  certificate has for it is that of the instance at a counterexample: `readQ`
+  ([`Rules/NestedQuants.lean`](../Inox/Rules/NestedQuants.lean)) puts the literal in the place of the
+  existential quantifier, where the step of the counterexample `ψ ⇒ q` is about a quantifier `q` that the
+  nested one implies (`implQ`), up to propositional reasoning on their bodies and, in these, on the
+  quantifiers that they have (`readQ_ok`). A conditional with quantifiers is read as its two branches, each
+  under its condition. Where the counterexample of a quantifier is that of the instance at
+  another counterexample, the step of the outer one has the inner quantifier in the place of its instance
+  (`sks` in [`Terms.lean`](../Inox/Terms.lean)), and the literal of the outer one is read again at the inner
+  one, as often as it has quantifiers (`readQs`, `readQs_ok`). The instances are tried at the terms of the
+  fact that are values (`valueTerms`) before those at all its terms: each formula of the fact is a term that
+  a quantifier over Booleans has an instance at.
+
+  The converse needs the same for the order of the steps (`InOrder`). With the instance at it, the step of the
+  outer counterexample would mention the inner one, whose step mentions the outer one. With the inner
+  quantifier, it doesn't, and the outer counterexample comes first. `readQ_ok` only asks that each literal of
+  a counterexample has the value of its quantifier, for which the step `ψ ⇒ q` and `instanceOf_sound` are the
+  two halves, at every type of the parameter and under total and partial functions.
+
+  The counterexample has to be a value of the type of the parameter. There are four cases.
+
+  - Every value of the sort is one (`freeTy`, `freeRefs` in
+    [`Joined/DeepRefs.lean`](../Inox/Joined/DeepRefs.lean)). This includes the functions under partial
+    functions. The query may still guard the quantifier by a typing symbol, whose calls are then true at
+    every term (`boundTypings`, `TagEnv.free`): `lit` has their negations next to the body (`typL`), as the
+    evaluation of Inox has no such guard.
+  - The values of the sort at which the typing symbol of the type is true are (`Link.guardTy`,
+    `LinkTruth.guarded`), as for the functions under total functions. The counterexample then has its type
+    unless the call of the symbol is false (`guardRefs`).
+  - The sort is that of the reals, where the model may take an irrational number, and Inox has only the
+    rational ones. `ratAt` ([`Rules/RatAt.lean`](../Inox/Rules/RatAt.lean)) is a term whose values at the
+    reals are the rational numbers (`ratAt_onto`, `ratAt_rat`), so a quantifier over `RealType` is the one over the
+    sort with `ratAt x` for `x`. The steps choose a real `y` such that the instance fails at `ratAt y`, and define
+    the counterexample of the certificate as `ratAt y` (`rationalSteps` in
+    [`Terms.lean`](../Inox/Terms.lean), `rationalDefs`).
+  - The sort has reals inside, as those of `Set[Real]`, `(Real, Int)` or a datatype with a field of this type.
+    No term of Logos tells the values of Inox from the others there, but the model can: `valAt`
+    ([`Rules/ValAt.lean`](../Inox/Rules/ValAt.lean)) applies a function symbol that the intended model interprets
+    as the identity at the values of Inox, and as one of these elsewhere (`withVals`, `valsAt_star`). The steps
+    use it as they do `ratAt`. The symbol is a free variable with a name that Logos reserves, so no step
+    gives it another value and no quantifier binds it. The query has no such symbol, and the theorem is about
+    the query: that the model may interpret the symbol is proved, and nothing is assumed of it.
+
+  Where the values of the type hold others, such as the function of `(Int, Int => Int)`, the query may guard the
+  quantifier by the typing symbols of their types instead, at the selections of these from the variable or the
+  counterexample. The first two cases look at these selections too (`fieldParts`). What the call of the typing symbol of
+  the whole type says of them holds of any term, so also of a bound variable (`boundGuards`); where the sort has reals
+  inside, as that of `(Real, Int => Int)`, it holds of the terms that have values of Inox, as bound variables under
+  `valAt` and their fields do (`valParts`, `guardRefsV`). Conversely, the typings of the fields of a counterexample
+  give that of the whole (`witParts`).
+
+  The other quantifiers have instances at such a counterexample, as it is a value of Inox (`chosenVals`), and at the
+  variables of the query, whose values are (`varTupB`, `nodupTwin`). The calls of the typing symbols are true at it
+  (`chosenRefs`), which the script doesn't say.
 - `predX`: a call of a predicate has the truth of its body at the arguments, where each quantifier that a
   step gives a counterexample is named by its instance there, which has the same truth (`predClauses`,
   [`Inox/Rules/PredUnfold.lean`](../Inox/Rules/PredUnfold.lean)). With the clauses of the steps, they give
@@ -332,9 +393,12 @@ programs whose functions may not terminate.
 ## Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
 - **One meaning per target.** A target of an `Enables` step means that the calls that it starts give
-  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks which: the first
-  where its blockers reach its calls, and the second elsewhere, such as for the target of an
-  instance of a quantifier, which starts no call.
+  values, or that one of its blockers holds (`StartMeans`). `semTargets` picks the first where its blockers reach its calls,
+  and the second elsewhere, such as for the target of an instance of a quantifier, which starts no call. The second says more, as
+  evaluation goes through the calls where a blocker holds, with the tests on the way to them: that `(hd (tl l))` is an element of the
+  list, say, which the call `(f (hd (tl l)))` having a value doesn't give. So the checker also tries the first only for the targets whose
+  step and others depend on each other, or that facts of the certificate give further blockers, as the solver finds more of them after the step
+  (`openStarts`).
 - **Blocks.** Steps that depend on each other are introduced together: `blocksOf` groups the steps
   whose symbols earlier steps mention, and `extend_sat_block` gives the targets with a semantic
   meaning theirs, and every other symbol of the block, a Boolean, its value in the least fixed point

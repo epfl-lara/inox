@@ -29,6 +29,16 @@ function values:
   uninterpreted function has quantifiers, the interpretation itself and the lambdas of this body
   (`listedLams`). The closures of the lambdas of pure bodies are admitted without being listed.
 
+On the functions of the input:
+
+- `AssumptionsAlike` ([`Sound.lean`](../Inox/Certify/Sound.lean)). What they assume about function values holds
+  alike of function values that give the same results. Inputs whose functions assume nothing about function values
+  meet it (`asmsAlike_of_fixed`): `asmsFixed` decides this, and it is so of every function whose assumptions are Booleans
+  or only mention values without functions. So do those of total functions where no recursion reaches an assumption
+  (`asmsChecked`). With partial functions, these meet it where what the assumed quantifiers range over ends, and the others
+  where the assumptions are well-founded (`assumptionsAlike_of_founded`, [`Founded.lean`](../Inox/Certify/Founded.lean)), see
+  [below](#why-certify-may-not-hold). `inox-solution` names the functions of the input that it asks something of.
+
 On the interpretations and the values:
 
 - `InputRead.InterpsOfTypes`. The contracts of the functions of the input hold
@@ -43,12 +53,28 @@ On the interpretations and the values:
   that the input declares (`InterpsDeclared`). Their lambdas capture variables of declared types, and
   the calls and selections in them have declared types (`InterpsWf`). Their bodies may have quantifiers,
   and assume propositions, for total and for partial functions.
-- `BagInterpsPure`. It asks something only of an input whose bags the encoders made datatypes, under
-  partial functions: that the bodies of the interpretations have no quantifiers. The arms for bags next
-  to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded input, and
-  guard them where they leave the types of the input. An unknown lambda with a quantifier has no
-  encoding there, since `ValueEncodes` relates the body of such a closure only for the lambdas of the
-  input, and the guards of a quantifier are only shown to keep its truth for the quantifiers of the input.
+- `BagInterpsOk` ([`Sound.lean`](../Inox/Certify/Sound.lean)). It asks something only of an input whose bags the
+  encoders made datatypes: that the bodies of the interpretations be pure, or that the interpretations be as
+  `QuantInterpsOk` asks at the coverage of the certificate
+  ([`QuantPremises.lean`](../Inox/BagInput/QuantPremises.lean)). Then the bodies may have quantifiers, where:
+  - the bodies that aren't pure have no lambdas, the encoder of the coverage takes them where they type check
+    (`InterpsQuantOk`: their quantifiers range over types that the encoder takes, the operands of their
+    propositions have truths), they are quantifiers and propositions over pure leaves (`InterpsQSkel`), their
+    parameters are of declared types (`InterpsClosedQ`), and they are the interpretations that the input looks up,
+    without type arguments, for uninterpreted functions of the coverage (`InterpsCovered`);
+  - no interpretation mentions type parameters (`InterpsNoTPs`), and the program with them has no free type
+    parameters (`closedCheck`);
+  - their lambdas declare their types (`InterpsWf`);
+  - the interpretations of the functions whose results the guarded program guards (`guardCheck`) are pure.
+
+  The arms for bags next to function values (`varsWhy`, `encodedQuotWhy`) take the interpretations to the encoded
+  input, where an interpretation with a quantifier encodes to one whose lambda the encoded oracle lists
+  (`nonPureEntries`), and guard them where they leave the types of the input. The last condition is what remains of
+  the guards: the guarded program (`guardInterps`, [`GuardedProgram.lean`](../Inox/BagInput/GuardedProgram.lean))
+  doesn't keep quantified interpretations of guarded functions, because it lists other lambdas, see
+  [The guards of quantified interpretations](#the-guards-of-quantified-interpretations). The conditions on
+  the types say that the interpretations are instances; the certificate can't check them, since it doesn't see the
+  interpretations.
 - For `certifyTotal`, `O.AdmitsListed` of the program of the input with the interpretations. The oracle
   `noAsmOracle` meets it where the functions, the interpretations and the listed lambdas assume nothing.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
@@ -78,7 +104,10 @@ the congruence that it asks of function values, field by field
 function types hold the same congruent function value, of a first-order type, and their other fields
 are related as arguments of their types; two such results are related (`ResRel`, `FieldRel` with
 `ResFn`) where they are built by the same constructor, their fields of function types hold congruent
-function values, and their other fields are related as results of their types. Its `lamReads` asks
+function values, and their other fields are related as results of their types. `CongruentValues` asks the
+same of a function value among `vs` (`linkI`): where a variable holds functions of such datatypes, or functions of
+functions, the function values are congruent in this sense, and otherwise (`InputRead.cmpVars`) they take and give
+compared values, as it asked of all of them before. The `lamReads` of `QuotientsAssumed` asks
 that the body of such a lambda gives the same value as its closure where the result holds such a
 datatype (`resFnFree`), as it already did where the result is a function value. Where the types at
 which a function value is admitted have no such datatypes, `congruentArgsAt_iff_cmp`
@@ -128,12 +157,21 @@ asked is not proved.
   [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
   [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
-- **Lambdas that assume propositions about function values.** `type-of` of
-  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
-  calls a function whose body does, only where the variables that the proposition reads are of types
-  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
-  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
-  the contracts of functions that take functions, has no type, and an input that needs one is refused.
+- **Assumptions about function values that aren't well-founded.** A function may assume a proposition about
+  function values, such as `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes the contracts of
+  functions that take functions. Where a function of the input does, the theorems take the premise that what is
+  assumed holds alike of function values that give the same results (`AssumptionsAlike`). What is left of it is
+  `FoundedInputs` ([`Founded.lean`](../Inox/Certify/Founded.lean)). Where no recursion reaches an assumption, which
+  `asmsChecked` decides, nothing is left for total functions, and for partial ones, that what the assumed quantifiers range over
+  ends ([Programs in which no recursion reaches an assumption](founded-assumptions.md)). For the others, the assumptions have to be
+  well-founded: the truth of each is determined by a derivation in which no question
+  depends on itself, and the evaluation of its operands ends. A function may call itself in what it assumes.
+  `FoundedAsms` of [`AsmDetermined.lean`](../Inox/Joined/AsmDetermined.lean) also asks that the lambdas in the operands
+  are admitted, and that only values of the types of the quantified variables aren't ruled out by their typings.
+  Nothing checks these conditions, nor that bodies end: `inox-solution` names the functions that they are about.
+- **Simplifications next to assumptions about function values.** The steps of Inox's simplifier are followed only in
+  inputs whose functions assume nothing about function values and whose invariants give Booleans
+  (`asmsInvsFixed`).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
@@ -232,21 +270,85 @@ asked is not proved.
   symbols).
 - **Bags under total functions, where results hold functions.** Under total functions
   (`--assume-checked`), the checker takes the encoding of the bags of an input whose uninterpreted
-  functions, those of the merges of maps included, have results of first-order types
-  (`foResultsCheck`): `InputRead.CallsChecked` then asks only of the interpretations themselves that
-  they have results of their types at all arguments (`callsTyped_of_foResults`,
-  `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
-  functions does with the keys of its arguments, nothing tells that this function has results of its
-  types at all arguments.
+  functions, those of the merges of maps included, have results of first-order types, or of types
+  whose function values have typed results (`fnResultsCheck`): the types that the results reach,
+  resolved, form a finite list where each type of function values has a total result type without
+  refinements, or total parameter types without refinements (`callsTyped_of_closed`). Where a result
+  holds a function of another type, as a merge of maps of functions does with the keys of its
+  arguments, or one whose result and parameters are both refined, nothing tells that this function
+  has results of its types at all arguments.
+- **Functions whose results are datatypes that hold bags of refined elements.** For example
+  `V : Int => HB[{y | 0 < y}]` with `HB[T] = MkHB(hb: Bag[T], hi: Int)` (the samples
+  `refined-datatypes_results_v_rhb` and `w_rhb`). The encoder's trees keep keys of multiplicity 0, so the encoding
+  of such a result is of the encoded type only where its trees are tidy. The route that is being proved gives the
+  encoded sort an invariant that checks the trees of its fields of bags with a function `pos`
+  ([`TidyInv.lean`](../Inox/TidyInv.lean)): where it holds, of the data that evaluation gives, these fields wrap
+  sums (`checked_fieldTrees`, `eval_fieldTrees`, `apply_fieldTrees`). The results of functions are tidy only at
+  arguments of the encodings of their types (`TArgs`), and the data is as `Ask.checked` asks only at arguments of
+  types without function values (`checked_of_typed`). Until the encoder drops the keys of multiplicity 0 where it
+  builds such data, and the checker takes these invariants, such inputs are refused. `pos` checks one level of
+  trees: the keys of nested bags, as in `V : Int => MkB(b: Bag[Bag[{y | 0 < y}]])`, or a bag as the type argument
+  of a field of bags, as in `V : Int => HB[Bag[{y | 0 < y}]]`, aren't checked, so these inputs stay refused even
+  then; a check of the keys' own trees would cover them.
+- **Bags next to variables whose functions take functions of bags.** For example `f : (Bag[Int] => Int) => Int`
+  (certificate q2 of the function-quantifiers samples). The arm over the bag encoding (`varsWhy`) answers
+  the class function of the bags with the identity (`dfltBody`), where a fact of q2 needs the class of the
+  union of a bag with the empty one to be the bag itself. The quotient arm (`encodedQuotWhy`) answers
+  classes as chosen members, but it refuses the input: `congruentTyS` takes no function type whose
+  parameters are functions, because `Shape` has no function shape, so `CongruentFn` and `CongruentIn`
+  relate first-order arguments only, and the input's closures are congruent only at flat parameters
+  (`congruentAt_of_refined`, where related arguments are equal). Accepting q2 needs the input's function
+  values in `dc.fn` at `ST.fn [ST.fn [bag] int] int`: a proof that every input closure of such a type maps
+  related function arguments to related results. `R` at `ST.fn` and `apply_ok` (`Quotient/Fundamental.lean`)
+  already give this at every `ST`, higher-order ones included, for closures whose body has a judgment `J`;
+  what is missing is that a closure of the input has one: an input expression without quotient operations
+  that infers `T` in `Γ` has `J` at `T` as an `ST`, by induction on its typing, and the same of its captured
+  values. The typing of admitted closures is enough to start that induction: `admitted` asks `admissible`,
+  which asks `value_checks` at the function type of a closure equivalent to it (`equiv_value`, up to renaming),
+  and there the body has a syntactic `type_of` at the erased result type, is `pure_expr` (no propositions,
+  quantifiers or extensional operations), and the captured values are typed (`captured_typed`); `type_of`
+  takes `Equals` only at `comparable_type`s. The lemma is false over the encoded program, where a typed body
+  may select the tree of a bag (`b.tree is Leaf`) and tell equal bags apart, while `J` gives a selection the
+  type `.rep g θ` that only functions with a law take. Over the input's own program, where bags are primitive,
+  it reads: a `pure_expr` body with `type_of P gt sub Γ b = some T` has `J` at `stT E T` in `Γ` mapped by `stT`
+  (`Quotient/Reflexive.lean`), with `D.Body`/`D.Law` for the functions it calls, `D.Int` for the
+  uninterpreted ones and `CmpSort` for the compared sorts, and captured values are related to themselves; the aim
+  is `ReadDiscipline`/`ClassDiscipline` there. What it would take, as estimates: (a) this lemma, an induction on
+  `type_of` (about a hundred expression forms) against the rules of `J`, with a step along the renamings of
+  `equiv_value`, one to two thousand lines; (b) carrying it to the encoded program, whose closures at the types
+  of `exactFns` are encodings of the input's, through the encoding relation, at least as much; (c) the four other
+  checks, each of medium size (`exactFns`/`TypingFull` gates about seven uses of `noOpaque` on `exact`). The same variable also fails four other checks of the quotient arm:
+  `exactFns` is not empty, so the encoded oracle has opaque closures while the arm's theorems take
+  `O.TypingFull`; `dc.check` of the encoded declarations (`encodedLawsB`); the core part of
+  `firstOrderCheck` (`linkCheckOn (coreVars r)`); and `dispatchTys` of `quotTypesCheck`. With these five
+  link checks skipped, the rules leave no fact of q2 uncovered: the last one needs the bags of a
+  refuted extensionality to have equal classes without an equality function of the query, which
+  `extX` gives (`extConcl`, `ExtOk` as an equality of classes, `bagSigs_ok` through `classOf_eqv`).
+- **Bags next to uninterpreted functions whose refinement of the result applies a function parameter.** For
+  example `u : (n : {z | 0 < z}) (f : Int → Int) → {y | f n < y}` (samples dep4, total, and dep5, partial). Under
+  total functions, the encoded interpretations need refined results at every argument of `ArgOf`
+  (`ResultsRefined`). At the types of `exactFns` that includes every admissible closure, as the encoded oracle
+  admits all of them at `opaqueTy` (`CloAsk`, `tagAdmits`, `varOracle_opaque`), and most of them encode nothing.
+  `resultsRefCheck` takes the results from the input, so it needs `argTyOk` parameters, and a closure that encodes
+  nothing has no counterpart there. The guard (`guardCheck`) makes the encoded body check its refinement, under
+  both total and partial functions, but `guardNoFn` refuses function parameters. The guard proof (`GuardHolds`,
+  `interpsAgreeAt_guard`) is an induction on the fuel of a call in the program of the interpretations. A guard that
+  applies `f` may call the guarded interpretation again (`h k = u(k, λj. h j)`). Its truth in that program comes
+  from the typing of the interpretation, at a fuel that nothing bounds by the fuel of the call, so the induction
+  doesn't reach it. Partial functions don't change this. Proving this case needs a termination argument for guards
+  that apply closures, to replace that bound: a logical relation on closures, or a rank of the closures that reach a
+  guarded interpretation where no defined function reaches one. It also needs closures to move between the program
+  of the stand-ins and the input, in place of `noCloV` (`tcvl_guarded_admitted`, `tcvl_collsNA_move`). See
+  [notes/function-parameter-guards.md](notes/function-parameter-guards.md).
 - **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
   of bags may read a call of a function with type parameters at the erasures of its type arguments
   (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
   the arguments themselves are not. This holds where the calls give equivalent values at both
   (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
-  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
-  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
-  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
-  relation of values, which also relates closures over equivalent captured values.
+  `rel_ev`). The proof of the first (`erasedOfAt_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers bodies, and the bodies of what they call, that apply only the closures that they build themselves, at
+  any depth of currying, and that call uninterpreted functions only without arguments (`erFreeAt false`). Bodies
+  that apply closures they are given need a relation of the values of the truth assignment too.
 - **Function values that needn't terminate next to ones that must.** Where functions are total and the classes go
   by results (`certifyTotal`), the link takes the types made of functions with refined parameters where evaluation
   alone tells their classes (`selfFn`). It refuses the others: those with a parameter that takes functions which
@@ -357,11 +459,146 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
     doesn't remove the hypothesis. Where `exactFns C` isn't empty, `varOracle` admits no closure at an instance
     whose results hold one of the types of functions of `C.fnKinds` without the instance being one of them
     (`ExactAt`, `varOracle_admits_out`).
+    The typing of such a body alone doesn't give `has_type` of its closure: termination under total functions
+    holds only for bodies that a check accepts (an arbitrary typed body may not terminate or get stuck), and no
+    theorem gives `congruent` for an arbitrary body where sorts have equalities. The route taken instead is the
+    encoded program's oracle: `varOracle` admits, at the types of `exactSet C R0`, only the encodings of closures
+    that the input admits (`EncodesFn`), so that an argument of the encoded program at such a type relates to one
+    of the input, and the induction over types of functions of any order that exists for `exactFns`
+    (`fnTy_back`, `fnTy_fn_back`, over `FnsTy`) types it in the input. Where the input declares uninterpreted
+    functions with type parameters (`hasGenUnints`), `exactSet` holds every type of functions without refinements
+    or the datatype of the encoder, at its kind `kindOf` (`pastFns`); elsewhere it is `exactFns C`, and the proofs
+    that take `hasGenUnints R0 = false` are those of the inputs accepted today. What is open on this route:
+    - **One kind per type of functions.** `EncodesFn` relates at the kind that `exactSet` gives the type, and the
+      theorems of `encOracle` ask for one kind per type (`hG` in `FnAdmit.lean`). The coverage gives types of
+      functions kinds of its own (`C.varFns`, `C.fnKinds`, the kinds of its elements), so these have to be `kindOf`
+      where the input has uninterpreted functions with type parameters, and such an input is refused otherwise
+      (only those inputs, which `unintDeclCheck` refuses today). The kinds of one type can't be converted into each
+      other: `Rel` at `.fn ks k` holds of a closure through an `Encodes` derivation of its body at the kinds `ks`
+      and `k` (`Rel.closure`), and a derivation at other kinds is another encoding of the body, at elements of
+      other relations (`relAt` differs between an element and the one that `kindOf` gives the same type, as
+      between `passOf` and `bagOf`), so `Rel` at one kind of a type doesn't give `Rel` at another.
+    - **The proofs on `exactFns` at the past types.** `ExactLams`, `VarFns`, `QuantFns` and `ArgSorts` take the
+      properties of the types of `exactFns` from `exactFnsCheck` and `argFnTyCheck`, which check the list; at the
+      types of `pastFns` these have to be proved for every type, and `FnsTy` only covers types built from `ArgTy`
+      types, sorts, tuples and types of functions, with first-order leaves (`argFo`): sets and maps whose elements
+      hold functions, and sorts whose type arguments hold functions, stay open.
   - **Calls of lambdas at type parameters.** `relInstsOk` over `inSigs` needs the instances that the lambdas of the
     input call; a call of a generic uninterpreted function at a type parameter has no interpretation of the input
     at that instance, so `Interped` can't list it.
   - `GenPastRes` past `top C`, and the proofs that read `unintDeclCheck` after `checkVars` (`Linked`,
     `GuardedChecks`, `GuardedClasses`, `EncodedDeclared`, where `genInterps C R0 = []`).
+
+- **Assumptions of quantified propositions in the bodies of functions.** A call of a predicate of the query is
+  lowered from one of the input for its truth (`callLow`) where its values are Booleans (`boolQ`): by its head, or as
+  the call of a function that an equation of the query defines, whose body gives a Boolean under its assumptions,
+  lets and conditionals (`boolBody`), such as `(assume q true)`, the body that a lemma `let h = p in assume(h); h` is
+  lowered to. The second is checked only for the calls of truth predicates (`boolLow`, `Link.tp`).
+  The clause of an `Unfold` that says that such a body's assumption holds, `(=> d (not inst))`, where
+  `inst` names the quantifier `q` of `(not (forall ...))` and is its instance `ψ` at the counterexample of a
+  `Step.skolem`, follows from `(=> d (not ψ))` (`bodyCxClauses`, `Inox/Reached/BodyCx.lean`): where the evaluation
+  of a call goes through the assumption of the negation of `q`, alone or in a conjunction, with another name for its
+  variable (`alphaQ`), `q` fails (`bodyCxB_sound`), and so does `ψ`, by the clause `(=> ψ q)` of the step. This
+  holds in programs without refinements only, as `bodyInst` does. A function whose equation in the query gives a
+  quantified proposition under the assumption of a Boolean, `(assume (< x y) (not (forall ...)))`, is read as a
+  predicate whose body is a `PropAssume` (`BackHints.propE` sees through assumptions, `assumeOf`), to which the link
+  lowers the body of the input, an `Assume` of the Boolean around the call of a predicate (`PolLow.blow`). The clause of
+  its `Unfold` that says that the Boolean it assumes holds where the call is unfolded, `(=> d (< x y))`, follows from
+  the clauses of `predAsmX` (`Inox/Certify/PredX.lean`): the Booleans of the fragment that the body of a predicate
+  assumes around it (`pcondsE`), at the arguments of a call of the predicate that is a conjunct (`pconjs`) of a
+  proposition of the query. A solution makes such a call hold, so its body has a truth there and the Booleans hold
+  (`pcall_conds`, the last part of `PredEqsOk`, `predAsmX_hold`).
+
+## The guards of quantified interpretations
+
+The arms for bags next to function values move a solution of the input with the interpretations `is` to one of the
+input with `guardInterps C R0 Re is` (`GuardTransfer`, [`GuardedLinked.lean`](../Inox/BagInput/GuardedLinked.lean)),
+with the same values of the variables. This asks the two programs to admit the same values (`InterpsHyps.admitted`),
+so that the oracle lists, as a membership test, the same lambdas for both (`listedLams_interps`). Where the body of an
+interpretation of a guarded function has a quantifier, it doesn't:
+
+- The program with `is` lists the interpretation as a lambda, `([], qs, c)` (`interpLamsWith`), since `c` is not pure.
+  The guarded program lists `([], qs', guardWrap qs qs' xs y y0 c g)` instead, and the lambdas of `c` in the context of
+  the bindings of `guardWrap`.
+- So take `f : (Int) => {r: Int | r > 0}`, guarded, interpreted by `c = let h = (x: Int) => forall (y: Int). y == x in 1`
+  (the quantifier in the lambda makes the body impure), a variable `v : (Int) => Int` and the query `true`. The values
+  `v = ClosureV [q: Int] c (Env [] [])` make a solution of the input with `is`: the closure is admitted as a listed
+  lambda. The guarded program doesn't admit it, no closure equivalent to it by renaming checks there, and so the same
+  values are no solution of the guarded input.
+
+The premise is therefore narrowed rather than removed (`GuardedInterpsOk.guardedPure`). Removing it takes one of the
+routes below. Each one ends at the same lemma, which is not proved.
+
+**Mapping the values (`unguard`).** This route maps `v` to the closure of the guarded lambda. It fails at lambdas that
+the query writes. Take a user function `g(h: (Int) => Int): Int = h(0)` and the query `g((q: Int) => c) == 1`, with `c`
+as above. Evaluating the literal gives the closure of `c` in both programs, because `unguard` can't rewrite what
+evaluation produces. So the values of a run in the guarded program relate to those of a run in the program with `is`
+by a relation, not by a map: a closure of `c` stands either for itself or for its guarded version. The two programs
+then disagree on whether the closure of `c` is admitted.
+
+Admission is observed only where evaluation asks `has-type`. That happens in the domains of quantifiers, in the
+results of function values that `has-type` checks at function types, and in invariants. A call doesn't check its
+arguments. So the relation has to track which closures reach `has-type`. The evaluation agreement between the
+programs (`InterpAgree`, `InterpReads`) compares equal values only, so this would be a new simulation of evaluation
+across the two programs.
+
+**Leaving such functions unguarded.** `guardCheck` is computed from the types and the coverage, not from the
+interpretations. `guardInterps` could still skip the impure bodies. Then `GuardsOk` fails, and the encoded
+interpretation is no longer typed: the guard is what gives it results in the refinement of the encoded result at the
+arguments that break the refinements of the parameters (`ResultsRefined`, under total functions). Guarding on the
+encoded side instead would change how the encoded interpretations are made (`guardedBody`, `allInterps`) and their
+encodings, which the other arms rely on. So this route is not simpler.
+
+**Listing both closures.** The oracle can't list more: `LamsListed` is an equivalence with `listedLams`, and
+`listedLams` models the lambdas of the semantics. But the guarded program can be built to list the original lambda
+too. Take `b = let z = (qs: erased pts) => c in c` as the body that `guardWrap` guards. `GuardShape` leaves `b` free, so
+the encoded side is unchanged. The dead binding evaluates to a closure and then to `c`, so it changes no result. It
+puts the entry `([], qs, c)` among the lambdas of the guarded interpretation: `lamFrees` is empty, since `c` mentions
+only its parameters. The lambdas of `c` keep the same `lamFrees` too. So the guarded program admits every value that
+the program with `is` admits, at the same values, and the counterexample above goes through.
+
+One asymmetry remains. The guarded program also lists its own interpretation, `([], qs', guardWrap qs qs' xs y y0 b g)`,
+which is not pure, and the program with `is` doesn't admit its closures. This matters only where the guarded program
+quantifies over a type that holds such functions: its `Forall` ranges over more values. The lemma that is missing is
+that, in the guarded program, the guarded closure and the closure of `c` can replace each other in any typed
+evaluation:
+
+- They have the same results at every argument of the erased types of the parameters, since the guard holds there
+  (`GuardsRefined` is `ResultsRefined` at all such arguments).
+- `guardNoFn` makes these parameters and results first-order, so the arguments hold no closures, and the lemma needs
+  no induction through them.
+- Closures are observed only by application, by `ext-equal` (which applies them at the same inputs) and by `has-type`
+  (which both satisfy in the guarded program). `Equals` never compares closures.
+
+This is a simulation inside one program for one pair of closures, but not a small one:
+
+- The domain of a quantifier is set by the oracle's answers to `params_have_types` (`asmD`, `Inox/FEval.lean`): the
+  values that aren't determined (`Oracle.WFC`) to be of other types. A sound oracle answers only the determined
+  questions as the semantics says (`Oracle.SoundOn O O.WF`), and answers the others freely. So the lemma must show
+  that a question about a value and the same question with the closures swapped are determined alike
+  (`Oracle.Det`, a least fixpoint over `rhsWith`). That is an induction through every question whose definition
+  applies a closure: `has-type` at function types, `function-has-type`, `function-terminates`, `congruent`,
+  `ext-equal`, invariants.
+- Stated for any two closures that agree at typed arguments, it fails: where their bodies ask questions that aren't
+  determined, a sound oracle may answer the swapped questions differently. It holds for the pair at hand because
+  `guardNoFn` keeps the parameters and the result first-order and the bodies come to no assumption
+  (`InterpsNoAsm`). So the general statement has to carry these restrictions.
+- What exists relates equal values only. Evaluation (`Joined/InterpAgree.lean`), the questions of evaluation
+  (`Joined/InterpReads.lean`), truth (`Joined/InterpTruth.lean`), the domains of quantifiers
+  (`Joined/ParamsAgreeOf.lean`, `ParamsAgree`) and the classes of types (`TyC`, `Joined/Class*.lean`) are all stated
+  at the same values in two programs. The lemma asks for all of these up to a relation on values that swaps the two
+  closures: four thousand lines for the first four alone, before the classes.
+
+The work splits into four parts:
+
+- (a) The relation on values that swaps the two closures, and that questions about swapped values are determined
+  alike (`Oracle.Det`).
+- (b) Evaluation up to the relation, generalizing `evAgree` from equal values.
+- (c) Truth and the domains of quantifiers up to the relation (`asmD`, `ParamsAgree`).
+- (d) The dead binding in `guardInterp`, and the plumbing through `GuardTransfer` that drops
+  `GuardedInterpsOk.guardedPure`.
+
+None of it changes the emitted encoding.
 
 ## Maps with finite key sorts
 
@@ -413,6 +650,30 @@ refuse tables by a check, which no certificate accepted before loses, since `ekO
 The defaults of tables are related (`Rw d d'`) as long as the bridge reads the default of a map
 over finite keys.
 
+Tables are kept for the key types whose values the semantics counts exactly and that Logos reads as
+bit-vectors: the Booleans, the bit-vectors, the characters (16-bit codes), the rounding modes (3-bit
+codes, `rmCode`) and the floating-point numbers of a format with `1 ≤ e` and `2 ≤ s` (their `e + s`
+bits, `KeyCount.fpKeys`). `finTag` and `tagKeys` (`Inox/NormalFormK.lean`) give these types and their
+values, and `LK.isTab` and `LK.tabKeys` (`Inox/Lowered/Kinds.lean`) the kinds and the values their
+keys are lowered to. Where the lowered sort has more values than the key type, a table is partial:
+it covers the values that keys are lowered to, and the lowered map may also store the other values
+of the sort (`LK.tabExtra`: the codes 5 to 7 for rounding modes, and the NaN patterns other than the
+canonical one, `fpTabBits`), which no lookup of the map reads (`TabRel`, its third clause). No filler
+of these values can be chosen instead, since lowered maps come from the stores and constants of the
+query itself. The tables of the arguments of dispatchers are read at the lowered keys only
+(`lowTagKeys`, `canonA`, `Inox/Joined/TabArgs.lean`).
+
+Known gap: equality of maps over finite keys is not lowered. An equality of maps is lowered only
+where their key type is `countless` (`EqK`, `clK`), so two maps over Booleans, bit-vectors,
+characters, rounding modes or floating-point numbers can't be compared in a query. For the key
+types whose lowered sort has extra values (rounding modes and floating-point numbers) this would
+also be unsound as it stands: two maps equal in Inox may differ in Logos at the extra values, so
+lowering it needs an equality of Logos that compares the lowered maps at the lowered keys only.
+
+Maps over the unit type are not tables either: that needs Logos to accept the empty tuple in
+signatures, a single sort for the unit (`Unit!0` and the empty tuple are both read as it today) and
+keys of finite datatypes on the SMT side. None of these follows from the tables above.
+
 The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
@@ -458,7 +719,9 @@ erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`)
 program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type, the rounding
 modes, the characters, the bit-vectors of a width or the tuples of these, dependent pairs
 included, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`; a
-tuple counts the product of its components): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
+tuple counts the product of its components). Floating-point numbers are counted too, but a value
+of a floating-point shape may carry any bits (`inRange`), so their maps stay refused (`finTy` asks
+`KeyCount.bitKey`): `keyOkS` and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
 comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
 unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
 type, and the entries are compared at every key. It is an equivalence on maps of keys and values
@@ -474,20 +737,37 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Quotient/Bound.lean`), of the resolved key types of map literals (`J.mapLit`,
 `Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps (`repKind`, `keyKindInf`,
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
-of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it: that the key type has no
-sorts and that the program counts it as the shape of the keys says (`KeyCnt`, of `CountIs`), which
-`keysOk` gives (`keyCnt_of_keysOk`). A type without sorts is counted alike by every program
-(`countIs_free`, from `CountsSame.keysInf_same` and `bounded_count_same`), so the lowering keeps the
-comparison of maps (`lows_veq`, `Inox/Quotient/Lowering.lean`) with the key type kept up to its
-erasure (`Lows.map`).
+of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry less than it, and hold for keys of any
+type: the shape carries a key type (`Shape.map kt k w`), the program counts the map's own key type
+as it counts `kt` (`CountIs`), no more values of `kt` are pairwise unequal than that count
+(`KeysCount`), and the keys are of `kt` where the count is finite (`KeyTyped`). The check names
+`keyTy K` as the key type of the keys of shape `K` (`shapeT`, `mkMap`, `mapOf`), which `keysOk`
+counts (`countIs_keyTy`). The lowering (`Lows`, `Inox/Quotient/Lowering.lean`) relates the key
+types of maps by any relation `RK` that keeps their counts (`KeysKept`), so it keeps the comparison
+of maps (`lows_veq`): the types without sorts kept up to their erasure (`FreeKeys`,
+`keysKept_free`, from `countIs_free`), and, for types with sorts (renamed, monomorphized and
+recursive datatypes, finite or infinite), those that a count bisimulation relates (`keysKept_bisim`,
+from `CountBisim` and `SameOnBy` in [`CountsSame.lean`](../Inox/CountsSame.lean)). The lowering of
+the checker still uses `FreeKeys` (`LowsK`, `Inox/Lowered/QuotientReps.lean`), so keys of datatypes
+stay refused next to quotients. Every key type is counted as `KeysCount` asks (`keysCount_all`), so
+accepting them would take three more pieces, none of them needed by a certificate so far:
 
-For types with sorts (including renamed, monomorphized, and recursive datatypes, finite or
-infinite), [`CountsSame.lean`](../Inox/CountsSame.lean) proves `CountBisim` / `countBisim_bounded`
-and `SameOnBy` / `sameOnBy_countBisim`; [`Inox/Quotient/ValueEq.lean`](../Inox/Quotient/ValueEq.lean)
-defines `progKeyN` with `countIs_progKeyN` and `progKeyN_of_{bisim,sameOnBy}`; and
-[`Inox/Quotient/Lowering.lean`](../Inox/Quotient/Lowering.lean) proves `lows_map_agree_bisim`
-(and its `SameOnBy` specialization) transferring map counts across sort renamings and bisimulations.
-Keys of datatypes stay refused next to quotients until `Lows.map` itself threads that relation.
+- the check's map shapes carrying the real key type: `keyTy` of a datatype shape is `IntegerType`
+  (its `finShape` is `none`), so a finite datatype key doesn't meet `HasS.map`; `shapeT`, `mkMap`,
+  `mapOf`, `Shape.same` and `keyT` in `cmpT` would change with it;
+- keys of the representations that are typed (`ValueCount.Typed`), for `RepKinds.hasS` and
+  `hasS_of_has` (`Inox/Lowered/QuotientTypes.lean`), where `Has` gives only kinds;
+- in the Joined lowering, keys that aren't primitive values (`dist_keys`, `Inox/Joined/StoredUp.lean`;
+  `countless_kindLowTy` and `tabAt_keyKindInf`, `Inox/Joined/QuotAbs.lean`; `keysIn`,
+  `Inox/Joined/StoredClasses.lean`; `finFree`, `Inox/Joined/QuotFacts.lean`), deduplicated by normal
+  forms as the elements of sets are, and a `KeysKept` from the input's program to the query's, whose
+  sorts are renamed and monomorphized: a count bisimulation between a sort of the input at its type
+  arguments and its sort in the query.
+
+Tables (maps with Boolean, bit-vector and character keys) next to quotients come after these.
+The earlier statement of the same for keys of any type on a shape of its own (`RepKindsA`,
+`Inox/Lowered/QuotientReps.lean`, and `AShape`, `Inox/Quotient/AllKeys.lean`) was used by nothing
+and is deleted; git keeps it.
 
 The count of characters and bit-vectors is exact only for values in range, so the values of a base
 shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it

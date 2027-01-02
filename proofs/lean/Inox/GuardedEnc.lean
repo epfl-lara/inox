@@ -137,6 +137,7 @@ theorem Encodes.mono_ctx {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
   case mapMerge => apply Encodes.mapMerge <;> mc
   case mapMergeOp => apply Encodes.mapMergeOp <;> mc
   case drop => apply Encodes.drop <;> mc
+  case rebuild => apply Encodes.rebuild <;> mc
   case app => apply Encodes.app <;> mc
   case forall_ => apply Encodes.forall_ <;> mc
   case forallUnused => apply Encodes.forallUnused <;> mc

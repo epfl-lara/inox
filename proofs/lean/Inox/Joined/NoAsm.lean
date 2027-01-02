@@ -2,6 +2,7 @@
 module
 
 public import Inox.Semantics
+public import Inox.Joined.BoolRes
 public import Lean.Elab.Tactic
 import all Inox.Semantics
 
@@ -216,10 +217,11 @@ end
 def noAsmEnv (S : Safe) : Env → Bool
   | .Env _ bs => noAsmBs S bs
 
-/-- The invariant of the sort `s`, if any, is a function of `S`. -/
-def invOk (S : Safe) (ss : List ADTSort) (s : Id) : Bool :=
+/-- The invariant of the sort `s`, if any, is a function of `S` whose results are Booleans
+(`Inox.Joined.boolInv`), so that constructing a value asks for no assumption. -/
+def invOk (S : Safe) (fs : List FunDef) (ss : List ADTSort) (s : Id) : Bool :=
   match lookup_sort ss s with
-  | .Ok (.Sort _ _ (some i) _) => S.fn i
+  | .Ok (.Sort _ _ (some i) _) => S.fn i && Inox.Joined.boolInv fs i
   | _ => true
 
 /-- The bodies of the functions and of the interpretations of `P` of names of `S` are of `noAsm S`,
@@ -232,7 +234,7 @@ def safeOk (S : Safe) : Program → Bool
       | _ => true) &&
       is.all (fun | .Interpretation f tps _ _ _ b => !S.it (f, tps.length) || noAsm S b) &&
       cs.all (fun | .Constructor c _ _ => !S.ct c || match lookup_ctor cs c with
-        | .Ok (.Constructor _ s _) => invOk S ss s
+        | .Ok (.Constructor _ s _) => invOk S fs ss s
         | _ => true)
 
 /-- The bodies of the functions and of the interpretations of `P` of names of `S` are of `noAsm S`,
@@ -265,7 +267,7 @@ def safeStep (P : Program) (L : SafeL) : SafeL :=
         | _ => true,
       L.it.filter fun g => is.all (fun | .Interpretation f tps _ _ _ b => (f, tps.length) != g || noAsm L.toSafe b),
       L.ct.filter fun g => match lookup_ctor cs g with
-        | .Ok (.Constructor _ s _) => invOk L.toSafe ss s
+        | .Ok (.Constructor _ s _) => invOk L.toSafe fs ss s
         | _ => true⟩
 
 /-- Removes, `k` times, the names whose bodies aren't of `noAsm` given the others. -/
@@ -429,11 +431,13 @@ theorem noAsmMap_mono (hS : S.Le S') :
     exact ⟨⟨noAsmV_mono hS k h.1.1, noAsmV_mono hS v h.1.2⟩, noAsmMap_mono hS xs h.2⟩
 end
 
-theorem invOk_mono (hS : S.Le S') {ss : List ADTSort} {s : Id}
-    (h : invOk S ss s = true) : invOk S' ss s = true := by
+theorem invOk_mono (hS : S.Le S') {fs : List FunDef} {ss : List ADTSort} {s : Id}
+    (h : invOk S fs ss s = true) : invOk S' fs ss s = true := by
   unfold invOk at h ⊢
   split at h
-  · next h' => exact hS.fn _ h
+  · next h' =>
+    simp only [Bool.and_eq_true] at h ⊢
+    exact ⟨hS.fn _ h.1, h.2⟩
   · first | rfl | (split <;> simp_all)
 
 end Mono

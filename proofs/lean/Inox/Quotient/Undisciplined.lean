@@ -364,7 +364,7 @@ theorem truth {G : Graph} [G.Unfolds] (hO : O.Sound) {z m k : Int} (hm : 2 < m) 
   rw [FMono.ftruthA_leaf _ _ _ _ _ _ rfl, constraint]
   simp [fevalA, feval_listA, env_vars, lookup_var, ha, hv, FMono.leafT]
 
-variable (hT : O.TypingWF prog)
+variable (hT : O.TypingFull prog)
 include hT
 
 /-- The assumption on reads fails, whatever the members that are chosen. -/
@@ -392,7 +392,7 @@ theorem not_readsChosen {ch : Value → Value}
       cases hs h1
       obtain ⟨-, c, env, s, args, h4, h5⟩ := h3
       cases (eq_abs h4).1
-      have h6 := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h5
+      have h6 := hasE_of_type hT.toTypingWF hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h5
       rw [resolveT, erase] at h6
       generalize erase_all (resolveA (env_types env) args) = θ at h6
       rw [prog] at h6
@@ -438,7 +438,7 @@ theorem undisciplined :
 
 /-- The program has function values without the discipline. -/
 theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E) O prog) (· = ·) := fun h => by
-  refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws (fun _ _ _ h => h)
+  refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT.toTypingWF laws (fun _ _ _ h => h)
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
     h (fun _ => rfl) (fun _ => checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl

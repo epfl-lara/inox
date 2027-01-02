@@ -552,7 +552,7 @@ theorem failApp_spec {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
   have hp := List.find?_some hs
   simp only [Bool.and_eq_true] at hp
   obtain ⟨w, hwv⟩ := hval c _ hc
-  have h := (hC 0).2.2 s (List.mem_of_find?_eq_some hs) hp.1 w vs
+  have h := (hC 0).2.2.1 s (List.mem_of_find?_eq_some hs) hp.1 w vs
     (by rw [tysEqB_eq hp.2]; exact .cons (hE _ _ hc w hwv) hvs)
   refine ⟨decide (Fails G O P w vs), ?_, ?_⟩
   · rw [eval_spine _ _ _ rfl]
@@ -610,7 +610,7 @@ theorem lamCode_fails [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
   obtain ⟨b', hb', hbf⟩ := failT_spec hO hty hS hP hcall hh.body hEb htot hwf' hCM (hV' bs hw'.bind)
     (failApp_spec hCM hEb (hV' bs hw'.bind) htot) hft
   refine ⟨b', ?_, by rw [hsub _ hnb, hb']⟩
-  have h := (hC 0).2.2 sF hsF hfail f ws
+  have h := (hC 0).2.2.1 sF hsF hfail f ws
     (by rw [htys]; exact .cons hf (List.forall₂_map_right_iff.mpr hxs))
   rw [eval_spine _ _ _ rfl]
   simp only [List.map_cons]

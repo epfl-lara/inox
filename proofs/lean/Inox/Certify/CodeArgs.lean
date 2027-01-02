@@ -171,12 +171,11 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   let ps := failPairsOf (sigsR r) L.nf
   let V := linkVals R r L J
   let gs' := gs ++ headRefs R r L V ps
-  let call := (codeFailCallT R r L).get
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      call (fun p As u us =>
+      (codeFailTab R r L).call (fun p As u us =>
         codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
-    appFailClauses (dataOf r) (sigsR r) V call
+    appFailClauses (dataOf r) (sigsR r) V (codeFailTab R r L).call
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
       (scriptTerms r)
@@ -191,7 +190,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCallT_get, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
+  simp only [codeArgClauses, codeFailTab_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section
@@ -421,7 +420,7 @@ theorem witValues_ok [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRs
   obtain ⟨n, a, ha⟩ := hfail.1 (by simp [partialFns, InputRead.program, htot])
   have hcl := called_of_app hO hRsp hTW hL (hps p hp).memH (.inr (hps p hp).propH) hpp hg hgk hzv
     (tyBeq_eq _ _ hA0 ▸ hwA) hvh hvk hev hws' hvh' hvks ha
-  simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
+  simp only [__smtx_model_eval, failPair_called hS hw hC (hps p hp).saysFail hcl]
   rfl
 
 theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
@@ -433,7 +432,7 @@ theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO 
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {J : List (SmtTerm × SmtTerm)} (hvals : ValsOk (dataOf r) M (linkVals R r L J).vals)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L))
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailTab R r L).call)
     (hfail : ∀ q ∈ lamCodeFailsOf false R r L,
       q.FailsIn (CodeArgs O R L false) G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail' : ∀ q ∈ lamFailsOf false R r L, LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
@@ -457,7 +456,7 @@ theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO 
       (fun q hq => hfail' q (List.mem_filter.mp hq).1) (fun q => hargs (lamDisp L q)) c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact witValues_ok hO hRsp hTW hty hS hL hw hM.1 hps hws c hc
-  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals hps hcall
+  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals (saysFail_of hps) hcall
       (fun _ h => absurd h List.not_mem_nil) (fun q hq => hfail q (List.mem_filter.mp hq).1)
       (fun p hp _ _ _ _ _ _ h hvs hv hu => (List.mem_append.mp h).elim
         (fun h => codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals (fun C t ht =>

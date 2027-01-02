@@ -25,7 +25,7 @@ truth (`ftruth`). `plowT L n γ pos p p'` checks that where the proposition `p` 
 truth `pos`, the proposition `p'` of the query has it too, from some fuel on: `p'` is a leaf that `L`
 lowers `p` to at that truth, a disjunction or a conjunction of the operands of `p` as a
 disjunction or as a conjunction (`propParts`, which sees an implication as the disjunction of the
-negation of its premise and of its conclusion, and removes double negations), or a negation. As the
+negation of its premise and of its conclusion, and removes double negations), a negation, or a conditional. As the
 connectives of the query read their operands in order, a disjunction that holds needs the operands
 before the one that holds to fail, where those of the input fail, and a conjunction that fails needs
 those before the one that fails to hold: so a disjunction is lowered at `true` where its operands are
@@ -42,7 +42,8 @@ set_option linter.unusedSectionVars false
 mutual
 /-- Whether the proposition `p` of the input, where it has the truth `pos`, is lowered to the
 proposition `p'` of the query, which then has it too: a leaf of `L`, the disjunction or the
-conjunction of the operands of `p` that `propParts` gives, or a negation. -/
+conjunction of the operands of `p` that `propParts` gives, a negation, or a conditional, whose condition is
+lowered at both truths. -/
 def plowT {C : Type} (L : C → Bool → Expr → Expr → Bool) : Nat → C → Bool → Expr → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, γ, pos, p, p' => L γ pos p p' ||
@@ -57,6 +58,10 @@ def plowT {C : Type} (L : C → Bool → Expr → Expr → Bool) : Nat → C →
       else plowTs L n γ false ps qs && plowTs L n γ true ps.dropLast qs.dropLast
     | .PropNot a' => match p with
       | .PropNot a => plowT L n γ (!pos) a a'
+      | _ => false
+    | .PropIf c' a' b' => match p with
+      | .IfExpr c a b | .PropIf c a b =>
+        plowT L n γ true c c' && plowT L n γ false c c' && plowT L n γ pos a a' && plowT L n γ pos b b'
       | _ => false
     | _ => false
 /-- `plowT` of each proposition, at the same truth. -/
@@ -207,7 +212,7 @@ theorem allT_false
 /-- **The lowering of propositions at a truth is sound**: where the proposition of the input has the
 truth `pos`, with some fuel, the one of the query that `plowT` lowers it to has it too, from some
 fuel on, given that the leaves that `L` accepts do. -/
-theorem plowT_sound
+theorem plowT_sound (hO : O.Sound) (hA : Inox.FLocal.ALocal A)
     (hL : ∀ pos e e', L γ pos e e' = true → ftruthA A Gs O P f env e = .Ok pos →
       EvAt (fun m => ftruth G O Pq m env' e') pos) :
     ∀ n pos p p', plowT L n γ pos p p' = true → ftruthA A Gs O P f env p = .Ok pos →
@@ -264,6 +269,33 @@ theorem plowT_sound
           exact ⟨N, fun m hm => by beta_reduce; rw [ftruthA, hN m hm]; simp⟩
         · cases hp
         · cases hp
+      · cases h
+    · next c' a' b' =>
+      have hif : ∀ {c a b : Expr}, (∃ t, ftruthA A Gs O P f env c = .Ok t ∧
+            ftruthA A Gs O P f env (if t then a else b) = .Ok pos) →
+          (plowT L n γ true c c' && plowT L n γ false c c' && plowT L n γ pos a a' && plowT L n γ pos b b') = true →
+          EvAt (fun m => ftruth G O Pq m env' (.PropIf c' a' b')) pos := by
+        rintro c a b ⟨t, hc, hb⟩ h
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+        obtain ⟨N, hN⟩ : EvAt (fun m => ftruth G O Pq m env' c') t := by
+          cases t
+          · exact ih false c c' h2 hc
+          · exact ih true c c' h1 hc
+        obtain ⟨N', hN'⟩ : EvAt (fun m => ftruth G O Pq m env' (if t then a' else b')) pos := by
+          cases t
+          · exact ih pos b b' h4 (by simpa using hb)
+          · exact ih pos a a' h3 (by simpa using hb)
+        refine ⟨max N N', fun m hm => ?_⟩
+        have e1 := hN m (by omega)
+        have e2 := hN' m (by omega)
+        beta_reduce at e1 e2 ⊢
+        rw [ftruthA, e1]
+        cases t <;> simpa using e2
+      split at h
+      · obtain ⟨t, hc, hb⟩ := Inox.Joined.ftruth_ite hO hA hp
+        exact hif ⟨t, ftruth_of_boolA hc, hb⟩ h
+      · exact hif (Inox.Joined.ftruth_propIf hp) h
       · cases h
     · cases h
 

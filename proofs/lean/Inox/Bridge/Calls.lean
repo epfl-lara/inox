@@ -242,18 +242,57 @@ theorem SRes.not_fail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S 
   · exact absurd h (hF.no_call _ _ _ _)
   · rw [hF.2.2.2.1] at happ; cases happ
 
+theorem SRes.not_callFails {G : Graph} {O : Oracle} {P : Program} {D : List Data} {s s' : Sig} {n : Int}
+    {vs : List Value} {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
+    (h : SRes G O P n s vs v) : ¬ CallFails G O P D s s' := fun hf => by
+  rcases h with ⟨-, h⟩ | ⟨ha, -⟩
+  · exact hf.2.2.2.2.2.2 _ _ _ _ hvs h
+  · rw [hf.2.2.2.1] at ha; cases ha
+
+open Classical in
+/-- The interpretation of the functions of `S` that say where the calls of others have no value
+(`CallFails`): whether these have none at arguments whose SMT values are `ws` (`NoCall`). Otherwise, `I`. -/
+noncomputable def callFailInterp (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (d : Def) (ws : List SmtValue) (I : SmtValue) : SmtValue :=
+  if ∃ s ∈ S, ∃ s' ∈ S, CallFails G O P D s s' ∧ s.toDef D = d then
+    .Boolean (decide (∃ s ∈ S, ∃ s' ∈ S, CallFails G O P D s s' ∧ s.toDef D = d ∧
+      ∃ vs, ws = vs.map (trV D) ∧ NoCall G O P D s' vs))
+  else I
+
+theorem callFailInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+    {s s' : Sig} (hs : s ∈ S) (hs' : s' ∈ S) (hf : CallFails G O P D s s') (vs : List Value) (I : SmtValue) :
+    callFailInterp G O P D S (s.toDef D) (vs.map (trV D)) I = .Boolean (decide (NoCall G O P D s' vs)) := by
+  rw [callFailInterp, ite_eq_left ⟨s, hs, s', hs', hf, rfl⟩, Smtm.SmtValue.Boolean.injEq]
+  refine decide_eq_decide.mpr ⟨?_, fun h => ⟨s, hs, s', hs', hf, rfl, vs, rfl, h⟩⟩
+  rintro ⟨t, ht, t', ht', hf', hd, us, hus, h⟩
+  have := sig_eq_of_name hS.nodup ht hs (nm_inj (congrArg Def.name hd))
+  subst this
+  have := sig_eq_of_name hS.nodup ht' hs' (Option.some.inj (hf'.1.symm.trans hf.1))
+  subst this
+  exact fun ws n tenv v hws hm => h ws n tenv v hws (hus.symm.trans hm)
+
+theorem callFailInterp_other {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+    {s : Sig} (hs : s ∈ S) (hf : ∀ s', ¬ CallFails G O P D s s') (ws : List SmtValue) (I : SmtValue) :
+    callFailInterp G O P D S (s.toDef D) ws I = I := by
+  rw [callFailInterp, ite_eq_right]
+  rintro ⟨t, ht, t', -, hf', hd⟩
+  have := sig_eq_of_name hS.nodup ht hs (nm_inj (congrArg Def.name hd))
+  subst this
+  exact hf _ hf'
+
 open Classical in
 /-- The interpretation of the functions of `S` that say where the applications of function values
 fail: whether the application of a function value to arguments whose SMT values are `ws` has no
 value (`Fails`). The coding makes it the same for the function values and arguments of the same
-SMT values (`FailSig`). Otherwise, `I`. -/
+SMT values (`FailSig`). That of those that say where calls have no value is `callFailInterp`.
+Otherwise, `I`. -/
 noncomputable def failInterp (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (d : Def) (ws : List SmtValue) (I : SmtValue) : SmtValue :=
   if ∃ s ∈ S, s.fail = true ∧ s.toDef D = d then
     .Boolean (decide ¬ ∃ s ∈ S, ∃ f vs, s.toDef D = d ∧
       List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) ∧ ws = (f :: vs).map (trV D) ∧
       ¬ Fails G O P f vs)
-  else I
+  else callFailInterp G O P D S d ws I
 
 theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
     {s : Sig} (hs : s ∈ S) (hfl : s.fail = true) (hF : FailSig G O P D s) {f : Value}
@@ -269,15 +308,20 @@ theorem failInterp_fail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (h
   subst this
   exact hF.2.2.2.2 f' vs' f vs hvs' hvs hm.symm hnf hfa
 
-theorem failInterp_other {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+theorem failInterp_noFail {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
     {s : Sig} (hs : s ∈ S) (hfl : s.fail = false) (ws : List SmtValue) (I : SmtValue) :
-    failInterp G O P D S (s.toDef D) ws I = I := by
+    failInterp G O P D S (s.toDef D) ws I = callFailInterp G O P D S (s.toDef D) ws I := by
   have h1 : ¬ ∃ s' ∈ S, s'.fail = true ∧ s'.toDef D = s.toDef D := by
     rintro ⟨s', hs', hf', hd⟩
     have := sig_eq_of_name hS.nodup hs' hs (nm_inj (congrArg Def.name hd))
     subst this
     rw [hfl] at hf'; cases hf'
   simp only [failInterp, h1, ↓reduceIte]
+
+theorem failInterp_other {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : SigOk D S)
+    {s : Sig} (hs : s ∈ S) (hfl : s.fail = false) (hf : ∀ s', ¬ CallFails G O P D s s') (ws : List SmtValue)
+    (I : SmtValue) : failInterp G O P D S (s.toDef D) ws I = I :=
+  (failInterp_noFail hS hs hfl ws I).trans (callFailInterp_other hS hs hf ws I)
 
 open Classical in
 /-- The interpretation of the functions of `S` by their calls: the value of a call with some fuel
@@ -317,7 +361,7 @@ theorem interpAt_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hS : 
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (hc : SRes G O P n s vs v) :
     interpAt G O P D S n (s.toDef D) (vs.map (trV D)) = trV D v := by
-  rw [interpAt, failInterp_other hS hs (hc.not_fail hP hs)]
+  rw [interpAt, failInterp_other hS hs (hc.not_fail hP hs) fun _ => hc.not_callFails hvs]
   have h : ∃ v, ∃ s' ∈ S, ∃ vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
       SRes G O P n s' vs' v :=
@@ -335,7 +379,7 @@ theorem interpOf_eq {G : Graph} {O : Oracle} {P : Program} {S : List Sig} (hO : 
     {v : Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (hc : SRes G O P n s vs v) :
     interpOf G O P D S (s.toDef D) (vs.map (trV D)) = trV D v := by
-  rw [interpOf, failInterp_other hS hs (hc.not_fail hP hs)]
+  rw [interpOf, failInterp_other hS hs (hc.not_fail hP hs) fun _ => hc.not_callFails hvs]
   have h : ∃ v, ∃ s' ∈ S, ∃ n vs', (s'.toDef D) = (s.toDef D) ∧
       List.Forall₂ (HasV D) vs' (s'.params.map Prod.snd) ∧ vs.map (trV D) = vs'.map (trV D) ∧
       SRes G O P n s' vs' v :=
@@ -503,10 +547,16 @@ theorem callsOk_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hIn : ∀ s ∈ S, ∀ vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
       SRes G O P n s vs v → I (s.toDef D) (vs.map (trV D)) = trV D v)
     (hIf : ∀ s ∈ S, s.fail = true → ∀ f vs, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
-      I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs))) :
+      I (s.toDef D) ((f :: vs).map (trV D)) = .Boolean (decide (Fails G O P f vs)))
+    (hIc : ∀ s ∈ S, ∀ s' ∈ S, CallFails G O P D s s' → ∀ vs,
+      I (s.toDef D) (vs.map (trV D)) = .Boolean (decide (NoCall G O P D s' vs))) :
     CallsOk G O P D S n (Model.star (defs D S) I M0 cd N) := by
   refine ⟨fun s hs hp tenv vs v hvs hc => ?_, fun s hs happ f vs v hvs hc => ?_,
-    fun s hs hfl f vs hvs => ?_⟩
+    fun s hs hfl f vs hvs => ?_, fun s hs s' hs' hf vs hvs => ?_⟩
+  rotate_left 3
+  · have hv : HasV D (.BoolV (decide (NoCall G O P D s' vs))) s.ret := by
+      rw [hf.2.1]; trivial
+    exact star_apply hS I M0 N cd hs hvs hv (hIc s hs s' hs' hf vs)
   rotate_left 2
   · have hv : HasV D (.BoolV (decide (Fails G O P f vs))) s.ret := by
       rw [(hP.fails s hs hfl).1]; trivial
@@ -682,7 +732,7 @@ theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s
   refine ⟨wf_setConsts hw (typed_bindValues (typed_map hS.data _ hvs)), ?_, ?_⟩
   · intro m hcalls
     refine ⟨fun s' hs' tenv us u hus hu => ?_, fun s' hs' happ f us u hus hu => ?_,
-      fun s' hs' hfl f us hus => ?_⟩
+      fun s' hs' hfl f us hus => ?_, fun s' hs' t ht hf us hus => ?_⟩
     · have := hcalls.1 s' hs' tenv us u hus hu
       simp only [__smtx_model_eval] at this ⊢
       rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
@@ -691,7 +741,11 @@ theorem bound_model' (hS : SigOk D S) {s : Sig} (hfr : ∀ p ∈ s.params, ∀ s
       simp only [__smtx_model_eval] at this ⊢
       rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
       exact this
-    · have := hcalls.2.2 s' hs' hfl f us hus
+    · have := hcalls.2.2.1 s' hs' hfl f us hus
+      simp only [__smtx_model_eval] at this ⊢
+      rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
+      exact this
+    · have := hcalls.2.2.2 s' hs' t ht hf us hus
       simp only [__smtx_model_eval] at this ⊢
       rw [applyAll_setConsts, lookup_setConsts, hσ s' hs']
       exact this
@@ -788,7 +842,9 @@ theorem call_congr [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     have hcalls : CallsOk G O P D S (n - 1)
         (Model.star (defs D S) (interpAt G O P D S (n - 1)) M0 cd N) :=
       callsOk_of hO hty hS hP _ M0 N cd (n - 1) (fun s hs vs v hvs hc => interpAt_eq hS hP ih hs hvs hc)
-        fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
+        (fun s hs hfl f vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _)
+        fun s hs s' hs' hf vs => (failInterp_noFail hS hs hf.2.2.2.2.1 _ _).trans
+          (callFailInterp_fail hS hs hs' hf vs _)
     rcases hP.np hs hp with ⟨-, ⟨ws, body, hlook, hbty⟩ | ⟨g, hg, hgT⟩ | hfl⟩ | ha
     rotate_left 2
     · exact absurd hc (hfl.no_call _ _ _ _)
@@ -807,7 +863,9 @@ theorem callsOk_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     CallsOk G O P D S n (Model.star (defs D S) (interpOf G O P D S) M0 cd N) :=
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc =>
     interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
-    fun s hs hfl _f _vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
+    (fun s hs hfl _f _vs hvs => failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _)
+    fun _ hs _ hs' hf vs => (failInterp_noFail hS hs hf.2.2.2.2.1 _ _).trans
+      (callFailInterp_fail hS hs hs' hf vs _)
 
 omit [FunTyping] [FunCodes] in
 /-- As many values as names are bound to them. -/

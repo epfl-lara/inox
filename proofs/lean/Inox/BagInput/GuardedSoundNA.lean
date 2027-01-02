@@ -25,48 +25,21 @@ program and that of the stand-ins compare values alike. -/
 theorem interpsTypedAt_collsNA {O : Oracle} (hO : O.Sound) {R : InputRead}
     [EvalAdmits (Ask.collsNA O (standInProgram R)) (standInProgram R)]
     (hEq : EqAlike O (standInProgram R) R.program) (hIN : InterpsNA R.program) (hid : InterpsDeclared R)
-    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
+    (hit : InputRead.InterpsTyped O R) :
     ∀ qa n, InterpsTypedAt (Ask.collsNA O (standInProgram R)) (standInProgram R) (O.withAnswers qa) R.program n :=
   interpsTypedAt_standIn hO (collsIn_collsNA_with hO hEq)
-    (fun _ _ _ _ _ _ _ _ _ _ hl => lamsOk_collsNA (hIN _ _ _ _ _ _ _ _ hl)) hid hit hL
-
-/-- The bodies of pure expressions come to no assumption: `pure_expr` is false at assumptions. -/
-theorem asmsOk_of_pure {ss : List ADTSort} : ∀ s, ∀ e : Expr, sizeOf e < s → pure_expr ss e = true →
-    AsmsOk (fun _ => False) e := by
-  intro s
-  induction s with
-  | zero => intro e hs; omega
-  | succ s ih =>
-    intro e hs h
-    cases e
-    case PropAssume => simp [pure_expr] at h
-    case Let x v b =>
-      unfold AsmsOk
-      simp only [pure_expr, Bool.and_eq_true] at h
-      simp at hs
-      exact ⟨ih v (by omega) h.1, ih b (by omega) h.2⟩
-    case Lambda ps b =>
-      unfold AsmsOk
-      simp only [pure_expr, Bool.and_eq_true] at h
-      simp at hs
-      exact ih b (by omega) h.2
-    all_goals
-      unfold AsmsOk
-      intro a ha
-      exact ih a (by have := sizeOf_valKid ha; omega) (pure_kid h ha)
+    (fun _ _ _ _ _ _ _ _ _ _ hl => lamsOk_collsNA (hIN _ _ _ _ _ _ _ _ hl)) hid hit
 
 /-- The bodies of pure interpretations come to no assumption. -/
-theorem interpsNA_of_pure {P : Program} (h : InterpsPure P) : InterpsNA P := by
-  intro f ts f' us ps pts r body hl
-  obtain ⟨hm, -⟩ := lookup_interpretation_mem hl
-  exact asmsOk_of_pure _ body (Nat.lt_succ_self _) (h _ _ _ _ _ _ hm).1
+theorem interpsNA_of_pure {P : Program} (h : InterpsPure P) : InterpsNA P :=
+  (InterpsPure.noAsm h).na
 
 /-- **`hq_guarded` with the parts that don't depend on the guards**: the evaluation in the program of the stand-ins of
-no interpretations, its collections, and the typings of the interpretations, which are pure. -/
+no interpretations, its collections, and the typings of the interpretations, which come to no assumption. -/
 theorem hq_guarded_na {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : InputRead} {is is' : List Interpretation}
     (hqk : queryGuardOk R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hNA : InterpsNoAsm ({ R0 with interps := is } : InputRead).program)
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
     (hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program)
@@ -96,6 +69,6 @@ theorem hq_guarded_na {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {R0 : Input
     evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
   exact hq_guarded hO hTA hqk hsne hid hit hU hTWF hAd
     (fun qa => collsIn_collsNA_at rfl rfl hO (Oracle.soundRest_withAnswers hO.toSoundRest qa).unguarded hEq)
-    (interpsTypedAt_collsNA hO hEq (interpsNA_of_pure hIP) hid hit hL) hI hI' hpa
+    (interpsTypedAt_collsNA hO hEq hNA.na hid hit) hI hI' hpa
 
 end Inox.BagInput

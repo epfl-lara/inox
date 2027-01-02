@@ -793,11 +793,9 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       let es' ← argsAt (rec Γ) es ks
       pure (.FunctionInvocation g [] es', k)
     | none => match S.gfuns f with
-      | some (g, ks, k) =>
-        if k.primLike && ks.all LK.primLike then do
-          let es' ← argsAt (rec Γ) es ks
-          pure (.FunctionInvocation g [] es', k)
-        else none
+      | some (g, ks, k) => do
+        let es' ← argsAt (rec Γ) es ks
+        pure (.FunctionInvocation g [] es', k)
       | none => match es with
         | [a] => (S.instsAt (rec Γ a) f).findSome? fun s => match S.reads f s with
           | some (f', k) => un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') k

@@ -578,6 +578,52 @@ theorem ctx_vars_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f
   simp only [ctx_vars]
   exact decide_eq_decide.2 (vars_pair (fun o => is_some_type o) h hc)
 
+/-- Whether the type of a variable in a context, if any, is declared. -/
+def capDeclared (ss : List ADTSort) : Option Ty → Bool
+  | some t => declared_type ss (erase t)
+  | none => true
+
+theorem free_ctx_declared (ss : List ADTSort) (e : Expr) (ctx : List Param) : ∀ rest : List Param,
+    declared_params ss (free_ctx e ctx rest) = true ↔
+      ∀ x t, Param.Param x t ∈ rest → occurs_free x e = true → capDeclared ss (ctx_type ctx x) = true
+  | [] => by simp [free_ctx, declared_params]
+  | .Param y t :: rest => by
+    have ih := free_ctx_declared ss e ctx rest
+    simp only [free_ctx]
+    cases hy : occurs_free y e <;> cases hc : ctx_type ctx y <;>
+      simp [declared_params, ih, capDeclared, hy, hc, or_imp, forall_and]
+
+theorem ctx_type_mem_param : ∀ {ctx : List Param} {x : Id} {t : Ty}, ctx_type ctx x = some t →
+    Param.Param x t ∈ ctx
+  | [], _, _, h => by simp [ctx_type] at h
+  | .Param y u :: ctx, x, t, h => by
+    simp only [ctx_type] at h
+    split at h
+    · next hx => cases h; subst hx; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ctx_type_mem_param h)
+
+/-- A lambda captures variables of declared types in a context, as `free_ctx` says. -/
+theorem free_ctx_declared_self (ss : List ADTSort) (e : Expr) (ctx : List Param) :
+    declared_params ss (free_ctx e ctx ctx) = true ↔
+      ∀ z, ((!(occurs_free z e)) || capDeclared ss (ctx_type ctx z)) = true := by
+  rw [free_ctx_declared]
+  constructor
+  · intro H z
+    cases hz : occurs_free z e
+    · rfl
+    · cases hc : ctx_type ctx z with
+      | none => rfl
+      | some t => simpa [hc] using H z t (ctx_type_mem_param hc) hz
+  · intro H x _ _ hx
+    simpa [hx] using H x
+
+/-- Matching lambdas capture variables of declared types alike, in related contexts. -/
+theorem free_ctx_pair {tys1 tys2 : List TypeBinding} {rho ps : List IdPair} {e f : Expr} {c1 c2 : List Param}
+    (ss : List ADTSort) (h : pair_expr tys1 tys2 rho e f = some ps) (hc : CRel rho ps c1 c2) :
+    declared_params ss (free_ctx e c1 c1) = declared_params ss (free_ctx f c2 c2) := by
+  rw [Bool.eq_iff_iff, free_ctx_declared_self, free_ctx_declared_self]
+  exact vars_pair (capDeclared ss) h hc
+
 theorem eq_vars_pair {tys1 tys2 : List TypeBinding} (cs : List Constructor) (ss : List ADTSort) {rho ps : List IdPair}
     {e f : Expr} {c1 c2 : List Param} (h : pair_expr tys1 tys2 rho e f = some ps) (hc : CRel rho ps c1 c2) :
     eq_vars cs ss c1 e = eq_vars cs ss c2 f := by
@@ -626,12 +672,24 @@ theorem subPair_nil (_hO : O.SoundRest) (sub : List Param) : SubPair [] [] sub s
 
 section
 variable (P : Program) (gt : List Inst) {ta tb : List TypeBinding} {sub1 sub2 : List Param}
-  (HS : SubPair ta tb sub1 sub2)
+  (HS : SubPair ta tb sub1 sub2) (E F : Expr → Prop) (same : Prop)
+  (HA : ∀ p q rho ps c1 c2, E p → F q → (same → p = q ∧ Diag rho) → pair_expr ta tb rho p q = some ps →
+    CRel rho ps c1 c2 → assumed_at gt sub1 c1 p = assumed_at gt sub2 c2 q)
 
 /-- A pair of some of the matches is one of all of them. -/
 macro "mem_tac" : tactic => `(tactic| first
   | assumption
   | (simp only [List.mem_append, List.nil_append, List.append_nil, List.append_assoc] at *; simp_all))
+
+set_option hygiene false in
+/-- What an expression assumes, one of which it is a part does. -/
+macro "sub_asm" : tactic => `(tactic| first
+  | (intro q hq; exact hE q (by simp [assumes, hq]))
+  | (intro q hq; exact hF q (by simp [assumes, hq])))
+
+set_option hygiene false in
+/-- The parts of equal expressions are equal. -/
+macro "sub_same" : tactic => `(tactic| (intro hs'; have hs0 := hsame hs'; simp_all))
 
 set_option hygiene false in
 open Lean Elab Tactic Meta in
@@ -643,8 +701,8 @@ elab "pair_rw" : tactic => withMainContext do
     let some (_, lhs, _) := ty.eq? | continue
     let fv ← Term.exprToSyntax (mkFVar ldecl.fvarId)
     if lhs.isAppOfArity ``Inox.Semantics.pair_expr 5 then
-      try evalTactic (← `(tactic| simp only [IHE _ (by omega) _ _ _ c1 c2 $fv
-        (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
+      try evalTactic (← `(tactic| simp only [IHE _ (by omega) _ _ _ c1 c2 (by sub_asm) (by sub_asm)
+        (by sub_same) $fv (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
       try evalTactic (← `(tactic| simp only [is_error_pair $fv])) catch _ => pure ()
       try evalTactic (← `(tactic| simp only [ctx_vars_pair $fv (CRel.mono hc (fun q hq => by mem_tac))]))
         catch _ => pure ()
@@ -653,10 +711,10 @@ elab "pair_rw" : tactic => withMainContext do
     else if lhs.isAppOfArity ``Inox.Semantics.pair_var 3 then
       try evalTactic (← `(tactic| simp only [hc _ _ _ $fv (fun q hq => by mem_tac)])) catch _ => pure ()
     else if lhs.isAppOfArity ``Inox.Semantics.pair_exprs 5 then
-      try evalTactic (← `(tactic| simp only [IHL _ (by omega) _ _ $fv c1 c2
+      try evalTactic (← `(tactic| simp only [IHL _ (by omega) _ _ (by sub_asm) (by sub_asm) (by sub_same) $fv c1 c2
         (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
     else if lhs.isAppOfArity ``Inox.Semantics.pair_entries 5 then
-      try evalTactic (← `(tactic| simp only [IHP _ (by omega) _ _ $fv c1 c2
+      try evalTactic (← `(tactic| simp only [IHP _ (by omega) _ _ (by sub_asm) (by sub_asm) (by sub_same) $fv c1 c2
         (CRel.mono hc (fun q hq => by mem_tac))])) catch _ => pure ()
     else if lhs.isAppOfArity ``Inox.Semantics.pair_type 5 then
       try evalTactic (← `(tactic| simp only [HS _ _ _ _ $fv])) catch _ => pure ()
@@ -665,29 +723,40 @@ elab "pair_rw" : tactic => withMainContext do
       try evalTactic (← `(tactic| simp only [HS.types _ _ _ _ $fv])) catch _ => pure ()
       try evalTactic (← `(tactic| rw [HS.types _ _ _ _ $fv])) catch _ => pure ()
 
-include HS in
+theorem Diag.binds : ∀ (ps : List Param) {rho : List IdPair}, Diag rho → Diag (bind_pairs ps ps rho)
+  | [], _, h => by simpa [bind_pairs] using h
+  | .Param x _ :: ps, _, h => by
+    simp only [bind_pairs]
+    intro a b hm
+    rcases List.mem_cons.1 hm with h' | h'
+    · cases h'; rfl
+    · exact Diag.binds ps h a b h'
+
+include HS HA in
 set_option maxHeartbeats 8000000 in
 /-- Matching expressions have one type, in contexts that give the variables that the match pairs
-the same types. -/
+the same types, where the matching propositions that they assume are instances of `gt` alike. -/
 theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1 c2,
+    (∀ q, assumes q e = true → E q) → (∀ q, assumes q f = true → F q) → (same → e = f ∧ Diag rho) →
     pair_expr ta tb rho e f = some ps → CRel rho ps c1 c2 →
       type_of P gt sub1 c1 e = type_of P gt sub2 c2 f := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s IHE =>
-    intro e hs f rho ps c1 c2 h hc
-    have IHL : ∀ es : List Expr, sizeOf es < s → ∀ fs xs, pair_exprs ta tb rho es fs = some xs →
+    intro e hs f rho ps c1 c2 hE hF hsame h hc
+    have IHL : ∀ es : List Expr, sizeOf es < s → ∀ fs xs, (∀ q, list_assumes q es = true → E q) →
+        (∀ q, list_assumes q fs = true → F q) → (same → es = fs ∧ Diag rho) → pair_exprs ta tb rho es fs = some xs →
         ∀ c1 c2, CRel rho xs c1 c2 → type_of_list P gt sub1 c1 es = type_of_list P gt sub2 c2 fs := by
       intro es
       induction es with
       | nil =>
-        intro _ fs xs h c1 c2 _
+        intro _ fs xs _ _ _ h c1 c2 _
         cases fs
         · simp [type_of_list]
         · simp [pair_exprs] at h
       | cons a es ihl =>
-        intro hes fs xs h c1 c2 hc
+        intro hes fs xs hE hF hsame h c1 c2 hc
         cases fs with
         | nil => simp [pair_exprs] at h
         | cons b fs =>
@@ -695,20 +764,25 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
           obtain ⟨xs1, ys1, h1, h2, rfl⟩ := h
           simp only [List.cons.sizeOf_spec] at hes
           simp only [type_of_list,
-            IHE a (by omega) b rho xs1 c1 c2 h1 (hc.mono fun q hq => by simp [hq]),
-            ihl (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq])]
-    have IHP : ∀ es : List ExprPair, sizeOf es < s → ∀ fs xs, pair_entries ta tb rho es fs = some xs →
+            IHE a (by omega) b rho xs1 c1 c2 (fun q hq => hE q (by simp [list_assumes, hq]))
+              (fun q hq => hF q (by simp [list_assumes, hq])) (fun hs' => ⟨(by simpa using (hsame hs').1 : a = b ∧ es = fs).1, (hsame hs').2⟩) h1
+              (hc.mono fun q hq => by simp [hq]),
+            ihl (by omega) fs ys1 (fun q hq => hE q (by simp [list_assumes, hq]))
+              (fun q hq => hF q (by simp [list_assumes, hq]))
+              (fun hs' => ⟨(by simpa using (hsame hs').1 : a = b ∧ es = fs).2, (hsame hs').2⟩) h2 c1 c2 (hc.mono fun q hq => by simp [hq])]
+    have IHP : ∀ es : List ExprPair, sizeOf es < s → ∀ fs xs, (∀ q, pairs_assume q es = true → E q) →
+        (∀ q, pairs_assume q fs = true → F q) → (same → es = fs ∧ Diag rho) → pair_entries ta tb rho es fs = some xs →
         ∀ c1 c2, CRel rho xs c1 c2 → ∀ k v,
           type_of_pairs P gt sub1 c1 k v es = type_of_pairs P gt sub2 c2 k v fs := by
       intro es
       induction es with
       | nil =>
-        intro _ fs xs h c1 c2 _ k v
+        intro _ fs xs _ _ _ h c1 c2 _ k v
         cases fs
         · simp [type_of_pairs]
         · simp [pair_entries] at h
       | cons p es ihp =>
-        intro hes fs xs h c1 c2 hc k v
+        intro hes fs xs hE hF hsame h c1 c2 hc k v
         obtain ⟨a, b⟩ := p
         cases fs with
         | nil => simp [pair_entries] at h
@@ -717,10 +791,16 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
           simp only [pair_entries, join_iff] at h
           obtain ⟨xs1, ys1, ⟨xa, xb, ha, hb, rfl⟩, h2, rfl⟩ := h
           simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hes
+          have hs1 : same → (a = a' ∧ b = b') ∧ es = fs := fun hs' => by simpa using (hsame hs').1
           simp only [type_of_pairs,
-            IHE a (by omega) a' rho xa c1 c2 ha (hc.mono fun q hq => by simp [hq]),
-            IHE b (by omega) b' rho xb c1 c2 hb (hc.mono fun q hq => by simp [hq]),
-            ihp (by omega) fs ys1 h2 c1 c2 (hc.mono fun q hq => by simp [hq]) k v]
+            IHE a (by omega) a' rho xa c1 c2 (fun q hq => hE q (by simp [pairs_assume, hq]))
+              (fun q hq => hF q (by simp [pairs_assume, hq])) (fun hs' => ⟨(hs1 hs').1.1, (hsame hs').2⟩) ha
+              (hc.mono fun q hq => by simp [hq]),
+            IHE b (by omega) b' rho xb c1 c2 (fun q hq => hE q (by simp [pairs_assume, hq]))
+              (fun q hq => hF q (by simp [pairs_assume, hq])) (fun hs' => ⟨(hs1 hs').1.2, (hsame hs').2⟩) hb
+              (hc.mono fun q hq => by simp [hq]),
+            ihp (by omega) fs ys1 (fun q hq => hE q (by simp [pairs_assume, hq]))
+              (fun q hq => hF q (by simp [pairs_assume, hq])) (fun hs' => ⟨(hs1 hs').2, (hsame hs').2⟩) h2 c1 c2 (hc.mono fun q hq => by simp [hq]) k v]
     have h0 := h
     cases e <;> (simp at hs) <;> unfold pair_expr at h <;> (split at h) <;> (try (cases h; done))
     all_goals (try simp only [join_iff, pairs_if_iff, decide_eq_true_eq, Option.some.injEq] at h)
@@ -730,19 +810,70 @@ theorem type_of_pair_all : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ f rho ps c1
     all_goals dsimp only
     all_goals pair_rw
     all_goals first
-      | (rw [IHP _ (by omega) _ _ ‹pair_entries _ _ _ _ _ = some _› c1 c2
+      | (rename_i hp _
+         rw [HA _ _ _ _ c1 c2 (hE _ (by simp [assumes])) (hF _ (by simp [assumes])) (by sub_same) hp
+          (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
+      | (have hp := ‹pair_entries _ _ _ _ _ = some _›
+         rw [IHP _ (by omega) _ _ (by sub_asm) (by sub_asm) (by sub_same) hp c1 c2
           (CRel.mono hc fun q hq => List.mem_append_left _ hq)])
       | (split
          · rename_i t _
-           exact IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (IdPair.IdPair _ _ :: _) _ _ = some _›
+           exact IHE _ (by omega) _ _ _ _ _ (by sub_asm) (by sub_asm)
+             (fun hs' => by
+               have hs0 := hsame hs'
+               simp only [Expr.Let.injEq] at hs0
+               obtain ⟨⟨rfl, rfl, rfl⟩, hd⟩ := hs0
+               refine ⟨rfl, fun a b hm => ?_⟩
+               rcases List.mem_cons.1 hm with h' | h'
+               · cases h'; rfl
+               · exact hd a b h') ‹pair_expr _ _ (IdPair.IdPair _ _ :: _) _ _ = some _›
              (CRel.cons (CRel.mono hc fun q hq => List.mem_append_right _ hq) _ _ t)
          · rfl)
-      | (rw [HS.params _ _ _ _ ‹pair_params _ _ _ _ _ = some _›,
-            IHE _ (by omega) _ _ _ _ _ ‹pair_expr _ _ (bind_pairs _ _ _) _ _ = some _›
-              (CRel.binds _ _ _ (pair_params_length ‹pair_params _ _ _ _ _ = some _›)
+      | (have hp := ‹pair_params _ _ _ _ _ = some _›
+         have hb := ‹pair_expr _ _ (bind_pairs _ _ _) _ _ = some _›
+         rw [HS.params _ _ _ _ hp,
+            IHE _ (by omega) _ _ _ _ _ (by sub_asm) (by sub_asm)
+              (fun hs' => by
+                have hs0 := hsame hs'
+                simp only [Expr.Lambda.injEq] at hs0
+                obtain ⟨⟨rfl, rfl⟩, hd⟩ := hs0
+                exact ⟨rfl, Diag.binds _ hd⟩) hb
+              (CRel.binds _ _ _ (pair_params_length hp)
                 (by simp [erase_all_length', subst_types_length, param_types_length,
-                  pair_params_length ‹pair_params _ _ _ _ _ = some _›])
-                (CRel.mono hc fun q hq => List.mem_append_right _ hq))])
+                  pair_params_length hp])
+                (CRel.mono hc fun q hq => List.mem_append_right _ hq))]
+         rw [free_ctx_pair _ h0 hc])
+
+theorem pair_var_diag : ∀ {rho : List IdPair}, Diag rho → ∀ {x y : Id} {qs : List IdPair},
+    pair_var rho x y = some qs → (∀ q ∈ qs, Diag [q]) → x = y
+  | [], _, x, y, qs, h, hq => by
+    simp only [pair_var, Option.some.injEq] at h
+    subst h
+    exact hq _ List.mem_cons_self x y List.mem_cons_self
+  | .IdPair a b :: rho, hd, x, y, qs, h, hq => by
+    simp only [pair_var] at h
+    split at h
+    · rename_i hx
+      obtain ⟨hy, -⟩ := pairs_if_some h
+      simp only [decide_eq_true_eq] at hy
+      rw [hx, hy]; exact hd a b List.mem_cons_self
+    · split at h
+      · cases h
+      · exact pair_var_diag (fun a b h => hd a b (List.mem_cons_of_mem _ h)) h hq
+
+/-- Whether an assumption is an instance reads only the types of its free variables. -/
+theorem assumed_at_ctx_congr {sub : List Param} {p : Expr} {c1 c2 : List Param}
+    (h : ∀ x, occurs_free x p = true → ctx_type c1 x = ctx_type c2 x) :
+    ∀ {gt : List Inst}, assumed_at gt sub c1 p = assumed_at gt sub c2 p
+  | [] => rfl
+  | i :: gt => by
+    have e : ∀ c, same_ctx c c1 p = same_ctx c c2 p := fun c => by
+      unfold same_ctx
+      refine decide_eq_decide.2 (forall_congr' fun z => ?_)
+      cases hz : occurs_free z p with
+      | false => simp
+      | true => rw [h z hz]
+    simp only [assumed_at, assumed_at_ctx_congr h (gt := gt), e]
 
 /-- The type of an expression reads only the types of its free variables. -/
 theorem type_of_ctx_congr (hO : O.SoundRest) (sub : List Param) (e : Expr) (c1 c2 : List Param)
@@ -750,7 +881,20 @@ theorem type_of_ctx_congr (hO : O.SoundRest) (sub : List Param) (e : Expr) (c1 c
     type_of P gt sub c1 e = type_of P gt sub c2 e := by
   obtain ⟨ps, hps, hd⟩ := refl_expr (tys1 := []) (tys2 := []) (fun x => by
     simp [pair_type, bound, lookup_type, pair_shape]) Diag.nil e
-  refine type_of_pair_all P gt (subPair_nil hO sub) _ e (Nat.lt_succ_self _) e [] ps c1 c2 hps ?_
+  refine type_of_pair_all P gt (subPair_nil hO sub) (fun _ => True) (fun _ => True) True ?_ _ e
+    (Nat.lt_succ_self _) e [] ps c1 c2 (fun _ _ => trivial) (fun _ _ => trivial)
+    (fun _ => ⟨rfl, Diag.nil⟩) hps ?_
+  · intro p q rho ps c1 c2 _ _ hpq hp hc
+    obtain ⟨rfl, hdr⟩ := hpq trivial
+    obtain ⟨ps', hp', hd'⟩ := refl_expr (tys1 := []) (tys2 := []) (fun x => by
+      simp [pair_type, bound, lookup_type, pair_shape]) hdr p
+    rw [hp] at hp'; cases hp'
+    refine assumed_at_ctx_congr fun x hx => ?_
+    obtain ⟨y, qs, hq, hm, -⟩ := (cv_expr hp).1 x hx
+    have hxy : x = y := pair_var_diag hdr hq fun q hq a b hab => by
+      cases List.mem_singleton.1 hab; exact hd' _ _ (hm _ hq)
+    subst hxy
+    exact hc x x qs hq hm
   intro x y qs hq hm
   simp only [pair_var] at hq
   cases hq

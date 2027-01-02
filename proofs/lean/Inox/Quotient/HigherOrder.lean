@@ -46,7 +46,7 @@ theorem erase_resolveT_keyT {tenv : List TypeBinding} {t : Ty} (h : keyT t = tru
 mutual
 /-- Expressions that call functions of `S`, and don't call uninterpreted functions. With `g`, they
 don't assume propositions either. -/
-def hoE (g : Bool) (S : Id → Bool) : Expr → Bool
+def hoE (g : Bool) (S K : Id → Bool) : Expr → Bool
   | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b
   | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b
   | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b
@@ -55,40 +55,41 @@ def hoE (g : Bool) (S : Id → Bool) : Expr → Bool
   | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
   | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
   | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
-  | .BagUnion a b | .BagDifference a b | .MapApply a b => hoE g S a && hoE g S b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => hoE g S K a && hoE g S K b
   | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _
   | .FractionLiteral _ _ | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _
   | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => true
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ | .Forall _ _ => true
-  | .Lambda _ b => hoE g S b
-  | .Application a b => hoE g S a && hoEs g S b
-  | .PropAssume _ b => !g && hoE g S b
+  | .Lambda _ b => hoE g S K b
+  | .Application a b => hoE g S K a && hoEs g S K b
+  | .PropAssume _ b => !g && hoE g S K b
   | .UninterpretedCall _ _ _ => false
-  | .FunctionInvocation a _ b => S a && hoEs g S b
+  | .FunctionInvocation a _ b => S a && hoEs g S K b
   | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
-  | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c => hoE g S a && hoE g S b && hoE g S c
-  | .ADT _ _ a | .And a | .Or a | .Tuple a => hoEs g S a
+  | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c => hoE g S K a && hoE g S K b && hoE g S K c
+  | .ADT c _ a => (!g || K c) && hoEs g S K a
+  | .And a | .Or a | .Tuple a => hoEs g S K a
   | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a
   | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a
   | .FPFromBinary _ _ a | .FPToReal a | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a
   | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a
-  | .TupleSelect a _ => hoE g S a
-  | .FPFMA a b c d => hoE g S a && hoE g S b && hoE g S c && hoE g S d
-  | .FiniteSet a _ => hoEs g S a
-  | .FiniteBag a _ => hoPs g S a
-  | .FiniteMap a b k _ => hoPs g S a && hoE g S b && keyT k
-def hoEs (g : Bool) (S : Id → Bool) : List Expr → Bool
+  | .TupleSelect a _ => hoE g S K a
+  | .FPFMA a b c d => hoE g S K a && hoE g S K b && hoE g S K c && hoE g S K d
+  | .FiniteSet a _ => hoEs g S K a
+  | .FiniteBag a _ => hoPs g S K a
+  | .FiniteMap a b k _ => hoPs g S K a && hoE g S K b && keyT k
+def hoEs (g : Bool) (S K : Id → Bool) : List Expr → Bool
   | [] => true
-  | e :: es => hoE g S e && hoEs g S es
-def hoPs (g : Bool) (S : Id → Bool) : List ExprPair → Bool
+  | e :: es => hoE g S K e && hoEs g S K es
+def hoPs (g : Bool) (S K : Id → Bool) : List ExprPair → Bool
   | [] => true
-  | .ExprPair a b :: es => hoE g S a && hoE g S b && hoPs g S es
+  | .ExprPair a b :: es => hoE g S K a && hoE g S K b && hoPs g S K es
 end
 
-theorem hoEs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List Expr}, hoEs g S es = true → ∀ e ∈ es, hoE g S e = true
+theorem hoEs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List Expr}, hoEs g S K es = true → ∀ e ∈ es, hoE g S K e = true
   | [], _, _, m => by cases m
   | _ :: _, h, e, m => by
     simp only [hoEs, Bool.and_eq_true] at h
@@ -96,8 +97,8 @@ theorem hoEs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List Expr}, hoEs g S e
     · exact h.1
     · exact hoEs_mem h.2 e m
 
-theorem hoPs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List ExprPair}, hoPs g S es = true →
-    ∀ a b, ExprPair.ExprPair a b ∈ es → hoE g S a = true ∧ hoE g S b = true
+theorem hoPs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List ExprPair}, hoPs g S K es = true →
+    ∀ a b, ExprPair.ExprPair a b ∈ es → hoE g S K a = true ∧ hoE g S K b = true
   | [], _, _, _, m => by cases m
   | .ExprPair _ _ :: _, h, a, b, m => by
     simp only [hoPs, Bool.and_eq_true] at h
@@ -106,10 +107,15 @@ theorem hoPs_mem {g : Bool} {S : Id → Bool} : ∀ {es : List ExprPair}, hoPs g
     · exact hoPs_mem h.2 a b m
 
 /-- The invariants of the sorts are functions of `S`, whose bodies only call functions of `S`. -/
-structure Clean (P : Program) (g : Bool) (S : Id → Bool) : Prop where
+structure Clean (P : Program) (g : Bool) (S K : Id → Bool) : Prop where
   inv : ∀ s n xs f eq, lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true
   body : ∀ f h xs ps pt r b, S f = true → lookup_fun (funs P) f = .Ok (.FunDef h xs ps pt r b) →
-    hoE g S b = true
+    hoE g S K b = true
+  /-- With `g`, the constructors of `K` are of sorts whose invariants, if any, never give
+  propositions to guarded evaluation, which would decide them with the oracle. -/
+  ctor : g = true → ∀ c c' s fs, K c = true → lookup_ctor (ctors P) c = .Ok (.Constructor c' s fs) →
+    ∀ m xs f eq, lookup_sort (sorts P) s = .Ok (.Sort m xs (some f) eq) →
+      ∀ (O : Oracle) qa n tps t vs p e, call_with O qa P true n f tps t vs ≠ .Ok (.PropV p e)
 
 /-! ## Environments -/
 
@@ -178,16 +184,16 @@ end
 /-! ## Evaluation -/
 
 /-- `VR`, for closures whose bodies are of `hoE`. -/
-abbrev VRg (g : Bool) (S : Id → Bool) : Value → Value → Prop := VR fun b => hoE g S b = true
+abbrev VRg (g : Bool) (S K : Id → Bool) : Value → Value → Prop := VR fun b => hoE g S K b = true
 
 section
-variable {O O' : Oracle} {P : Program} {g gd gd' : Bool} {S : Id → Bool} {n : Int}
+variable {O O' : Oracle} {P : Program} {g gd gd' : Bool} {S K : Id → Bool} {n : Int}
   {t t' : List TypeBinding} {vs ws : List Binding}
 
 /-- The evaluations of the expression with two oracles, in environments of these types and
 values, have related results. -/
-def EvA (O O' : Oracle) (P : Program) (g gd gd' : Bool) (S : Id → Bool) (n : Int) (e : Env) (e' : Env)
-    (a : Expr) : Prop := RR (VRg g S) (eval O P gd n e a) (eval O' P gd' n e' a)
+def EvA (O O' : Oracle) (P : Program) (g gd gd' : Bool) (S K : Id → Bool) (n : Int) (e : Env) (e' : Env)
+    (a : Expr) : Prop := RR (VRg g S K) (eval O P gd n e a) (eval O' P gd' n e' a)
 
 variable {e e' : Env} {a : Expr} {H : Expr → Prop}
 
@@ -197,28 +203,28 @@ theorem vr_strict {α : Type} {R : α → α → Prop} (hR : ∀ a, R a a) (f : 
   · exact RR.refl hR _
   · rw [hf _ h1, hf _ h2]; exact trivial
 
-theorem eva_int (h : EvA O O' P g gd gd' S n e e' a) :
+theorem eva_int (h : EvA O O' P g gd gd' S K n e e' a) :
     eval_int O P gd n e a = eval_int O' P gd' n e' a := by
   rw [eval_int_bnd, eval_int_bnd]
   exact rr_iff_eq (rr_bnd h fun _ _ h => vr_strict (fun _ => rfl)
     (fun v => match v with | .IntV i => .Ok i | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) h)
 
-theorem eva_bool (h : EvA O O' P g gd gd' S n e e' a) :
+theorem eva_bool (h : EvA O O' P g gd gd' S K n e e' a) :
     eval_bool O P gd n e a = eval_bool O' P gd' n e' a := by
   rw [eval_bool_bnd, eval_bool_bnd]
   exact rr_iff_eq (rr_bnd h fun _ _ h => vr_strict (fun _ => rfl)
     (fun v => match v with | .BoolV i => .Ok i | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) h)
 
-theorem eva_rm (h : EvA O O' P g gd gd' S n e e' a) :
+theorem eva_rm (h : EvA O O' P g gd gd' S K n e e' a) :
     eval_rm O P gd n e a = eval_rm O' P gd' n e' a := by
   rw [eval_rm_bnd, eval_rm_bnd]
   exact rr_iff_eq (rr_bnd h fun _ _ h => vr_strict (fun _ => rfl)
     (fun v => match v with | .RoundingModeV i => .Ok i | _ => .Stuck)
     (by intro a h; cases a <;> simp_all [scalar]) h)
 
-theorem eva_string (h : EvA O O' P g gd gd' S n e e' a) :
+theorem eva_string (h : EvA O O' P g gd gd' S K n e e' a) :
     eval_string O P gd n e a = eval_string O' P gd' n e' a := by
   rw [eval_string_bnd, eval_string_bnd]
   exact rr_iff_eq (rr_bnd h fun _ _ h => vr_strict (fun _ => rfl)
@@ -231,36 +237,36 @@ def SetR (H : Expr → Prop) (x y : Value) : Prop :=
 def BagR (H : Expr → Prop) (x y : Value) : Prop :=
   ∃ t u xs ys, x = .BagV t xs ∧ y = .BagV u ys ∧ RBs (VR H) xs ys
 
-theorem eva_set (h : EvA O O' P g gd gd' S n e e' a) :
-    RR (SetR fun b => hoE g S b = true) (eval_set O P gd n e a) (eval_set O' P gd' n e' a) := by
+theorem eva_set (h : EvA O O' P g gd gd' S K n e e' a) :
+    RR (SetR fun b => hoE g S K b = true) (eval_set O P gd n e a) (eval_set O' P gd' n e' a) := by
   rw [eval_set_bnd, eval_set_bnd]
   refine rr_bnd h fun x y h => ?_
   cases h <;> first | exact ⟨_, _, _, _, rfl, rfl, ‹_›⟩ | exact trivial | (cases x <;> first | exact trivial | cases ‹scalar _ = true›)
 
-theorem eva_bag (h : EvA O O' P g gd gd' S n e e' a) :
-    RR (BagR fun b => hoE g S b = true) (eval_bag O P gd n e a) (eval_bag O' P gd' n e' a) := by
+theorem eva_bag (h : EvA O O' P g gd gd' S K n e e' a) :
+    RR (BagR fun b => hoE g S K b = true) (eval_bag O P gd n e a) (eval_bag O' P gd' n e' a) := by
   rw [eval_bag_bnd, eval_bag_bnd]
   refine rr_bnd h fun x y h => ?_
   cases h <;> first | exact ⟨_, _, _, _, rfl, rfl, ‹_›⟩ | exact trivial | (cases x <;> first | exact trivial | cases ‹scalar _ = true›)
 
-theorem eva_list : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S n e e' a) →
-    RR (RVs (VRg g S)) (eval_list O P gd n e es) (eval_list O' P gd' n e' es)
+theorem eva_list : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S K n e e' a) →
+    RR (RVs (VRg g S K)) (eval_list O P gd n e es) (eval_list O' P gd' n e' es)
   | [], _ => by rw [eval_list_bnd, eval_list_bnd]; exact RVs.nil
   | a :: es, h => by
     rw [eval_list_bnd, eval_list_bnd]
     exact rr_bnd (h a (.head _)) fun _ _ h1 =>
       rr_bnd (eva_list fun a h' => h a (.tail _ h')) fun _ _ h2 => .cons h1 h2
 
-theorem eva_and : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S n e e' a) →
-    RR (VRg g S) (eval_and O P gd n e es) (eval_and O' P gd' n e' es)
+theorem eva_and : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S K n e e' a) →
+    RR (VRg g S K) (eval_and O P gd n e es) (eval_and O' P gd' n e' es)
   | [], _ => by rw [eval_and_bnd, eval_and_bnd]; exact VR.scalar rfl
   | a :: es, h => by
     rw [eval_and_bnd, eval_and_bnd]
     exact rr_eq (eva_bool (h a (.head _))) fun _ =>
       rr_dite (fun _ => eva_and fun a h' => h a (.tail _ h')) fun _ => .scalar rfl
 
-theorem eva_or : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S n e e' a) →
-    RR (VRg g S) (eval_or O P gd n e es) (eval_or O' P gd' n e' es)
+theorem eva_or : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S K n e e' a) →
+    RR (VRg g S K) (eval_or O P gd n e es) (eval_or O' P gd' n e' es)
   | [], _ => by rw [eval_or_bnd, eval_or_bnd]; exact VR.scalar rfl
   | a :: es, h => by
     rw [eval_or_bnd, eval_or_bnd]
@@ -268,16 +274,16 @@ theorem eva_or : ∀ {es : List Expr}, (∀ a ∈ es, EvA O O' P g gd gd' S n e 
       rr_dite (fun _ => .scalar rfl) fun _ => eva_or fun a h' => h a (.tail _ h')
 
 /-- Evaluation at the fuel `n` gives related results in related environments. -/
-def EvalAt (O O' : Oracle) (P : Program) (g gd gd' : Bool) (S : Id → Bool) (n : Int) : Prop :=
-  ∀ {t t' vs ws} {a : Expr}, hoE g S a = true → REnv (VRg g S) vs ws →
-    EvA O O' P g gd gd' S n (.Env t vs) (.Env t' ws) a
+def EvalAt (O O' : Oracle) (P : Program) (g gd gd' : Bool) (S K : Id → Bool) (n : Int) : Prop :=
+  ∀ {t t' vs ws} {a : Expr}, hoE g S K a = true → REnv (VRg g S K) vs ws →
+    EvA O O' P g gd gd' S K n (.Env t vs) (.Env t' ws) a
 
 section
-variable (hP : Clean P g S) (hpred : 0 < n → EvalAt O O' P g gd gd' S (n - 1))
+variable (hP : Clean P g S K) (hpred : 0 < n → EvalAt O O' P g gd gd' S K (n - 1))
 include hpred
 
-theorem apply_vr {f f' : Value} {xs ys : List Value} (hf : VRg g S f f') (hx : RVs (VRg g S) xs ys) :
-    RR (VRg g S) (apply O P gd n f xs) (apply O' P gd' n f' ys) := by
+theorem apply_vr {f f' : Value} {xs ys : List Value} (hf : VRg g S K f f') (hx : RVs (VRg g S K) xs ys) :
+    RR (VRg g S K) (apply O P gd n f xs) (apply O' P gd' n f' ys) := by
   rw [apply_bnd, apply_bnd]
   cases hf with
   | clo hb he =>
@@ -291,8 +297,8 @@ theorem apply_vr {f f' : Value} {xs ys : List Value} (hf : VRg g S f f') (hx : R
 include hP
 
 theorem call_vr {f : Id} (hf : S f = true) {tps tps' : List Ty} {xs ys : List Value}
-    (hx : RVs (VRg g S) xs ys) :
-    RR (VRg g S) (call O P gd n f tps t xs) (call O' P gd' n f tps' t' ys) := by
+    (hx : RVs (VRg g S K) xs ys) :
+    RR (VRg g S K) (call O P gd n f tps t xs) (call O' P gd' n f tps' t' ys) := by
   rw [call_bnd, call_bnd]
   split
   · exact trivial
@@ -307,34 +313,63 @@ theorem call_vr {f : Id} (hf : S f = true) {tps tps' : List Ty} {xs ys : List Va
       hpred (by omega) (hP.body f h us ps pt r b hf hl) h'
   | _ => exact trivial
 
-theorem construct_vr {c : Id} {tps : List Ty} {xs ys : List Value} (hx : RVs (VRg g S) xs ys) :
-    RR (VRg g S) (construct O P gd n (.Env t vs) c tps xs)
+omit hP hpred in
+theorem rr_bnd_eq {α β γ δ : Type} {R : α → β → Prop} {S : γ → δ → Prop} {r : Result α}
+    {s : Result β} {f : α → Result γ} {g : β → Result δ} (h : RR R r s)
+    (k : ∀ a b, r = .Ok a → s = .Ok b → R a b → RR S (f a) (g b)) : RR S (bnd r f) (bnd s g) := by
+  cases r <;> cases s <;> simp only [RR] at h <;> first | exact trivial | exact k _ _ rfl rfl h
+
+theorem construct_vr (hg : g = false → gd = false ∧ gd' = false) {c : Id} (hK : g = true → K c = true)
+    {tps : List Ty} {xs ys : List Value} (hx : RVs (VRg g S K) xs ys) :
+    RR (VRg g S K) (construct O P gd n (.Env t vs) c tps xs)
       (construct O' P gd' n (.Env t' ws) c tps ys) := by
   rw [construct_bnd, construct_bnd]
-  have hc := fun f (hf : S f = true) xs ys (h : RVs (VRg g S) xs ys) =>
+  have hc := fun f (hf : S f = true) xs ys (h : RVs (VRg g S K) xs ys) =>
     call_vr (t := t) (t' := t') hP hpred hf (tps := tps) (tps' := tps) h
   have hi := hP.inv
+  have hct := hP.ctor
   cases P with
   | Program fs cs ss is eqm ft =>
-  dsimp only [sorts] at hi ⊢
-  refine rr_eq rfl fun k => ?_
-  obtain ⟨_, s, _⟩ := k
-  dsimp only
-  cases hl : lookup_sort ss s with
-  | Ok d =>
-    obtain ⟨m, us, inv, eq⟩ := d
+  dsimp only [sorts, ctors] at hi hct ⊢
+  cases hk : lookup_ctor cs c with
+  | Ok k =>
+    obtain ⟨c', s, fs'⟩ := k
     simp only [bnd_ok]
-    cases inv with
-    | none => exact VR.adt hx
-    | some f =>
-      refine rr_bnd (hc f (hi _ _ _ _ _ hl) _ _ (.cons (.adt hx) .nil)) fun r r' h => ?_
-      cases h with
-      | scalar h =>
-        cases r <;> first
-          | exact trivial
-          | (rename_i b; cases b <;> first | exact trivial | exact VR.adt hx)
-      | prop => exact VR.adt hx
-      | _ => exact trivial
+    cases hl : lookup_sort ss s with
+    | Ok d =>
+      obtain ⟨m, us, inv, eq⟩ := d
+      simp only [bnd_ok]
+      cases inv with
+      | none => exact VR.adt hx
+      | some f =>
+        refine rr_bnd_eq (hc f (hi _ _ _ _ _ hl) _ _ (.cons (.adt hx) .nil)) fun r r' er er' h => ?_
+        cases h with
+        | scalar h =>
+          cases r <;> first
+            | exact trivial
+            | (simp [scalar] at h; done)
+            | (rename_i b; cases b <;> first | exact trivial | exact VR.adt hx)
+        | prop =>
+          have no : ∀ {Oa : Oracle} {tt : List TypeBinding} {zs : List Value} {p : Expr} {e : Env},
+              g = true → call Oa (.Program fs cs ss is eqm ft) true n f tps tt zs ≠ .Ok (.PropV p e) :=
+            fun hg' he => hct hg' c c' s fs' (hK hg') hk m us f eq hl _ _ n tps _ _ _ _
+              (by rw [call_with_answer_eq]; exact he)
+          cases g with
+          | false =>
+            obtain ⟨rfl, rfl⟩ := hg rfl
+            simp only [Bool.false_eq_true, dite_false]
+            exact VR.adt hx
+          | true =>
+            cases gd with
+            | true => exact absurd er (no rfl)
+            | false =>
+              cases gd' with
+              | true => exact absurd er' (no rfl)
+              | false =>
+                simp only [Bool.false_eq_true, dite_false]
+                exact VR.adt hx
+        | _ => exact trivial
+    | _ => exact trivial
   | _ => exact trivial
 
 /-! ## The cases of evaluation -/
@@ -346,14 +381,14 @@ theorem rr_dite' {α β : Type} {R : α → β → Prop} {c : Prop} [Decidable c
   rr_dite (fun _ => ha) fun _ => hb
 
 variable (hO : O.SoundRest) (hO' : O'.SoundRest) {H' : Expr → Prop}
-  (hC : ∀ {c f tps tps' xs ys}, sort_equality P c = some f → RVs (VRg g S) xs ys →
+  (hC : ∀ {c f tps tps' xs ys}, sort_equality P c = some f → RVs (VRg g S K) xs ys →
     RR (VR H') (call O P false n f tps [] xs) (call O' P false n f tps' [] ys))
 include hO hO' hC
 
 omit hP hpred in
 theorem eva_bags : ∀ {es : List ExprPair}, (∀ a b, ExprPair.ExprPair a b ∈ es →
-    EvA O O' P g gd gd' S n e e' a ∧ EvA O O' P g gd gd' S n e e' b) → ∀ {acc acc'},
-      RBs (VRg g S) acc acc' → RR (RBs (VRg g S)) (eval_bag_entries O P gd n e acc es)
+    EvA O O' P g gd gd' S K n e e' a ∧ EvA O O' P g gd gd' S K n e e' b) → ∀ {acc acc'},
+      RBs (VRg g S K) acc acc' → RR (RBs (VRg g S K)) (eval_bag_entries O P gd n e acc es)
         (eval_bag_entries O' P gd' n e' acc' es)
   | [], _, _, _, ha => by rw [eval_bag_entries_bnd, eval_bag_entries_bnd]; exact ha
   | .ExprPair a b :: es, h, _, _, ha => by
@@ -365,8 +400,8 @@ theorem eva_bags : ∀ {es : List ExprPair}, (∀ a b, ExprPair.ExprPair a b ∈
 
 omit hP hpred in
 theorem eva_maps : ∀ {es : List ExprPair}, (∀ a b, ExprPair.ExprPair a b ∈ es →
-    EvA O O' P g gd gd' S n e e' a ∧ EvA O O' P g gd gd' S n e e' b) → ∀ {acc acc'},
-      RMs (VRg g S) acc acc' → RR (RMs (VRg g S)) (eval_map_entries O P gd n e acc es)
+    EvA O O' P g gd gd' S K n e e' a ∧ EvA O O' P g gd gd' S K n e e' b) → ∀ {acc acc'},
+      RMs (VRg g S K) acc acc' → RR (RMs (VRg g S K)) (eval_map_entries O P gd n e acc es)
         (eval_map_entries O' P gd' n e' acc' es)
   | [], _, _, _, ha => by rw [eval_map_entries_bnd, eval_map_entries_bnd]; exact ha
   | .ExprPair a b :: es, h, _, _, ha => by
@@ -432,29 +467,29 @@ macro "scalar_tac" : tactic => `(tactic| (
   all_goals first | (cases h; done) | (cases h; rfl)))
 
 set_option maxHeartbeats 4000000 in
-theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O O' P g gd gd' S n := by
-  suffices H : ∀ s, ∀ {t t' vs ws} {e : Expr}, sizeOf e < s → hoE g S e = true →
-      REnv (VRg g S) vs ws → EvA O O' P g gd gd' S n (.Env t vs) (.Env t' ws) e by
+theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O O' P g gd gd' S K n := by
+  suffices H : ∀ s, ∀ {t t' vs ws} {e : Expr}, sizeOf e < s → hoE g S K e = true →
+      REnv (VRg g S K) vs ws → EvA O O' P g gd gd' S K n (.Env t vs) (.Env t' ws) e by
     intro t t' vs ws e he hE; exact H _ (Nat.lt_succ_self _) he hE
   intro s
   induction s with
   | zero => intro _ _ _ _ e hs; omega
   | succ s ih =>
     intro t t' vs ws e hs hf hE
-    have he := fun (e : Expr) (h1 : sizeOf e < s) (h2 : hoE g S e = true) =>
+    have he := fun (e : Expr) (h1 : sizeOf e < s) (h2 : hoE g S K e = true) =>
       ih (t := t) (t' := t') h1 h2 hE
-    have each : ∀ es : List Expr, sizeOf es < s → hoEs g S es = true →
-        ∀ e ∈ es, EvA O O' P g gd gd' S n (.Env t vs) (.Env t' ws) e := fun es hes hf e hm =>
+    have each : ∀ es : List Expr, sizeOf es < s → hoEs g S K es = true →
+        ∀ e ∈ es, EvA O O' P g gd gd' S K n (.Env t vs) (.Env t' ws) e := fun es hes hf e hm =>
       he e (by have := List.sizeOf_lt_of_mem hm; omega) (hoEs_mem hf e hm)
-    have pair : ∀ es : List ExprPair, sizeOf es < s → hoPs g S es = true →
-        ∀ a b, ExprPair.ExprPair a b ∈ es → EvA O O' P g gd gd' S n (.Env t vs) (.Env t' ws) a ∧
-          EvA O O' P g gd gd' S n (.Env t vs) (.Env t' ws) b :=
+    have pair : ∀ es : List ExprPair, sizeOf es < s → hoPs g S K es = true →
+        ∀ a b, ExprPair.ExprPair a b ∈ es → EvA O O' P g gd gd' S K n (.Env t vs) (.Env t' ws) a ∧
+          EvA O O' P g gd gd' S K n (.Env t vs) (.Env t' ws) b :=
       fun es hes hf a b hm => by
         have := List.sizeOf_lt_of_mem hm
         simp only [ExprPair.ExprPair.sizeOf_spec] at this
         exact ⟨he a (by omega) (hoPs_mem hf a b hm).1, he b (by omega) (hoPs_mem hf a b hm).2⟩
     have hcap : ∀ e, ∃ vs' ws', capture (.Env t vs) e = .Env t vs' ∧
-        capture (.Env t' ws) e = .Env t' ws' ∧ REnv (VRg g S) vs' ws' :=
+        capture (.Env t' ws) e = .Env t' ws' ∧ REnv (VRg g S K) vs' ws' :=
       fun e => ⟨_, _, rfl, rfl, renv_sort (renv_trim e [] hE)⟩
     cases e <;> simp only [hoE, Bool.and_eq_true, Bool.not_eq_true', Bool.false_eq_true] at hf <;>
       simp at hs
@@ -591,7 +626,9 @@ theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O 
       exact rr_bnd (eva_list (each es (by omega) hf.2)) fun _ _ h => call_vr hP hpred hf.1 h
     case ADT c tps es =>
       simp only [EvA, eval_bnd_ADT]
-      exact rr_bnd (eva_list (each es (by omega) hf)) fun _ _ h => construct_vr hP hpred h
+      have hK : g = true → K c = true := fun e => by
+        subst e; simpa using hf.1
+      exact rr_bnd (eva_list (each es (by omega) hf.2)) fun _ _ h => construct_vr hP hpred hg hK h
     case Tuple es =>
       simp only [EvA, eval_bnd_Tuple]
       exact rr_bnd (eva_list (each es (by omega) hf)) fun _ _ h => .tup h
@@ -791,13 +828,13 @@ theorem VR.mono {H H' : Expr → Prop} (hH : ∀ b, H b → H' b) {v w : Value} 
 end
 
 section
-variable {S Q : Id → Bool} (hS : ∀ f, S f = true → Q f = true)
+variable {S Q K : Id → Bool} (hS : ∀ f, S f = true → Q f = true)
 include hS
 
-theorem hoE_mono_size : ∀ (s : Nat), (∀ e : Expr, sizeOf e < s → hoE true S e = true →
-      hoE false Q e = true) ∧ (∀ es : List Expr, sizeOf es < s → hoEs true S es = true →
-        hoEs false Q es = true) ∧ ∀ es : List ExprPair, sizeOf es < s → hoPs true S es = true →
-          hoPs false Q es = true := by
+theorem hoE_mono_size : ∀ (s : Nat), (∀ e : Expr, sizeOf e < s → hoE true S K e = true →
+      hoE false Q K e = true) ∧ (∀ es : List Expr, sizeOf es < s → hoEs true S K es = true →
+        hoEs false Q K es = true) ∧ ∀ es : List ExprPair, sizeOf es < s → hoPs true S K es = true →
+          hoPs false Q K es = true := by
   intro s
   induction s with
   | zero => exact ⟨fun _ h => by omega, fun _ h => by omega, fun _ h => by omega⟩
@@ -805,7 +842,7 @@ theorem hoE_mono_size : ∀ (s : Nat), (∀ e : Expr, sizeOf e < s → hoE true 
     obtain ⟨h1, h2, h3⟩ := ih
     refine ⟨fun e hs he => ?_, fun es hs he => ?_, fun es hs he => ?_⟩
     · cases e <;> simp only [hoE, Bool.and_eq_true, Bool.not_true, Bool.false_eq_true,
-          false_and] at he <;> simp at hs <;> simp only [hoE, Bool.and_eq_true] <;>
+          false_and] at he <;> simp at hs <;> simp only [hoE, Bool.and_eq_true, Bool.not_false, Bool.true_or, true_and] <;>
         simp (disch := first | omega | simp only [he]) only [h1, h2, h3, hS, and_self]
       exact ⟨trivial, he.2⟩
     · cases es with
@@ -822,7 +859,7 @@ theorem hoE_mono_size : ∀ (s : Nat), (∀ e : Expr, sizeOf e < s → hoE true 
         simp at hs
         exact ⟨⟨h1 a (by omega) he.1.1, h1 b (by omega) he.1.2⟩, h3 es (by omega) he.2⟩
 
-theorem hoE_mono {e : Expr} (h : hoE true S e = true) : hoE false Q e = true :=
+theorem hoE_mono {e : Expr} (h : hoE true S K e = true) : hoE false Q K e = true :=
   (hoE_mono_size hS _).1 e (Nat.lt_succ_self _) h
 
 end
@@ -833,11 +870,11 @@ end
 def EqsIn (P : Program) (Q : Id → Bool) : Prop := ∀ c f, sort_equality P c = some f → Q f = true
 
 section
-variable {O O' : Oracle} (hO : O.SoundRest) (hO' : O'.SoundRest) {P : Program} {S Q : Id → Bool}
-  (hQ : Clean P false Q) (hE : EqsIn P Q)
+variable {O O' : Oracle} (hO : O.SoundRest) (hO' : O'.SoundRest) {P : Program} {S Q K : Id → Bool}
+  (hQ : Clean P false Q K) (hE : EqsIn P Q)
 include hO hO' hQ hE
 
-theorem eval_unguarded_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O' P false false false Q n
+theorem eval_unguarded_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O' P false false false Q K n
   | 0, n, hk => eval_vr_step hQ (fun h => by omega) hO hO'
       (fun h hx => call_vr hQ (fun h => by omega) (hE _ _ h) hx) fun _ => ⟨rfl, rfl⟩
   | k + 1, n, hk => eval_vr_step hQ (fun _ => eval_unguarded_k k (n - 1) (by omega)) hO hO'
@@ -845,20 +882,20 @@ theorem eval_unguarded_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O
       fun _ => ⟨rfl, rfl⟩
 
 /-- Evaluation that doesn't check assumptions doesn't hang on the oracle. -/
-theorem eval_unguarded (n : Int) : EvalAt O O' P false false false Q n :=
+theorem eval_unguarded (n : Int) : EvalAt O O' P false false false Q K n :=
   eval_unguarded_k hO hO' hQ hE _ n (Nat.le_refl _)
 
-variable (hS : Clean P true S) (hSQ : ∀ f, S f = true → Q f = true) {gd gd' : Bool}
+variable (hS : Clean P true S K) (hSQ : ∀ f, S f = true → Q f = true) {gd gd' : Bool}
 include hS hSQ
 
 omit hS in
 theorem eqs_call {n : Int} {c f : Id} {tps tps' : List Ty} {xs ys : List Value}
-    (h : sort_equality P c = some f) (hx : RVs (VRg true S) xs ys) :
-    RR (VRg false Q) (call O P false n f tps [] xs) (call O' P false n f tps' [] ys) :=
+    (h : sort_equality P c = some f) (hx : RVs (VRg true S K) xs ys) :
+    RR (VRg false Q K) (call O P false n f tps [] xs) (call O' P false n f tps' [] ys) :=
   call_vr hQ (fun _ => eval_unguarded hO hO' hQ hE _) (hE _ _ h)
     (rvs_mono (fun _ _ _ h => h.mono fun _ => hoE_mono hSQ) hx)
 
-theorem eval_vr_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O' P true gd gd' S n
+theorem eval_vr_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O' P true gd gd' S K n
   | 0, n, hk => eval_vr_step hS (fun h => by omega) hO hO' (eqs_call hO hO' hQ hE hSQ)
       fun h => by cases h
   | k + 1, n, hk => eval_vr_step hS (fun _ => eval_vr_k k (n - 1) (by omega)) hO hO'
@@ -866,7 +903,7 @@ theorem eval_vr_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvalAt O O' P tru
 
 /-- The evaluation of expressions of `hoE` has related results in related environments, whatever
 the oracle, the types and whether assumptions are checked. -/
-theorem eval_vr (n : Int) : EvalAt O O' P true gd gd' S n :=
+theorem eval_vr (n : Int) : EvalAt O O' P true gd gd' S K n :=
   eval_vr_k hO hO' hQ hE hS hSQ _ n (Nat.le_refl _)
 
 end

@@ -300,7 +300,7 @@ theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : 
     cases hv with
     | refine hv => exact noColl_decTy hS T h ht hv
   | .ADTType s Us, h, _, v, hv =>
-    noColl_of_cloFree (cloFree_plain hS hv (by simpa [plainField, argL] using h))
+    noColl_of_cloFree (cloFree_plain hS hv (by simp [argL] at h; simpa [plainField] using h.1))
   | .TupleType Ts, h, ht, v, hv => by
     simp only [argL] at h
     simp only [erase, tcvTyC] at ht
@@ -420,10 +420,10 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
         simp only [valK] at hk
         have hpE : PlainFieldE S A (.ADTType s Us) := plainFieldE_of
           (fun i hi => plainSorts_erased hS i (List.contains_iff_mem.mpr hi))
-          (by simpa [plainField, argL] using h)
+          (by simp [argL] at h; simpa [plainField] using h.1)
         have hvr : VR K C v v' := vr_of_plain hS hrp hP hv hpE
           (by simpa only [fieldKindOfTy, hds.nm] using hk)
-        have hcf := cloFree_plain hS hv (by simpa [plainField, argL] using h)
+        have hcf := cloFree_plain hS hv (by simp [argL] at h; simpa [plainField] using h.1)
         obtain ⟨h1, h2⟩ := lower_ty (C := { code := fun _ => some fun _ => True }) (cd := fun _ => 0) hM
           (fun v => ⟨_, rfl, trivial⟩) (ownReps_plain rfl) hv hft
         obtain ⟨e, hvr'⟩ := vr_cloFree (D := D) (C' := { code := fun _ => some fun _ => True }) hrp rfl hcf hvr h1

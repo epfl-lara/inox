@@ -657,6 +657,41 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
       (fun S hS => hbool _ (List.mem_map_of_mem hS))
     exact ⟨M', hM', hr, fun _ => hq⟩
 
+/-- **A guarded definition read as a plain one**: in a model where the constant `c` has the value of
+`rhs`, as the step `define c rhs` gives it, its guarded definition `(=> g (= c rhs))` holds too, whatever
+the guard `g` is. So the guard of the only definition of a constant is no dependency of it, and
+`firstArranged` reads such a definition as `define c rhs` in a loop (`cyclicReps`), with the guarded
+clause as a fact. -/
+theorem define_guarded_of_define (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {c g rhs : Term}
+    (hg : __smtx_typeof (__eo_to_smt g) = SmtType.Bool)
+    (h : __smtx_model_eval M (__eo_to_smt (mkEq c rhs)) = SmtValue.Boolean true) :
+    __smtx_model_eval M (__eo_to_smt (mkImp g (mkEq c rhs))) = SmtValue.Boolean true := by
+  obtain ⟨b, hb⟩ := eval_bool hty hwf hg
+  rw [eo_to_smt_mkImp]
+  simp only [__smtx_model_eval] at h ⊢
+  rw [eo_to_smt_mkEq] at h ⊢
+  rw [h, hb]
+  cases b <;> rfl
+
+/-- **The guarded definition holds in the model of the plain one**: where `c` has no other definition
+than `(=> g (= c rhs))` and `rhs` doesn't mention it (`define c rhs` can follow `assums`), a model of
+`assums` extends, by reinterpreting `c`, to one of `assums`, of `(= c rhs)` and of the guarded
+definition. -/
+theorem define_extends_guarded (hty : LogosTyping) {c g rhs : Term} {assums : List Term}
+    (hst : (Step.define c rhs).Fresh assums) (hg : __smtx_typeof (__eo_to_smt g) = SmtType.Bool)
+    {M : SmtModel} (hsat : Satisfies M assums) :
+    ∃ M', Satisfies M' (assums ++ [mkEq c rhs, mkImp g (mkEq c rhs)]) ∧ Reinterprets c M M' := by
+  obtain ⟨M', ⟨hwf, hM'⟩, hr, -⟩ := extends_reinterprets hty hst hsat
+  have heq : __smtx_model_eval M' (__eo_to_smt (mkEq c rhs)) = SmtValue.Boolean true :=
+    hM' _ (List.mem_append_right _ (by simp [clauses]))
+  refine ⟨M', ⟨hwf, fun t ht => ?_⟩, hr⟩
+  rcases List.mem_append.mp ht with ht | ht
+  · exact hM' t (List.mem_append_left _ ht)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl
+    · exact heq
+    · exact define_guarded_of_define hty hwf hg heq
+
 end Step
 
 /-- Each step of `sts` can follow `assums` and the clauses of the steps before it. -/

@@ -407,13 +407,6 @@ theorem tyRel_bind (hO : O.Sound) {τ : Option (List (Id × Ty))} {t1 t2 : List 
       have := tyRel_bind hO hT (tparams := ids) hus x u hx
       rw [this, hO.resolve (bind_types ids ts t1) (.TypeParameter x)]
 
-/-- A construction at more fuel. -/
-theorem fconstruct_mono {G : Graph} (hO : O.Sound) (hnm : n ≤ m) (env : Env) (c : Id) (tps : List Ty)
-    (vs : List Value) :
-    Le (fconstructA A G O P n env c tps vs) (fconstructA A G O P m env c tps vs) := by
-  rw [fconstructA, fconstructA]
-  repeat' (first | exact Le.refl _ | le_step (fcall_mono_all hO hnm _ _ _ _) | split)
-
 /-- A construction at the types of an instance is the one at the types that these stand for. -/
 theorem construct_inst {G : Graph} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} (hP : ∃ is eq ft, P = .Program fs cs ss is eq ft)
@@ -780,7 +773,7 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
     rw [fevalA, fevalA]
     le_step (il (by omega) hes)
     rw [construct_inst hO hP hT htps hc]
-    exact fconstruct_mono hO hle _ _ _ _
+    exact Inox.Lowered.construct_mono hO hle _ _ _ _
   case FiniteSet es base =>
     simp only [Expr.FiniteSet.sizeOf_spec] at hs
     obtain ⟨es', hes, b', hb, rfl⟩ := h
@@ -1173,7 +1166,7 @@ theorem inlE_ge (hO : O.Sound) {fs : List FunDef}
     rw [fevalA, fevalA]
     le_step (il (by omega) hes)
     rw [construct_inst hO hP hT htps hc]
-    exact fconstruct_mono hO hle _ _ _ _
+    exact Inox.Lowered.construct_mono hO hle _ _ _ _
   case FiniteSet es base =>
     simp only [Expr.FiniteSet.sizeOf_spec] at hs
     obtain ⟨es', hes, b', hb, rfl⟩ := h

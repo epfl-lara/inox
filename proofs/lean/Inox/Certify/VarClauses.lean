@@ -19,7 +19,7 @@ import all Inox.Semantics
 /-!
 # What the quotient arm knows of the variables of the input
 
-Two kinds of clauses about the variables of the query that are ones of the input, which hold in the model
+Clauses about the variables of the query that are ones of the input, which hold in the model
 of the query that a solution of the input gives (`quot_model`), whatever the query says of them:
 
 - `ownVarX`: a variable of a quotient is its own class, `y = g(y)` for the class function `g`
@@ -30,7 +30,11 @@ of the query that a solution of the input gives (`quot_model`), whatever the que
   `(=> (is-C t) (inv (sel t)))`. The unrolling of the typing of a recursive datatype states them of
   parts deeper than those that the query has.
 
-`varX_hold`: both hold in the intended models of a solution of the query whose variables have the
+- `atomX`: what the constraints of the input and their conjuncts are lowered to, such as the refinements of
+  the types of the variables. The query states these only as typings of its variables, whose typing symbols
+  hold of every value next to quotients.
+
+`varX_hold`, `atomX_hold`: these hold in the intended models of a solution of the query whose variables have the
 values that a solution of the input is lowered to, on the graph of the link (`QuotCtx`).
 -/
 
@@ -435,5 +439,64 @@ theorem varX_hold (hty : LogosTyping) {Own : Value → Ty → Prop} {vs' : List 
       exact Inox.Rules.eval_imp_true_of_true ⟨true, hb⟩ h1
 
 end Link
+
+/-- What the constraints of the input and their conjuncts are lowered to (`lower`, as `holdsAtom` checks), where
+these are Booleans of the query. -/
+def inputAtoms (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
+  (R.final.flatMap finalParts).filterMap fun e => match e with
+    -- the conjuncts are parts of their own
+    | .And _ => none
+    | e => match lower (L.sig R) (fun _ _ => none) 1000 (L.ctx R) e with
+      | some (c0, _) =>
+        -- the lowering keeps the datatypes of the input in the types of the elements of literals
+        let c := retypeE (lowTy L.τs L.μ) 1000 c0
+        if holdsAtom R r L [] c && (infer (dataOf r) (sigsR r) (queryVars r) c).any (fun k => tyBeq k.ty .BooleanType) then
+          some c else none
+      | none => none
+
+/-- The terms of `inputAtoms`, which the query may state only as typings of its variables. -/
+def atomX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  (inputAtoms R r L).map (tr (dataOf r) (sigsR r) (queryVars r))
+
+/-- **The clauses of `atomX` hold** in a model whose calls and variables agree with the graph of the link and a
+solution of the query that a solution of the input gives (`QuotCtx`). -/
+theorem atomX_hold [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots}
+    {es : List Id} {F : Value → Prop} (hO : O.Sound) (hty : LogosTyping) {Own : Value → Ty → Prop} {vs' : List Value}
+    (H : QuotCtx (Inox.Quotient.cmpSorts R.program) O R r L Q es F Own vs') (hsrc : sourceCheck r = true)
+    (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy (linkGraph (Inox.Quotient.cmpSorts R.program) O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hvT : List.Forall₂ (HasV (dataOf r)) vs' ((queryVars r).map Prod.snd))
+    {bs : List Binding} (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs)
+    {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk (linkGraph (Inox.Quotient.cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
+      (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs) M) :
+    ∀ c ∈ atomX R r L, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨q, -, hq⟩ := List.mem_filterMap.mp he
+  split at hq
+  · cases hq
+  split at hq
+  swap
+  · cases hq
+  dsimp only at hq
+  split at hq
+  swap
+  · cases hq
+  next h =>
+  cases hq
+  simp only [Bool.and_eq_true, Option.any_eq_true] at h
+  obtain ⟨ha, k, hk, hkT⟩ := h
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hT := infer_sound (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) (sigsR r) (queryVars r) _ _ hk
+  rw [tyBeq_eq _ _ hkT] at hT
+  obtain ⟨B, hB⟩ := H.atoms bs hbs _ ha
+  obtain ⟨b, hb, hM⟩ := val_bool hO hty hS hP (fun x T hx v hv => by
+    obtain ⟨v', h', hT'⟩ := bind_lookup_typed _ vs' bs hbs hvT x T hx
+    cases hv.symm.trans h'
+    exact hT') hw hC hV hT (hB B (Int.le_refl _))
+  cases hb
+  exact hM
 
 end Inox.Certify

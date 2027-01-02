@@ -35,6 +35,11 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
 
+/-- The functions of the program of an input are partial where the input says so. -/
+theorem progPartial_program (R : InputRead) : progPartial R.program = !R.total := by
+  unfold InputRead.program progPartial
+  cases R.total <;> rfl
+
 /-! ## The checks don't read the interpretations of the input -/
 
 section
@@ -51,7 +56,8 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
   | false => simp
   | true =>
     simp only [InputRead.program]
-    rw [instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
+    rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h), TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h),
+      instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
 
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
@@ -88,7 +94,7 @@ theorem allInterps_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Inter
 /-- `relInstsOk` doesn't read the interpretations of the program. -/
 theorem relInstsOk_interps (U : InterpSigs) (G : List Inst) :
     relInstsOk (.Program fs cs ss is eqv ft) U G = relInstsOk (.Program fs cs ss js eqv ft) U G := by
-  unfold relInstsOk
+  rw [relInstsOk_def, relInstsOk_def]
   cases h : G.all isInstance with
   | false => simp
   | true => simp only [Bool.true_and]; exact instances_ok_interps G h
@@ -231,6 +237,21 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
   unfold checkVars varsChecks
   rw [hc, hve, u5, u6, hl, hp, hs, hw, ha, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10, hbg]
 
+/-- `constsCheck` doesn't read the interpretations of the input. -/
+theorem constsCheck_interps (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) (is : List Interpretation) :
+    constsCheck C { R0 with interps := is } Re LC = constsCheck C R0 Re LC := by
+  have t : ∀ gt sub ctx e, type_of ({ R0 with interps := is } : InputRead).program gt sub ctx e =
+      type_of R0.program gt sub ctx e := fun _ _ _ _ => type_of_interps _ _
+  simp only [constsCheck, constCerts, lamCertOf, lamCheckC, t]
+  rfl
+
+/-- `constsCheck` doesn't read the interpretations of the encoded input. -/
+theorem constsCheck_interps_enc (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) (js : List Interpretation) :
+    constsCheck C R0 { Re with interps := js } LC = constsCheck C R0 Re LC := by
+  unfold constsCheck exactLamsCheck otherLamsCheck
+  rw [fnFree_congr (P := ({ Re with interps := js } : InputRead).program) (Q := Re.program) rfl rfl]
+  rfl
+
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (js : List Interpretation) :
@@ -285,8 +306,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
         unfold dropFunInsts; split
         · rfl
         · simp [List.all_filter]
-      have e1 : ∀ gt, instances_ok ({ Re with interps := js } : InputRead).program gt (dropFunInsts C Re) =
-          instances_ok Re.program gt (dropFunInsts C Re) := fun _ => by
+      have e1 : ∀ gt, TypeCheck.instancesOkC ({ Re with interps := js } : InputRead).program gt (dropFunInsts C Re) =
+          TypeCheck.instancesOkC Re.program gt (dropFunInsts C Re) := fun _ => by
+        rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance (hd Re)),
+          TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance (hd Re))]
         simp only [InputRead.program]; exact instances_ok_interps _ (hd Re)
       unfold mergeSigsAll
       simp only [t]
@@ -430,70 +453,134 @@ def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
 def varKinds (C : Coverage) : List (Ty × Kind) :=
   C.varFns.flatMap fun (Te, _, k, t, _) => fnKindsIn (elemTy C.elems) Te (erase t) k
 
+/-- The types of functions in those of the variables that the lambdas of the input capture. A lambda of a
+function with type parameters may capture a function on values of a type parameter, which the lambda's
+closures at the types of `exactFns` carry, so that this type of functions is one of them too. -/
+def capKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
+  (inputLams R0).flatMap fun
+    | .LambdaEntry ps b ctx => (capturedKinds C ps b ctx).flatMap fun (x, k) =>
+      match ctx_type ctx x with
+      | some t => fnKindsIn (elemTy C.elems) C.elems (erase t) k
+      | none => []
+
+/-- Whether the components `Ts` are those of `ts` without their refinements, or also without those inside
+them. -/
+def compsReadAs : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, T :: Ts => (tyEq (match t with | .RefinementType _ b _ => b | t => t) T || tyEq (erase t) T) &&
+      compsReadAs ts Ts
+  | _, _ => false
+
+/-- Whether the checker reads a variable of the tuple type `t` as one of the tuple `T`, whose components have no
+refinements, and the refinements as a constraint of the input (`Inox.Joined.varRefs`): those inside a component, such
+as the refinement of the parameter of a function, stay in its type. -/
+def readAs (t T : Ty) : Bool := match t, T with
+  | .SigmaType ps u, .TupleType Ts => compsReadAs (param_types ps ++ [u]) Ts
+  | .TupleType ts, .TupleType Ts => compsReadAs ts Ts
+  | _, _ => false
+
+/-- The types of the variables of the two inputs that the checker reads without the refinements of their
+components (`readAs`), for `Coverage.varFns`. -/
+def tupleReadings (C : Coverage) (R0 Re : InputRead) : List (Types × List (Id × Kind) × Kind × Ty × Ty) :=
+  (R0.typedVars.zip Re.typedVars).filterMap fun ((_, T), (_, U)) =>
+    if C.varTypes.any fun q => tyEq q.2.2.2.1 T && tyEq q.2.2.2.2 U then none else
+      (C.varTypes.find? fun q => readAs q.2.2.2.1 T && readAs q.2.2.2.2 U).map fun (Te, _, k, _, _) => (Te, [], k, T, U)
+
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
-uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
+uninterpreted functions, and with `caps` those of the variables that its lambdas capture (`capKinds`), where its
+checks hold. Its quantifiers range over functions only with `quants`, and otherwise
 over types with refinements but no functions. The elements `own` of the types of functions are all those whose values
 in the encoded input `Re` are typed where they check, and `pairs` those that relate to typed values; `fullSorts` are the sorts with functions of which
 this holds. `bagged` lists the type parameters that the bodies of the functions compare (`baggedOf`). -/
-def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
+def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) (caps : Bool := false) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
-  let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes }
+  let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes ++ tupleReadings C R0 Re }
   let G := checkedRanges C R0 Re ownFuel
   let C := { C with
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
     pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
-  let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
+  let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 ++ if caps then capKinds C R0 else [] }
   gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0, erased := erasedBoth R0 Re }
 
-theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
-    (varsCover C R0 Re quants).Ok := gate_ok _
+theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants caps : Bool) :
+    (varsCover C R0 Re quants caps).Ok := gate_ok _
 
 /-- The encoded input `Re` with the interpretations of merges of maps of the coverage `C`. -/
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
   { Re with interps := addedInterps C.names C.plain.sig Re }
 
-/-- The lambdas of the input `R`, with the variables that they may capture. -/
-def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)
-
 /-- The coverage of the input `R0` of the certificate, where `checkVars` accepts it with the encoded input `Re`:
 one whose quantifiers don't range over functions, if there is one, so that the refutation of the encoded
-input may take that every function is admitted. -/
+input may take that every function is admitted. It first looks for one without types of functions where
+the encoded program admits only encodings (`exactFns`), as only these give an encoded input to refute where
+every function is admitted, then for any, and then for one with the types of the functions that lambdas
+capture (`capKinds`). -/
 def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    [false, true].findSome? fun quants =>
+    [(false, false, false), (true, false, false), (false, false, true), (true, false, true), (false, true, true),
+        (true, true, true)].findSome? fun (quants, caps, exact) =>
       coversFirst (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics fun C0 =>
-      let C := varsCover C0 R0 Re quants
+      let C := varsCover C0 R0 Re quants caps
       let Re := withMerges C Re
-      if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C)
-      else none
+      if checkVars L C (admEntries C R0 Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re && (exact || (exactFns C).isEmpty) &&
+          constsCheck C R0 Re (lamsCertOf C R0 Re)
+      then some (L, C) else none
   | none => none
 
 theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) : C.Ok ∧
-      checkVars L C (lamEntries (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
+      checkVars L C (admEntries C R0 (withMerges C Re)) (funInsts R0 (withMerges C Re)) (lamsCertOf C R0 (withMerges C Re)) R0
         (withMerges C Re) = true := by
   unfold varsOf at h
   split at h
-  · obtain ⟨quants, -, h⟩ := List.exists_of_findSome?_eq_some h
+  · obtain ⟨⟨quants, caps, exact⟩, -, h⟩ := List.exists_of_findSome?_eq_some h
     obtain ⟨C0, -, h⟩ := coversFirst_some h
     simp only at h
     split at h
     · next h1 =>
       cases h
-      exact ⟨varsCover_ok _ _ _ _, h1⟩
+      simp only [Bool.and_eq_true] at h1
+      exact ⟨varsCover_ok _ _ _ _ _, h1.1.1⟩
     · cases h
   · cases h
 
-/-- The lambdas that `lamsCertOf` encodes are those of the input. -/
-theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ certLams C R0) :
+/-- The constant lambdas of the quantifier steps of the encoded input of `varsOf` are encodings of those of the input. -/
+theorem varsOf_consts {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) :
+    constsCheck C R0 (withMerges C Re) (lamsCertOf C R0 (withMerges C Re)) = true := by
+  unfold varsOf at h
+  split at h
+  · obtain ⟨⟨quants, caps, exact⟩, -, h⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨C0, -, h⟩ := coversFirst_some h
+    simp only at h
+    split at h
+    · next h1 =>
+      cases h
+      simp only [Bool.and_eq_true] at h1
+      exact h1.2
+    · cases h
+  · cases h
+
+/-- The lambdas of the functions of the input are encoded by `lamsCertOf`. -/
+theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ funLamsC R0) :
     e ∈ (lamsCertOf C R0 Re).lams := by
   obtain ⟨ps, b, ctx⟩ := e
   simp only [LamsCert.lams, lamsCertOf, List.map_map, List.mem_append, List.mem_map, List.mem_filter]
   cases hc : entryClosed ps b ctx
   · exact .inr ⟨_, ⟨h, by simp [hc]⟩, rfl⟩
   · exact .inl ⟨_, ⟨h, hc⟩, rfl⟩
+
+/-- The entries of the certificate of the lambdas of the input are lambdas of the input. -/
+theorem allCerts_lamsCertOf (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry}
+    (h : e ∈ (lamsCertOf C R0 Re).allCerts.map Prod.fst) : e ∈ certLams C R0 := by
+  simp only [LamsCert.allCerts, lamsCertOf, List.map_map, List.map_append, List.mem_append, List.mem_map,
+    List.mem_filter] at h
+  rcases h with (⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩ | ⟨⟨_, _, _⟩, ⟨h, -⟩, rfl⟩) | ⟨⟨_, _, _⟩, h, rfl⟩
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ h
 
 /-- An oracle that admits no closures without a type check lists only lambdas of any input: that of the
 semantics is one (`lamsIn_intended`). -/
@@ -533,41 +620,72 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
-    (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
+    {Li : List LambdaEntry}
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas ({ R0 with interps := is } : InputRead).program) = true →
+      LambdaEntry.LambdaEntry ps b ctx ∈ funLamsC R0 ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
+    (hLi : ∀ gt, instances_ok ({ R0 with interps := is } : InputRead).program gt gt = true → ∀ ps b tys,
+      declared_params R0.sorts (env_subst O tys) = true →
+      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) ({ R0 with interps := is } : InputRead).program gt Li
+        (QLDS O ({ R0 with interps := is } : InputRead).program (withInterps C { R0 with interps := is } Re).program
+          ((lamsCertOf C R0 (withMerges C Re)).entries ++
+            nonPureEntries (withInterps C { R0 with interps := is } Re).program) R0.sorts C.names (sigOf C)) ps b tys)
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
+    (hQ : InterpsQuantOk C { R0 with interps := is })
+    (hQS : InterpsQSkel { R0 with interps := is })
+    (hGP : ∀ f, guardCheck C { R0 with interps := is } (withInterps C { R0 with interps := is } Re) f = true →
+      pure_expr R0.sorts (inBody { R0 with interps := is } f) = true)
     {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) C { R0 with interps := is }
       (withInterps C { R0 with interps := is } Re) plain)
     (hkS : InKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) C { R0 with interps := is }
       (withInterps C { R0 with interps := is } Re) plainS)
     (hKA : KeepsAdmitted (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
-      (lamsCertOf C R0 (withMerges C Re)).entries) (withInterps C { R0 with interps := is } Re).program)
+      ((lamsCertOf C R0 (withMerges C Re)).entries ++ nonPureEntries (withInterps C { R0 with interps := is } Re).program)) (withInterps C { R0 with interps := is } Re).program)
     (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
-      ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
-    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
+      ((certLams C R0 ++ Inox.Joined.constLamsOf (R0.simps.map Prod.fst)).map fun
+        | .LambdaEntry ps b ctx => (ps, b, ctx)))
+    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (∀ Q, (exactFns C ≠ [] → progPartial Re.program = false) → O1.TypingWF Q) →
+      (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
-      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program
+        (admEntries C R0 Re ++ Re.constEntries) ∧
+        CarriesLams O O1 C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) { R0 with interps := is }
+          (withInterps C { R0 with interps := is } Re) ((lamsCertOf C R0 (withMerges C Re)).insts C R0)
+          ((lamsCertOf C R0 (withMerges C Re)).instsE C R0 Re) (lamsCertOf C R0 (withMerges C Re)).allCerts (admEntries C R0 Re)) →
       ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  have hv0 := h
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
-  refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
-    (guardsOk_interps_r _ hGd) hk hkS
-    (fun hx ps b ctx hl => hin hx ps b ctx ?_)
-    fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
-  · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
+  have hcc := varsOf_consts hv0
+  rw [← constsCheck_interps _ _ _ _ is, withMerges, constsCheck_interps_enc,
+    ← constsCheck_interps_enc _ _ _ _ (allInterps C { R0 with interps := is } Re)] at hcc
+  refine no_solution_of_checkVars (Li := Li) hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ ?_ hit hQ
+    (guardsOk_interps_r _ hGd) hQS hGP hk hkS
+    (fun hx ps b ctx hl => hin hx ps b ctx ?_) ?_ (fun hx ps b ctx hl => hin hx ps b ctx ?_)
+    fun O1 h1 h2 h3 h9 h4 h8 h5 h6 h7 => hno O1 h1 h2
+      (fun Q hp => h3 Q fun hx => by
+        have := hp hx
+        rw [progPartial_program] at this ⊢
+        exact this) h9 h5 h6 h7 h4 h8
+  · exact fun ps b ctx hm => (hL ps b ctx hm).imp_left (lamsCertOf_lams C R0 (withMerges C Re))
+  · exact hLi
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e
-    simp only [lamsCertOf, List.mem_map, List.mem_filter] at hm
-    obtain ⟨⟨ps', b', ctx'⟩, ⟨hm, -⟩, e⟩ := hm
+    have hm := allCerts_lamsCertOf C R0 (withMerges C Re) (List.mem_map_of_mem (f := Prod.fst) hm)
+    exact List.mem_map.2 ⟨_, List.mem_append_left _ hm, rfl⟩
+  · exact hcc
+  · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e
-    exact List.mem_map.2 ⟨_, hm, rfl⟩
+    have hm := List.mem_map_of_mem (f := Prod.fst) hm
+    rw [constCerts_fst] at hm
+    exact List.mem_map.2 ⟨_, List.mem_append_right _ hm, rfl⟩
 
 end Inox.BagInput

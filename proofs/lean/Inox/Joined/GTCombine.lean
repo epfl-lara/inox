@@ -152,13 +152,13 @@ theorem instAgree_shadow {P : Program} {gt1 gt2 : List Inst}
         obtain ⟨e3, e4⟩ := inst_types (instances_ok_mem h2 _ hi2) hl
         rw [e1, e3, e2, e4, erase_all_subst_types_zip tparams hu, erase_subst_type_zip tparams hu]
         exact ⟨rfl, rfl⟩
-      | Interp =>
+      | Interp | Assumption =>
         simp only [Prod.mk.injEq] at he1 he2
         obtain ⟨rfl, -⟩ := he1
         exact absurd he2.1 (by simp)
     | Interp f1' a1 c1 d1 =>
       cases i2 with
-      | Instance =>
+      | Instance | Assumption =>
         simp only [Prod.mk.injEq] at he1 he2
         obtain ⟨rfl, -⟩ := he1
         exact absurd he2.1 (by simp)
@@ -172,6 +172,17 @@ theorem instAgree_shadow {P : Program} {gt1 gt2 : List Inst}
         rw [← hu, hl1] at hl2
         cases hl2
         exact ⟨e1.trans e3.symm, e2.trans e4.symm⟩
+    | Assumption p1 s1 c1 =>
+      cases i2 with
+      | Instance | Interp =>
+        simp only [Prod.mk.injEq] at he1 he2
+        obtain ⟨rfl, -⟩ := he1
+        exact absurd he2.1 (by simp)
+      | Assumption p2 s2 c2 =>
+        simp only [Prod.mk.injEq] at he1 he2
+        obtain ⟨-, -, rfl, rfl⟩ := he1
+        obtain ⟨-, -, rfl, rfl⟩ := he2
+        exact ⟨rfl, rfl⟩
 
 theorem instances_ok_append_l {P : Program} {gt : List Inst} : ∀ l1 l2 : List Inst,
     instances_ok P gt (l1 ++ l2) = (instances_ok P gt l1 && instances_ok P gt l2)
@@ -179,6 +190,8 @@ theorem instances_ok_append_l {P : Program} {gt : List Inst} : ∀ l1 l2 : List 
   | .Instance g tps ts u :: l1, l2 => by
     simp only [List.cons_append, instances_ok, instances_ok_append_l l1 l2, Bool.and_assoc]
   | .Interp g tps ts u :: l1, l2 => by
+    simp only [List.cons_append, instances_ok, instances_ok_append_l l1 l2, Bool.and_assoc]
+  | .Assumption .. :: l1, l2 => by
     simp only [List.cons_append, instances_ok, instances_ok_append_l l1 l2, Bool.and_assoc]
 
 /-- `instances-ok` accepts the same instances with instances that agree with those of `gt`. -/
@@ -213,6 +226,14 @@ theorem instances_ok_mono {P : Program} {gt gt' : List Inst}
     cases ht : type_of (.Program fs cs ss is eqs x) gt [] (zip_params ps ts) body with
     | none => simp [ht, is_type] at h12
     | some T => rw [type_of_mono hA ht]; rw [ht] at h12; exact h12
+  | .Assumption p sub ctx :: rest, h => by
+    have h1 : instances_ok P gt [.Assumption p sub ctx] = true ∧ instances_ok P gt rest = true := by
+      simpa only [instances_ok, Bool.and_eq_true, Bool.and_true] using h
+    have h2 : instances_ok P gt' [.Assumption p sub ctx] = true := by
+      obtain ⟨h0, h3⟩ := assumption_ok_iff.1 h1.1
+      exact assumption_ok_iff.2 ⟨h0, h3.imp fun _ _ _ => propTc_mono hA⟩
+    simp only [instances_ok, Bool.and_true, Bool.and_eq_true] at h2 ⊢
+    exact ⟨h2, instances_ok_mono hA rest h1.2⟩
 
 /-- Two lists of instances that `instances-ok` accepts, of functions of the program, are accepted
 together. -/

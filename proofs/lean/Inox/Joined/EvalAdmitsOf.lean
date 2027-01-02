@@ -98,6 +98,31 @@ theorem lams_admitted_lamsListed {S : USig}
       hGT hl hC hb hag hd hbd hval⟩
 
 open Classical in
+/-- What the lambda of an admissible closure assumes matches what the program does. -/
+theorem asmFrom_admissible {S : USig} (hLL : LamsListed O P S) {Ts : List Ty} {U : Ty} {ps : List Param} {b p : Expr}
+    {tys : List TypeBinding} {vs : List Binding}
+    (h0 : admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
+    (hp : Assumed p b) : AsmFrom P tys p := by
+  unfold admissible at h0
+  obtain ⟨w, gt, hg⟩ := of_decide_eq_true h0
+  simp only [Bool.and_eq_true] at hg
+  obtain ⟨hev, -, hk⟩ := hg
+  obtain ⟨qs, c, tw, vw, pairs, rfl, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
+  obtain ⟨_, _, _, _, pairs', he, hj, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (Inox.Equivalent.eqv_symm hev)
+  cases he
+  obtain ⟨xs, ys, -, hj, -⟩ := Inox.QEquiv.join_iff.1 hj
+  obtain ⟨q, rho, ps', hc, hpq⟩ := assumed_pair hp hj
+  simp only [erase] at hk
+  rw [value_checks] at hk
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
+  obtain ⟨-, h | h⟩ := hk
+  · rw [not_assumed_of_pure hc] at h
+    simp at h
+  · obtain ⟨cx0, h⟩ := of_decide_eq_true h
+    obtain ⟨Δ0, -, hl⟩ := (hLL _ _ _).1 h.1.1.1.1
+    exact ⟨q, tw, rho, ps', progAssumes_listed hl hc, hpq⟩
+
+open Classical in
 /-- The closures of the lambdas that evaluating the body of a closure that the oracle
 admits comes to, in environments of admitted values that agree with that of the closure outside
 the binders that evaluation adds, are admitted, with free variables of declared types. -/
@@ -115,6 +140,7 @@ theorem apply_lamsListed {S : USig}
       (.ClosureV ps b (.Env tys vs))) :
     LamsAt (.admissible O P) P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
+  refine ⟨?_, fun Δ p hp => .inr (.inr (asmFrom_admissible hLL hadm hp.assumed))⟩
   have hAC := askChecked_admissible hD
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 : admissible _ _ _ _ _ = true := hadm
@@ -148,9 +174,9 @@ theorem apply_lamsListed {S : USig}
   simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
   obtain ⟨-, h | h⟩ := hk
   · -- a closure of a pure lambda, without type bindings
-    obtain ⟨⟨⟨hpu, hrd⟩, hntb⟩, hc⟩ := h
+    obtain ⟨⟨⟨hpu, -⟩, hntb⟩, hc⟩ := h
     obtain ⟨cx, hc⟩ := of_decide_eq_true hc
-    obtain ⟨⟨⟨⟨hb0, hcv⟩, hd⟩, hkw⟩, hu⟩ := hc
+    obtain ⟨⟨⟨⟨hb0, hcv⟩, -⟩, hkw⟩, hu⟩ := hc
     cases tw with
     | cons _ _ => simp [no_type_bindings] at hntb
     | nil =>
@@ -160,20 +186,7 @@ theorem apply_lamsListed {S : USig}
       obtain ⟨Δ2, qs2, c2, ws2, hin2, htc, hev2, hpe, hbw2, hvw2, hdc⟩ :=
         key cx (ctxBound_of hb0 hcv) hkw u hu'
       obtain ⟨hpc, hpd⟩ := pure_lamIn hin2 hpu
-      have hΓ : DeclFree (pSs P) (ctxL (append_params (zip_params (param_ids qs)
-          (erase_all (subst_types (env_subst O []) (param_types qs)))) cx)) c := by
-        intro x T hT hx
-        rw [ctxL_append, ctxL_zip, ibVarTy_append] at hT
-        cases hz : ibVarTy ((param_ids qs).zip
-            (erase_all (subst_types (env_subst O []) (param_types qs)))) x with
-        | some T' =>
-          rw [hz] at hT; cases hT
-          exact declFree_zip_params hrd hz hx
-        | none =>
-          rw [hz, Option.none_or, ← ctx_type_eq] at hT
-          exact declared_erase _ _ (declared_ctx_type hd hT)
-      have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT')
-        (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
+      have hDF := declFree_lamIn hin2 (tcE_of_type_of hu')
       have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
         (reads_declared_of_declared hpd) hbw2 hDF hvw2
       exact .inl (hfin hev2 hpe hw)
@@ -205,17 +218,20 @@ theorem evalAdmits_lamsListed {S : USig}
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsWf P) :
     EvalAdmits (.admissible O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hGT hb hbd hval hag (CloAsk.admissible hA)
-  call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
+  call hGT _ hq _ hg _ _ _ _ _ _ hf := ⟨fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨_, ha⟩ := lams_admitted_lamsListed hO hD hLL hG
       hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
-    .inl ha
+    .inl ha, fun _ _ hp tys => .inr (.inr (ProgAssumes.from (.inl
+      ⟨_, _, _, _, _, _, lookup_fun_mem' hf, hp.assumed⟩) tys))⟩
   interp {GT} hGT q hq f hf f' us qs pts r body hl := by
     cases hp : pure_expr (pSs P) body with
-    | true => exact interp_lamsOk_pure hO hD hG hGT hq hf hl hp (hIP.params _ _ _ _ _ _ (lookup_interpretation_mem' hl) hp)
+    | true => exact interp_lamsOk_pure hO hD hGT hq hf hl hp
     | false =>
+      refine ⟨?_, fun Δ p h tys => .inr (.inr (ProgAssumes.from (.inr
+        ⟨_, _, _, _, _, _, lookup_interpretation_mem' hl, h.assumed⟩) tys))⟩
       intro Δ ps b hm U hU tys vs hag hT hbd hval
-      exact .inl (lams_admitted_lamsListed hO hD hLL hG hGT (interp_lams_admitted hG hcl hGT hq hf hl hp) hm hU
+      exact .inl (lams_admitted_lamsListed hO hD hLL hG hGT (interp_lams_admitted hG hcl hIP hGT hq hf hl hp) hm hU
         hag hT.2 hbd hval).2
 
 

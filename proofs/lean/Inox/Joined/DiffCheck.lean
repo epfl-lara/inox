@@ -66,29 +66,45 @@ def diffNeq (R : InputRead) (d : DiffDef) : Bool :=
   neqIn R d.f d.g
 
 /-- `inhabited` at some depth up to 100, from the smallest: the check of a datatype takes time
-exponential in the depth where it has a constructor with several fields of the datatype. -/
-def hasValue (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  (List.range 100).any fun n => inhabited false cs ss n T
+exponential in the depth where it has a constructor with several fields of the datatype. The values are
+functions only if `nf`. -/
+def hasValue (nf : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  (List.range 100).any fun n => inhabitedR nf false cs ss noQe n [] false T
 
-theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (T : Ty)
-    (h : hasValue (pCs P) (pSs P) T = true) : ∃ v, Inhab O P T v :=
+theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {nf : Bool}
+    (hNF : nf = true → O.NoOpaque P) (T : Ty) (h : hasValue nf (pCs P) (pSs P) T = true) : ∃ v, Inhab O P T v :=
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-  inhabited_typed hO hTW.toAnswered hTW.admitsConsts (pt := false) (by simp) n T hn
+  (inhabitedR_typed hO hTW.toAnswered (fun h => hTW.admitsConsts (hNF h)) (pt := false) (by simp) noQe_ok n [] false T hn).imp
+    fun _ h => h.1
+
+/-- Whether the type `T` has a value in the program of `R`: one of `hasValue`, or, where the oracle admits only some
+function values, also a constant function that it always admits, as one that returns zero (`inhabTyP`). -/
+def typeHasValue (R : InputRead) (T : Ty) : Bool :=
+  hasValue (!R.exact) R.ctors R.sorts T || Inox.Steps.InhabProg.inhabTyP R.ctors R.sorts [] 100 T
+
+/-- `typeHasValue`. -/
+theorem typeHasValue_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hNF : R.exact = false → O.NoOpaque R.program) {Ts : List Ty} (h : ∀ T ∈ Ts, typeHasValue R T = true) :
+    ∃ ys, O.have_types R.program (.Env [] []) ys Ts = true := by
+  have key : ∀ T ∈ Ts, ∃ v, O.has_type R.program (.Env [] []) v T = true := fun T hT => by
+    rcases Bool.or_eq_true_iff.mp (h T hT) with h | h
+    · obtain ⟨v, -, hv⟩ := hasValue_typed hO hTW (fun h => hNF (by simpa using h)) T h
+      exact ⟨v, hTW.detC _ _ (hv [])⟩
+    · obtain ⟨v, hv⟩ := Inox.Steps.InhabProg.inhabTyP_det (P := R.program) hO rfl rfl 100 T h (.Env [] [])
+      exact ⟨v, hO.det hv⟩
+  clear h
+  induction Ts with
+  | nil => exact ⟨[], (Inox.Lowered.have_types_iff hO hTW).2 .nil⟩
+  | cons T Ts ih =>
+    obtain ⟨v, hv⟩ := key T List.mem_cons_self
+    obtain ⟨ys, hys⟩ := ih fun T hT => key T (List.mem_cons_of_mem _ hT)
+    exact ⟨v :: ys, (Inox.Lowered.have_types_iff hO hTW).2 (.cons hv ((Inox.Lowered.have_types_iff hO hTW).1 hys))⟩
 
 /-- The condition under which the function values of `d` exist has a value, and the types of the
 parameters have values unless it always holds. -/
 def diffGuardCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   sideTy R noCond (d.guard R.ctors) .BooleanType &&
-    ((match d.guard R.ctors with | .And [] => true | _ => false) || d.Ts.all (hasValue R.ctors R.sorts))
-
-/-- Values of types of `hasValue`. -/
-theorem hasValues_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
-    (h : Ts.all (hasValue (pCs P) (pSs P)) = true) :
-    ∃ ys, O.have_types P (.Env [] []) ys Ts = true ∧ TCVL O P (erase_all Ts) ys := by
-  obtain ⟨ys, hys, hd, -⟩ := inhab_list (r := false) hTW.toAnswered
-    (fun T h => let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-      inhabitedR_typed hO hTW.toAnswered hTW.admitsConsts (pt := false) (by simp) n [] false T hn) Ts h
-  exact ⟨ys, hTW.detC _ _ (hd []), hys⟩
+    ((match d.guard R.ctors with | .And [] => true | _ => false) || d.Ts.all (typeHasValue R))
 
 /-- The condition of `diffGuardCheck` has a value in every solution, and the parameters have values
 of their types where it doesn't hold. -/
@@ -115,8 +131,7 @@ theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Res
       rw [he, fevalA, feval_andA] at hm
       cases hm
     · cases h
-  · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW h
-    exact ⟨ys, hys⟩
+  · exact typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) (List.all_eq_true.mp h)
 
 /-- Inox types every list of arguments of the types `Ts`. -/
 def diffTysCheck [ByResults] (R : InputRead) (Ts : List Ty) : Bool :=
@@ -151,7 +166,7 @@ def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (R.extEq && diffNeq R d ||
     (R.extEq && extTo R.program (.FunctionType d.Ts d.U) || (exprBeq d.f d.g ||
       if ByResults.on then true else diffHasCheck R d && deepTyB R.ctors R.sorts d.U)) &&
-      d.Ts.all (hasValue R.ctors R.sorts)) && (!d.has || diffLikeCheck R d)
+      d.Ts.all (typeHasValue R)) && (!d.has || diffLikeCheck R d)
 
 /-- `diffHasCheck`. -/
 theorem diffHas_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -246,8 +261,8 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       exact .inr ⟨on, side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.1 hf hg hyt.1,
         side_hasLike hO hRsp hTW hsol hbs hc hnd hTe hal.2 hg hf hyt.1⟩
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
-    exact .inl ⟨side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
-      side_total hO hTW ht hR hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
+    exact .inl ⟨side_total hO hRsp hTW ht hR hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
+      side_total hO hRsp hTW ht hR hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
 
@@ -275,8 +290,8 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
 
 /-- The expression of the input that the link `L` lowers to an expression of the query, `n` deep: with
 the functions, constructors and fields of the input for those of the query, applications of function
-values for the calls of the functions that apply them or their codes, and the lambdas that functions without
-parameters lift (`Link.lf`) for the calls of these. The variables `ws` are arguments
+values for the calls of the functions that apply them or their codes, and the lambdas that functions
+lift (`Link.lf`) for the calls of these, under lets for the variables that they capture. The variables `ws` are arguments
 of witnesses, which name themselves. What has no name in the input stays. -/
 def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
   | 0, e => e
@@ -285,7 +300,16 @@ def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
     let θ := fun f => (L.θs.lookup f).getD []
     let call := fun g es => match L.φ.find? (·.2 == g), es with
       | some (f, _), _ => .FunctionInvocation (L.fn f) (θ f) (es.map r)
-      | none, f :: es => .Application (r f) (es.map r)
+      | none, f :: es => match L.lf.lookup g, L.la.lookup g with
+        | some (ps, b, _), some xs =>
+          let as := (f :: es).map r
+          let l := ((L.ld.lookup g).getD []).foldr (fun (x, a) l => Expr.Let x a l) (Expr.Lambda ps b)
+          let cs := (xs.map (·.1)).zip as
+          if xs.length != as.length then e else
+          -- a variable that the lambda captures and that is the argument is left as it is
+          let cs := cs.filter fun (x, a) => !(match a with | .Variable y => y == x | _ => false)
+          cs.foldr (fun (x, a) l => .Let x a l) l
+        | _, _ => .Application (r f) (es.map r)
       | none, [] => ((L.lf.lookup g).map fun (ps, b, _) => .Lambda ps b).getD e
     match e with
     | .Variable y => if ws.contains y then e else (L.sideOf y).getD e
@@ -525,7 +549,9 @@ def fnVarsIn (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
 the script applies codes of function values to, as parameters or in these (`fnVarsIn`), where they are
 function values, with their types: the solver names such an argument also where it neither compares
-function values there nor types it, as those of the bodies of two lambdas. These
+function values there nor types it, as those of the bodies of two lambdas. The variables that witness the
+parameters of quantifiers (`Link.ω`) are left out: these have the values of their witnesses, and the
+link checks them as such (`linkCheckOn`), whereas a variable of the input would make them none. These
 are the applications whose failures the script defines (`Link.nf`), and where functions are total, those of its
 facts, which say nothing of failures. -/
 def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
@@ -533,7 +559,7 @@ def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id �
   let gs := (L.ψ ++ L.ψr ++ L.wa.map fun p => (p.1, p.1)).filter fun p => (L.appTy R p.2).any isFnTy
   if L.nf.isEmpty && (!R.total || gs.isEmpty) then [] else
   let ys := Γ.filter fun (y, _) => !(R.vars.map Prod.fst).contains y && (L.pre y).isNone &&
-    (L.sideOf y).isNone
+    !L.ω.any (·.2 == y) && (L.sideOf y).isNone
   if ys.isEmpty then [] else
   let args (t : Smtm.SmtTerm) (g : Id → Option Id) : List (Id × Ty) :=
     match Inox.Bridge.back r.tuples (appIds r) t with
@@ -685,7 +711,9 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
     obtain ⟨hTs, hU, hnd, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR h1.1.1.2
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
-    have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R)⟩
+    have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R),
+      InterpsOk.noOpaque (O := O) (R := R), InterpsOk.lams (O := O) (R := R),
+      InterpsOk.consts (O := O) (R := R)⟩
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
       diffsOkP_of_check hO hRsp hEC ds (R := R.addVars d.ws d.Ts) hTW hR h.2⟩
     · obtain ⟨⟨hg1, hin⟩, hhas⟩ := h1
@@ -720,14 +748,14 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
           refine forall₂_imp_mem (vals_iff_forall₂.1 (show CVals O R.program d.Ts ys from ⟨hys.1, fun on => hys.2 on O world_self⟩)) fun v T hT h' => ?_
           rcases Bool.or_eq_true_iff.mp (hTs T hT) with h | h
           · exact (has_type_toldR hO hTW (fun on => (hR on).told) h [] v).2 h'
-          · simp [on] at h
+          · simp only [on, Bool.not_true, Bool.false_and, Bool.false_or] at h
+            exact has_type_looseTold hO hTW h h'.1
         · next off =>
           simp only [Bool.and_eq_true] at h
           have hh := diffHas_of_check hO hTW hs hbs ⟨k, hk⟩ hTs h.1 h1 h2 fun ht ys hys =>
             (h6 ht ys hys).resolve_right fun h => off h.1
           exact ⟨fun ys hys => (hh ys hys.1).1, .inr ⟨deepTyB_spec h.2, fun ys hys => (hh ys hys.1).2⟩⟩
-      · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (List.all_eq_true.mpr hi)
-        exact ⟨ys, hys⟩
+      · exact typeHasValue_typed hO hTW (fun h => InterpsOk.noOpaque (O := O) (R := R) h) hi
 
 theorem addVars_ids {R : InputRead} {ws : List Id} {Ts : List Ty} (h : ws.length = Ts.length) :
     (R.addVars ws Ts).vars.map Prod.fst = R.vars.map Prod.fst ++ ws := by
@@ -832,7 +860,7 @@ theorem addVarsL_take {n : Nat} : ∀ (ds : List DiffDef) (R : InputRead), n ≤
 theorem interpsOk_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
     InterpsOk O R → InterpsOk O (R.addVarsL ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit⟩
+  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit, h.noOpaque, h.lams, h.consts⟩
 
 theorem diffStepCheckP_interps [ByResults] (R : InputRead) (is : List Interpretation) (d : DiffDef) :
     diffStepCheckP { R with interps := is } d = diffStepCheckP R d := by

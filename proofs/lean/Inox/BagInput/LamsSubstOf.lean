@@ -51,11 +51,13 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 
 /-- What the certificate gives for the lambdas of the input that `value-checks` lists: the entries
 of the encoded program, each entry of the input with its encoding, those with type parameters apart with
-these (`poly`), and the instances under which the bodies of the two programs type check. -/
+these (`poly`), the other lambdas of the input with their encodings (`more`), which no function of the input has, and
+the instances under which the bodies of the two programs type check. -/
 structure LamsCert where
   entries : List LambdaEntry
   certs : List (LambdaEntry × LamCert)
   poly : List (LambdaEntry × List Id × LamCert)
+  more : List (LambdaEntry × LamCert)
   inst : List Inst
   instE : List Inst
 
@@ -200,10 +202,10 @@ theorem LamsCert.subst_of_check
   obtain ⟨Gia, hwi⟩ := hwi
   obtain ⟨Gea, hwe⟩ := hwe
   have hgi : TypeOfSubst.Ground (LC.insts C R0) := by
-    simp only [relInstsOk, Bool.and_eq_true] at hli
+    simp only [relInstsOk_def, Bool.and_eq_true] at hli
     exact ground_of hli.1 hgri
   have hge : TypeOfSubst.Ground (LC.instsE C R0 Re) := by
-    simp only [relInstsOk, Bool.and_eq_true] at hle
+    simp only [relInstsOk_def, Bool.and_eq_true] at hle
     exact ground_of hle.1 hgr
   have hF := progFit_of hb hpf hef
   intro ps b ctx xs c hm

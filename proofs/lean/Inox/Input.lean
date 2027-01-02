@@ -191,7 +191,7 @@ partial def kindOf (E : Kinds) (S : CSig) (C : Scope) (Γ : List (Id × Kind)) :
   | .FPGreaterThan _ _ | .FPLessEquals _ _ | .FPGreaterEquals _ _ | .FPIsZero _ | .FPIsInfinite _
   | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _ | .FPIsNormal _ | .FPIsSubnormal _ => .bool
   | .Forall _ _ | .PropNot _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropEquals _ _
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => .prop
+  | .PropIf _ _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => .prop
   | .FiniteSet _ t => .set ((E.of C t).getD .int)
   | .FractionLiteral _ _ | .FPToReal _ => .prim .real
   | .StringLiteral _ | .StringConcat _ _ | .SubString _ _ _ => .prim .string
@@ -1194,8 +1194,11 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | none => (x, s, none)
   let varTys : List (Id × Ty × Ty) := varSorts.filterMap fun (x, s, s') => do
     let T0 ← erasedTy cin s
+    -- a tuple with refined components is of its dependent type, which `Inox.Joined.readInput` gives it too
     let base (c : Ctx) (s : Sexp) := match s, Inox.Joined.varRefs (readSortTy c [] 100) x s with
-      | .expr (.atom "Tuple" :: _), some (T, _, _) => some T
+      | .expr (.atom "Tuple" :: _), some (T, _, _) => match readSortTy c [] 100 s with
+        | some (.SigmaType ps U) => some (.SigmaType ps U)
+        | _ => some T
       | _, _ => readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
     match base cin s, s'.bind (base cout) with
     | some T, some T' => some (x, T, T')
@@ -1613,15 +1616,20 @@ quantifiers, and the uninterpreted functions, give: the encoder drops the keys o
 may give elements that aren't values of the refined types. -/
 def dropTysOf (R : Read) : List Ty :=
   let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.unintTys.map (base ·.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
-  addTys [] (((tys.flatMap fun T => (partsTy T).filterMap fun
-    | .FunctionType _ (.BagType B) =>
-      if refinedIn R (R.sorts.length + 1) B then some (erase (encTy R.names B)) else none
-    | _ => none).flatMap (wbagChain R.names)).filter closedTy)
+  addTys [] (((tys.flatMap fun T => (partsTy T).flatMap fun
+    | .FunctionType _ (.BagType B) => refinedBag B
+    | .FunctionType _ (.TupleType us) => us.flatMap fun
+      | .BagType B => refinedBag B
+      | _ => []
+    | _ => []).flatMap (wbagChain R.names)).filter closedTy)
 where
   /-- The type of functions without the refinements of the results at the top. -/
   base : Ty → Ty
     | .FunctionType ts (.RefinementType _ u _) => base (.FunctionType ts u)
     | t => t
+  /-- The encoded type of the elements of a bag of refined elements. -/
+  refinedBag (B : Ty) : List Ty :=
+    if refinedIn R (R.sorts.length + 1) B then [erase (encTy R.names B)] else []
 
 /-- A name that isn't among `taken`. -/
 def freshId (taken : List Id) (base : Id) : Id :=
@@ -1640,6 +1648,20 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     | .ADTType s _ => !withFns.contains s
     | _ => true
   let (insts, elems, calls) := instsOf R ok
+  let holdsFns := holdsFnsIn withFns
+  -- the type parameters that some functions have bags of, or compare, while others only pass their values
+  -- around, where the input may hold closures: the latter have elements of their own, at the end, which
+  -- may be those of any type
+  let mayHold := !R.unints.isEmpty || R.vars.any (holdsFns ·.2) || R.quants.any (holdsFns ·.1) ||
+    R.funs.any (·.quants.any (holdsFns ·.1))
+  let compares (f : ReadFun) (a : Id) : Bool := f.elems.any (mentions [a])
+  let generics := (insts.filter fun i => i.atElems && !i.fn.tparams.isEmpty &&
+    tysEq i.tps (i.fn.tparams.map .TypeParameter)).map (·.fn)
+  let clash : List Id := if !mayHold then [] else
+    (generics.flatMap fun f => f.tparams.filter fun a => !compares f a && generics.any fun g =>
+      g.tparams.contains a && compares g a).eraseDups.filter fun a => elems.any (tyEq (.TypeParameter a))
+  let firsts := elems.length
+  let elems := elems ++ clash.map .TypeParameter
   let Te : Types := elems.zipIdx.map fun (T, i) => (i, T)
   let closed : Scope := ⟨Te, []⟩
   -- the kinds of the type arguments of the datatypes, at `top` and in general
@@ -1746,9 +1768,17 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     | .TypeParameter _ => true
     | _ => (pureCheck S [] T && noBag N T) || elemOfCheck N S T0 F 1000 T k) }
   let index (T : Ty) : Option Nat := elems.findIdx? (tyEq T)
+  -- the element of its own of the type parameter `a`, in the functions that only pass its values around
+  let ownElem (a : Id) : Option Nat := (clash.findIdx? (· == a)).map (firsts + ·)
   -- the functions at their type arguments, with the types of elements in their bodies
-  let entries : List Entry := insts.filterMap fun i => do
+  let entries : List Entry := (insts.flatMap fun i =>
+      if i.atElems && tysEq i.tps (i.fn.tparams.map .TypeParameter) &&
+        i.fn.tparams.any (fun a => clash.contains a && !compares i.fn a) then [(i, true), (i, false)]
+      else [(i, false)]).filterMap fun (i, apart) => do
     let f := i.fn
+    let index (T : Ty) : Option Nat := match T with
+      | .TypeParameter a => if apart && !compares f a then (ownElem a).or (index T) else index T
+      | _ => index T
     let σ := f.tparams.zip i.tps
     let is ← if i.atElems then i.tps.mapM index else some []
     -- the types of elements in its body, which may read some from the fields of a value; a type
@@ -1756,7 +1786,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     -- bags of, is of the kind `.other` without one
     let used (a : Id) : Bool := f.calls.any (fun c => c.2.any (mentions [a])) ||
       f.quants.any (fun q => mentions [a] q.1) || f.lams.any (·.any (mentions [a]))
-    let types := addTys (addTys (if i.atElems then (σ.filter fun (a, T) => used a || !tyEq T (.TypeParameter a)).map
+    let types := addTys (addTys (if i.atElems then (σ.filter fun (a, T) => apart || used a || !tyEq T (.TypeParameter a)).map
       (.TypeParameter ·.1) else []) f.elems) (elems.filter (!mentions f.tparams ·))
     let scope : Scope := ⟨types.filterMap fun T => (index (substTy σ T)).map (·, T),
       if i.atElems then [] else
@@ -1826,7 +1856,6 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let own := (elems.zipIdx.filter fun e => ownTy e.1).map (·.2)
   -- the sorts at type arguments whose fields hold functions, in these types and in the fields of these
   -- sorts, and the types of functions in their fields
-  let holdsFns := holdsFnsIn withFns
   let fnSorts := (sortsClosure R.sortsEnc withFns (R.datas.length + 1)
       (fnSortsIn withFns (R.vars.map (·.2) ++ quants.map (·.2.1)))).filterMap fun (s, args) =>
     (E.of closed (.ADTType s args)).map (s, args, ·)
@@ -1860,7 +1889,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let passTPs := (entries.filter fun e => e.atElems && e.scope.types.any fun p => mentions e.fn.tparams p.2).flatMap
     fun e => e.fn.tparams.filter fun a => !e.fn.elems.any (mentions [a])
   let nonFo := if fnKinds.isEmpty && unints.isEmpty then [] else
-    (elems.zipIdx.filter fun | (.TypeParameter a, _) => passTPs.contains a | _ => false).map (·.2)
+    (elems.zipIdx.filter fun
+      | (.TypeParameter a, i) => passTPs.contains a && (!clash.contains a || firsts ≤ i)
+      | _ => false).map (·.2)
   let S := { S with nonFo := nonFo, elems := S.elems.zipIdx.map fun ((e : Kind × Bool × Bool), i) =>
     if nonFo.contains i then (e.1, e.2.1, false) else e }
   -- the functions with type parameters at type arguments that aren't elements, such as types of functions,

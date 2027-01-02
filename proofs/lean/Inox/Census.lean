@@ -340,8 +340,10 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyOk D R L y T' T
-        | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
+        | none => if L.swPart y then L.swVarOk D W Γt y T else
+          if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
+          | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)
           | _ => (T matches .BooleanType))
 
 /-- How many variables of the query aren't typed as those that they are linked with. -/
@@ -368,10 +370,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2 || isConvTy p.2 || (L.fk R p.2).isSome)),
-   ("each expression of the query is what a constraint is lowered to",
-    Qt.all (fun q' => Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' || litOk L W Γt Qt q' ||
-      (R.final.any fun q => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
-      R.queryProps.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')),
+   ("each expression of the query is what a constraint is lowered to", Qt.all (fun q' => Inox.Joined.qArms R r L q' || Inox.Joined.letDefOk R r L q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S R
@@ -437,6 +436,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
     decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)),
    ("the constants of uninterpreted functions without parameters are free functions of the query",
     decide (L.uk.map (·.2.2)).Nodup && L.uk.all (ukCheck R r L)),
+   ("the functions that the graph answers by their calls are free functions of the query", giOk R r L),
    ("the witnesses that the query leaves out are fresh integers",
     decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)),
@@ -457,10 +457,29 @@ def operandStr [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (�
     s!"{(Inox.Joined.opCtx R L Γ Δ a).map fun p => (p.1, ppT 4 p.2)}, lowered " ++
     s!"{Inox.Lowered.lowersCheck S 1000 Γ a (Inox.Joined.lamSubW L true a') k}: {ppE 6 (Inox.Joined.lamSubW L true a')}]"
 
+/-- Which condition of `instHeld` a quantifier doesn't meet. -/
+def instBlame (R : InputRead) (L : Link) (e e' : Expr) : String :=
+  match e with
+  | .Forall ps b =>
+    let Γ' := Inox.Joined.wctxD (L.sig R) (L.ctx R) (L.wits R) L.ω ps
+    let low := fun b' => Inox.Lowered.lowersCheck (L.sig R) 1000 Γ' b (Inox.Joined.lamSub L b') .prim
+    s!" instance: known={(Inox.Joined.Link.exs R).any (Inox.Lowered.exprEq 1000 e)} total={R.total} " ++
+      s!"params={ps.map fun | .Param x U => match Inox.Joined.witVar (L.wits R) L.ω x U with
+          | some (y, k) => s!"{ppE 3 (.Variable y)} {lkStr k}: closed={Inox.Joined.closedIn 100 [] U} dflt={L.dfltOk R U} key={L.instKey R y U}"
+          | none => "no witness"} " ++
+      s!"body={low e' || match e' with | .Implies _ b' => low b' | _ => false}" ++
+      (match b, e' with
+      | .Application (.Variable f) _, .Implies _ (.FunctionInvocation g _ _)
+      | .Application (.Variable f) _, .FunctionInvocation g _ _ =>
+        s!" function={(Γ' f).map fun q => (ppE 3 q.1, lkStr q.2)} call={((L.sig R).apps g).map fun q => (q.1.map lkStr, lkStr q.2)}"
+      | _, _ => "")
+  | _ => ""
+
 /-- Where `plowP` (or `plowN` when `neg`) fails on a proposition lowered to `p'`. -/
 partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (H HF : Expr → Expr → Bool) (Bl Gd : Expr → Bool) (Fk : Bool → Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr)
-    (say : Expr → Expr → Inox.Lowered.LK → String := fun _ _ _ => "") : String :=
+    (say : Expr → Expr → Inox.Lowered.LK → String := fun _ _ _ => "")
+    (sayI : Expr → Expr → String := fun _ _ => "") : String :=
   let ok := if neg then Inox.Joined.plowN S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk false) (fun _ => Fk true) 1000 Γ p p'
     else Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk false) (fun _ => Fk true) 1000 Γ p p'
   if ok then "" else
@@ -474,40 +493,40 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
        | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 Γ b b' k}"
        | none => "")
   | .PropNot (.PropImplies l r), .And [l', r'] =>
-    let x := plowBlame S Γ H HF Bl Gd Fk neg l l' say
-    if x == "" then plowBlame S Γ H HF Bl Gd Fk neg (.PropNot r) r' say else x
-  | .PropNot a, .Not a' => plowBlame S Γ H HF Bl Gd Fk (!neg) a a' say
+    let x := plowBlame S Γ H HF Bl Gd Fk neg l l' say sayI
+    if x == "" then plowBlame S Γ H HF Bl Gd Fk neg (.PropNot r) r' say sayI else x
+  | .PropNot a, .Not a' => plowBlame S Γ H HF Bl Gd Fk (!neg) a a' say sayI
   | .PropAnd ps, .And ps' =>
     if ps.length != ps'.length then s!"PropAnd of {ps.length} ~> And of {ps'.length}" else
-    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Gd Fk neg a a' say).foldl
+    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Gd Fk neg a a' say sayI).foldl
       (fun acc x => if acc == "" then x else acc) ""
   | .PropOr ps, .Or ps' | .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') =>
     if ps.length != ps'.length then s!"PropOr of {ps.length} ~> Or of {ps'.length}" else
-    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Gd Fk true a a' say).foldl
+    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Gd Fk true a a' say sayI).foldl
       (fun acc x => if acc == "" then x else acc) ""
   | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [a', b']) =>
-    let x := plowBlame S Γ H HF Bl Gd Fk true (.PropNot a) a' say
-    if x == "" then plowBlame S Γ H HF Bl Gd Fk true b b' say else x
+    let x := plowBlame S Γ H HF Bl Gd Fk true (.PropNot a) a' say sayI
+    if x == "" then plowBlame S Γ H HF Bl Gd Fk true b b' say sayI else x
   | .PropImplies a b, .Or [a', b'] =>
-    let x := plowBlame S Γ H HF Bl Gd Fk true (.PropNot a) a' say
-    if x == "" then plowBlame S Γ H HF Bl Gd Fk true b b' say else s!"(or) " ++ x
+    let x := plowBlame S Γ H HF Bl Gd Fk true (.PropNot a) a' say sayI
+    if x == "" then plowBlame S Γ H HF Bl Gd Fk true b b' say sayI else s!"(or) " ++ x
   | .PropImplies a b, .Implies a' b' =>
-    let x := plowBlame S Γ H HF Bl Gd Fk true a a' say
-    if x == "" then plowBlame S Γ H HF Bl Gd Fk neg b b' say else x
-  | e, .Assume g' b' => if Gd g' then "[guard] " ++ plowBlame S Γ H HF Bl Gd Fk neg e b' say
+    let x := plowBlame S Γ H HF Bl Gd Fk true a a' say sayI
+    if x == "" then plowBlame S Γ H HF Bl Gd Fk neg b b' say sayI else x
+  | e, .Assume g' b' => if Gd g' then "[guard] " ++ plowBlame S Γ H HF Bl Gd Fk neg e b' say sayI
     else s!"guard not accepted: {ppE 6 g'}"
   | e, .PropAssume g' b' => match e, b' with
     | _, .BooleanLiteral true => s!"assumption not lowered: {ppE 6 e} ~> {ppE 6 g'}"
-    | .PropAssume _ b, _ => "[passume] " ++ plowBlame S Γ H HF Bl Gd Fk neg b b' say
+    | .PropAssume _ b, _ => "[passume] " ++ plowBlame S Γ H HF Bl Gd Fk neg b b' say sayI
     | _, _ => if Gd (.PropAssume g' (.BooleanLiteral true)) then
-        "[passume] " ++ plowBlame S Γ H HF Bl Gd Fk neg e b' say
+        "[passume] " ++ plowBlame S Γ H HF Bl Gd Fk neg e b' say sayI
       else s!"assumption not accepted: {ppE 6 g'}"
-  | e, e' => s!"{if neg then "N" else "P"} base {shape e} ~> {shape e'}: {ppE 6 e} ~> {ppE 6 e'} (prop {Inox.PropRead.isPropE e})"
+  | e, e' => s!"{if neg then "N" else "P"} base {shape e} ~> {shape e'}: {ppE 6 e} ~> {ppE 6 e'} (prop {Inox.PropRead.isPropE e}){sayI e e'}"
     ++ (match e, e' with
       | .Forall ps body, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
         let ω := Inox.Joined.fwits e ps'
-        let Γ' := Inox.Joined.uwctx (Inox.Joined.shadow Γ (param_ids ps')) S.wraps S.instOf ω ps
-        let oks := ps.map fun p => (Inox.Joined.uwitVar S.wraps S.instOf ω (Inox.Joined.pparam p).1 (Inox.Joined.pparam p).2).isSome
+        let Γ' := Inox.Joined.uwctx (Inox.Joined.shadow Γ (param_ids ps')) S.wraps S.instOf S.symKind ω ps
+        let oks := ps.map fun p => (Inox.Joined.uwitVar S.wraps S.instOf S.symKind ω (Inox.Joined.pparam p).1 (Inox.Joined.pparam p).2).isSome
         s!" params {ps.length}/{ps'.length} wit={oks} urefs={S.urefs.length} wk={ps'.map fun p => (Inox.Joined.witKind (Inox.Joined.pparam p).2).isSome} pk={ps.map fun p => (Inox.Joined.pwitKind S.wraps S.instOf (Inox.Joined.pparam p).2).isSome} prim={Inox.Lowered.lowersCheck S 1000 Γ' body b' .prim} tys={ps.map fun p => ppT 3 (Inox.Joined.pparam p).2}/{ps'.map fun p => ppT 3 (Inox.Joined.pparam p).2} body: " ++ (match blame S Γ' 1000 body b' with
           | some (a, a') => s!"{ppE 6 a} ~> {ppE 6 a'}"
           | none => "lowers")
@@ -578,6 +597,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     { Link.choose certificate checked R r (own ++ Inox.Certify.ownNames consts) with lets := lets }
   -- where functions are predicates of the query, what fails with them paired for their truth
   let T := L.withTruthPreds R r
+  let withoutPreds := if !T.tp.isEmpty && T.predsOk R r then
+    ((linkParts R r L).filter (!·.2)).map (s!"fails without the predicates for the truth: {·.1}") else []
   let L := if !T.tp.isEmpty && T.predsOk R r then T else L
   let ps := chooseParts R r L
   let R := R.addParts ps
@@ -592,9 +613,9 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let Qc := ofConstraints R.final.length Qt
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
     if litOk L W Γt Qt q' || holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
-      Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q' then none
+      Inox.PropRead.isPropE q && Inox.Joined.plowTo R r L q q' then none
     else if Inox.PropRead.isPropE q then
-      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun neg e e' k => R.extEq && Inox.Joined.fkR S R L false neg (dataOf r) (sigsR r) Γt Γ R.declTys e e' k) false q q' (operandStr S R L Γ R.declTys)} {falseBlameTop S R r L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}{
+      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e') || Inox.Joined.lowerQuant R r L (Inox.Joined.lowM R r L) e e' || Inox.Joined.truthVarOf R r L e e' || Inox.Joined.quantP R r L e e' || Inox.Joined.instHeld R r L e e') (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun neg e e' k => R.extEq && Inox.Joined.fkR S R L false neg (dataOf r) (sigsR r) Γt Γ R.declTys e e' k) false q q' (operandStr S R L Γ R.declTys) (instBlame R L)} {falseBlameTop S R r L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}{
         -- the same where local definitions whose values may have none are lowered
         let L := { L with looseLets := true }
         if R.total then "" else s!"\n    with loose lets: {
@@ -622,11 +643,19 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
           | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
+  -- the quantifiers that may fail whose parameters have no default values at their witnesses
+  let noDefault := (Link.exs R).filterMap fun
+    | .Forall ps b => if (R.total || (Inox.Joined.nsQ R).ok ps b) && L.instPs R ps then none else
+      some s!"no default witnesses: {ps.map fun p => let (x, U) := Inox.Joined.pparam p
+        (ppT 4 U, (Inox.Joined.witVar (L.wits R) L.ω x U).map fun (q : Id × Inox.Lowered.LK) =>
+          (Inox.Joined.closedIn 100 [] U, L.dfltOk R U, L.instKey R q.1 U))} total {R.total} {(Inox.Joined.nsQ R).ok ps b}: {ppE 6 b}"
+    | _ => none
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++
-    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' || litOk L W Γt Qt q' ||
+    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || Inox.Joined.letDefOk R r L q' ||
+      Inox.Bridge.tautOk (dataOf r) (sigsR r) Γt q' || litOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
-      R.queryProps.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')).map
+      R.queryProps.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowTo R r L q q')).map
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}")
   -- what isn't read of the simplifications of the constraints: the constraint, or a step
   let us := R.unintTys.map (·.1)
@@ -793,9 +822,9 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       let ω' := Inox.Joined.fwits e ps' ++ L.ω
       let tps := ps'.map Inox.Joined.pparam
       let Γ' := Inox.Joined.shadow Γ (param_ids ps')
-      s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps S.instOf ω' tps)} " ++
+      s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps S.instOf S.symKind ω' tps)} " ++
         s!"true={Inox.Joined.trueCheck S (!S.total) (fun _ _ _ => false) M ω' tps (Inox.Joined.nsQ R) 1000 Γ' e b'} " ++
-        s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf ω' ps) body b' .prim} M={M.length}"
+        s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf S.symKind ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
   -- the typing symbols of maps over keys of a kind of tables, which guard quantifiers
   let tabDiag := ((R.final.flatMap (quantTys 20)).filter fun T => (tabElemK L.τ (L.witDs R) T).isSome).map fun T =>
@@ -849,7 +878,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let guards := if funStops.isEmpty then [] else L.qe.filterMap fun (T, _, _, g) => g.map fun g =>
     s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
       (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"
-  failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
+  withoutPreds ++ failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ noDefault ++ varStops ++ funStops ++
     unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ tabDiag ++ lamDiag ++ liftDiag
 
 end Census

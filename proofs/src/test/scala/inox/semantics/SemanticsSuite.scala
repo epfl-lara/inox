@@ -399,6 +399,21 @@ class SemanticsSuite extends AnyFunSuite {
     assert(holds(Or(Forall(Seq(b), v), BooleanLiteral(true))))
     assert(!holds(And(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v))))
     assert(holds(Implies(Forall(Seq(b), v), BooleanLiteral(false))))
+    // a conditional on a proposition is one whatever its branches, and so are the connectives,
+    // negations and equalities around it
+    val q = Forall(Seq(b), Or(v, Not(v)))
+    val yes = IfExpr(q, BooleanLiteral(true), BooleanLiteral(false))
+    val no = IfExpr(q, BooleanLiteral(false), BooleanLiteral(true))
+    assert(isProposition(yes))
+    assert(holds(yes))
+    assert(holds(And(BooleanLiteral(true), yes)))
+    assert(!holds(And(BooleanLiteral(true), no)))
+    assert(holds(Or(BooleanLiteral(false), yes)))
+    assert(!holds(Or(BooleanLiteral(false), no)))
+    assert(holds(Not(no)))
+    assert(!holds(Not(yes)))
+    assert(holds(Equals(yes, BooleanLiteral(true))))
+    assert(!holds(Equals(no, BooleanLiteral(true))))
     for (e <- Seq(Forall(Seq(b), Or(v, Not(v))), Forall(Seq(b), v),
                   Forall(Seq(x, b), Implies(v, LessEquals(x.toVariable, BVLiteral(true, 3, 3))))))
       assert(compare(e, sp, "forall") == Outcome.Value)

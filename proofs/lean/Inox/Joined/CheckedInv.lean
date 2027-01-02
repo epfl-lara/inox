@@ -120,19 +120,21 @@ theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) : LamsOk (.checked O P) P GT σ Γ e :=
-  fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let hA := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+  ⟨fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
+    let hA := h.lams Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩),
+    fun Δ p hp tys => (h.asms Δ p hp tys).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.checked O P) P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let hA := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+  ⟨fun Δ ps b hm U hb hag vs hbd hv hR =>
+    let hA := h.lams Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩),
+    fun Δ p hp => (h.asms Δ p hp).imp fun h => absurd h not_asksNoClo_admitted⟩
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalLams.apply hGT hb hbd
@@ -482,6 +484,25 @@ theorem checkedL_of_open (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (
     exact .cons h2 (checkedL_of_open hT hF hB hP hFs hK.2 hs.2
       (fun U hU => hQ U (List.mem_cons_of_mem _ hU)) h.2)
 
+/-- Data that satisfies its invariant, and whose fields have types without refinements, is as Inox
+checks it beyond the types of its fields. -/
+theorem adtAsk_of_invAt (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hI : InvStable O P)
+    {s c : Id} {tps : List Ty} {xs : List Value}
+    (hdata : ∀ c' fs, lookup_ctor (pCs P) c = .Ok (.Constructor c' s fs) →
+      Inox.Quotient.simpleA (param_types fs) = true)
+    (ha : InvAt O P s tps (.ADTV c tps xs)) : AdtAsk O P s tps c xs := by
+  intro c' fs k tparams inv eqf hc hs
+  refine ⟨.inl (hdata c' fs hc), fun f hf => ?_⟩
+  subst hf
+  obtain ⟨us, tenv, m, hu, hm⟩ := ha k tparams f eqf hs
+  obtain ⟨m, hm⟩ := hI s k tparams f eqf hs us tenv m _ hm
+  rw [hu] at hm
+  have hf : F f = true := by
+    cases P with | Program => exact (hF.2 _ _ _ _ _ hs).1
+  refine hT.step fun qa _ => ?_
+  simp only [Oracle.rhsWith, decide_eq_true_eq]
+  exact ⟨m, .BoolV true, by simp [call_with_of_false hO hF hf hm, value_holds_with]⟩
+
 /-- **Function values that return data with invariants have their types.** Inox gives the values
 that hold data that satisfies its invariants the types of `ok n`, where the types that the results of
 their function values have are of smaller ranks, their function values take arguments of types
@@ -503,7 +524,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC :
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ descends_true (fun _ _ _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+      fun hk => ?_⟩ descends_true (fun _ _ _ _ _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
     (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2
@@ -525,17 +546,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC :
       | ADTV c t xs =>
         obtain ⟨_, _, _, e, hF', -⟩ := tcv_adt h
         cases e
-        intro c' fs k tparams inv eqf hc hs
-        refine ⟨.inl (hdata n s tps c c' fs hk.1 hc), fun f hf => ?_⟩
-        subst hf
-        obtain ⟨us, tenv, m, hu, hm⟩ := ha.2 s tps rfl k tparams f eqf hs
-        obtain ⟨m, hm⟩ := hI s k tparams f eqf hs us tenv m _ hm
-        rw [hu] at hm
-        have hf : F f = true := by
-          cases P with | Program => exact hF.2 _ _ _ _ _ hs
-        refine hT.step fun qa _ => ?_
-        simp only [Oracle.rhsWith, decide_eq_true_eq]
-        exact ⟨m, .BoolV true, by simp [call_with_of_false hO hF hf hm, value_holds_with]⟩
+        exact adtAsk_of_invAt hO hT hF hI (fun c' fs hc => hdata n s tps c c' fs hk.1 hc) (ha.2 s tps rfl)
       | _ => trivial
     · exact ask_typed_of_admitted (fun s tps e => absurd ⟨s, tps, e⟩ hA) hN ha.1
   · obtain ⟨h1, h2, h3⟩ := hargs n Ts U hk.1

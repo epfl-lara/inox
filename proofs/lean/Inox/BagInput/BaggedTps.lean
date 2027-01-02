@@ -51,7 +51,7 @@ def bodyInsts (R0 : InputRead) (g : Id) (xs : List Id) : List Inst :=
   (Inox.Joined.tcInstIter R0.funs R0.ctors R0.sorts (R0.funs.length * 4 + 8) [] [(g, xs.map .TypeParameter)]).filterMap
     fun
       | (.DefinedFun h, tps, ts, u) => some (.Instance h tps ts u)
-      | (.UninterpretedFun _, _, _, _) => none
+      | (.UninterpretedFun _, _, _, _) | (.Assumption _ _ _, _, _, _) => none
 
 /-- **The type parameters `ys` of the function `g` are compared by its body**: the instances `bodyInsts`
 are all of functions, the type parameters of `g` are distinct, `instances_ok` accepts the instances `bodyInsts` that its body calls, under which the body is
@@ -61,7 +61,7 @@ def baggedIn (R0 : InputRead) (g : Id) (ys : List Id) : Bool :=
   match lookup_fun R0.funs g with
   | .Ok (.FunDef _ xs ids pts _ body) =>
     let Gi := bodyInsts R0 g xs
-    Gi.all isInstance && decide xs.Nodup && instances_ok R0.program Gi Gi &&
+    Gi.all isInstance && decide xs.Nodup && TypeCheck.instancesOkC R0.program Gi Gi &&
       (type_of R0.program Gi [] (zip_params ids pts) body).isSome &&
       !anyE TypeOfSubst.isPA (fun _ => false) body &&
       ys.all fun y => xs.contains y &&
@@ -102,7 +102,8 @@ theorem instances_ok_interps : ∀ insts : List Inst, insts.all isInstance = tru
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [instances_ok, instances_ok_interps rest h.2, type_of_interps (is := is) (js := js)]
     rfl
-  | .Interp .. :: _, h => by simp [isInstance] at h
+  | .Interp .. :: _, h
+  | .Assumption .. :: _, h => by simp [isInstance] at h
 
 end
 
@@ -118,7 +119,7 @@ theorem baggedIn_interps (R0 : InputRead) (is : List Interpretation) (g : Id) (y
     cases hi : (bodyInsts R0 g xs).all isInstance with
     | false => simp
     | true =>
-      simp only [InputRead.program, Bool.true_and,
+      simp only [InputRead.program, Bool.true_and, TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance hi),
         instances_ok_interps (is := is) (js := R0.interps) _ hi,
         type_of_interps (is := is) (js := R0.interps), cmpF_interps (is := is) (js := R0.interps)]
   · rfl
@@ -185,7 +186,7 @@ theorem bagged_okTy (hbc : baggedCheck C R0 = true)
   obtain ⟨⟨⟨⟨⟨hin, -⟩, hok⟩, hty⟩, hpa⟩, hys'⟩ := hb
   obtain ⟨U0, hU0⟩ := Option.isSome_iff_exists.1 hty
   have hq := bagged_eq (fs := R0.funs) (cs := R0.ctors) (ss := R0.sorts) (is := R0.interps) hcl
-    (TypeOfSubst.within_self hok) (groundTable_of_instances (List.all_eq_true.2 hin)) hgt hm hl hU0 hpa (hys' x hx).2
+    (TypeOfSubst.within_self (TypeCheck.instancesOk_of _ _ hok)) (groundTable_of_instances (List.all_eq_true.2 hin)) hgt hm hl hU0 hpa (hys' x hx).2
   have := okTy_eq_type hgen hn hq
   rwa [TypeOfSubst.erase_sty] at this
 

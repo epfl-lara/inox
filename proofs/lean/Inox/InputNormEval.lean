@@ -1513,12 +1513,12 @@ the read-back program as about the values (`NormResp`), wherever the expression 
 environment whose values hold expressions that meet the conditions, its read-back form has the
 read-back value, in the read-back environment and program, with the same fuel. -/
 theorem readBack_sim (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
-    (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) {e : Expr}
+    (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) (hI : InvsBoolP P) {e : Expr}
     (h : EvalOk3 As As' O P N c e) {fuel : Int} {env : Env} {v : Value}
     (he : WFEnv (EvalOk3 As As' O P N c) env) (hv : fevalA As noGraph O P fuel env e = .Ok v) :
     fevalA As' noGraph O (normP (readBack N c) P) fuel (normEnv (readBack N c) env)
       (readBack N c e) = .Ok (normV (readBack N c) v) :=
-  (tr_sim hP (fun b hb => tr_readBack N c hN hM b hb) (tr_readBack N c hN hM e h) fuel env v he hv).2
+  (tr_sim hP hI (fun b hb => tr_readBack N c hN hM b hb) (tr_readBack N c hN hM e h) fuel env v he hv).2
 
 end
 

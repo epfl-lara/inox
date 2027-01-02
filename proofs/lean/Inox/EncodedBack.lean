@@ -850,7 +850,7 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
   obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
     inv_body hB hF (hi g hI) hnb hT
   obtain ⟨r0', hr0, hev0⟩ := (hat.callsEnc hB A' fuel _ _).1.ok hr
-  replace hrt := inv_shape_ev hev0 hrt
+  replace hrt := inv_shape_ev hev0 (hrt.imp_right fun ⟨t, e, h, _⟩ => ⟨t, e, h⟩)
   obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr0
   obtain ⟨bs, hbs, hl⟩ := rel_bind_back (.tupleCons hR .tupleNil) hbs'
   have hu' : Conv S w ub clb := ⟨hu.1.imp hub hcl, fun h => hcl (hu.2 h)⟩
@@ -859,10 +859,10 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
   have hRr := fwd_rel hB hSo hF hA hle hEnc hu' (env := Env.Env _ bs) (env' := Env.Env _ bs') hTb hl er hbody
   obtain ⟨r1, e1, hev⟩ := (hat.calls hB A (.inl rfl) fuel _ _).2.ok
     (by rw [call_fun hFS hpos _ _ hbs]; exact er)
-  refine ⟨r1, e1, inv_shape_ev hev ?_⟩
-  rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
-  · exact .inl rfl
-  · exact .inr ⟨_, _, rfl⟩
+  refine ⟨r1, e1, ?_⟩
+  subst hkb
+  rcases hrt with rfl | ⟨_, _, rfl⟩ <;> cases hRr
+  exact .inl (ev_scalar hev rfl)
 
 /-- The converse of `encodes_both`, for the encodings without operations of bags: where the
 encoded term evaluates, or has a truth, at some fuel, the term of the input does at that fuel,
@@ -1683,6 +1683,16 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
     cases h1 : fevalA A' noGraph O P fuel env' e' with
     | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
     | _ => simp [fevalA, feval_listA, h1] at hv'
+  | @rebuild cl Γ d ks Ts e e' es' hS _ hne hpf _ _ hes ih =>
+    intro hu
+    have hes' : rebuildComps d e' 1 Ts = es' := Expr.Tuple.inj hes
+    subst hes'
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    obtain ⟨T, Ts', rfl⟩ := List.exists_cons_of_ne_nil hne
+    cases h1 : fevalA A' noGraph O P fuel env' e' with
+    | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
+    | _ => cases T <;> simp [rebuildComps, fevalA, feval_listA, h1] at hv'
   | tupleNil =>
     intro _
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

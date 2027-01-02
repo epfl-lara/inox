@@ -29,7 +29,7 @@ open Inox.Semantics Inox.Lowered Inox.Simplified Inox.FMono Inox.FLocal Inox.Loc
 def opArgs : Expr → Option (List Expr)
   | .Division a b | .Remainder a b | .Modulo a b => some [a, b]
   | .Application f es => some (f :: es)
-  | .UninterpretedCall _ _ es => some es
+  | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es | .ADT _ _ es => some es
   | _ => none
 
 /-- The operation of `t` on other operands. -/
@@ -39,6 +39,8 @@ def withArgs : Expr → List Expr → Option Expr
   | .Modulo _ _, [a, b] => some (.Modulo a b)
   | .Application _ _, f :: es => some (.Application f es)
   | .UninterpretedCall f tps _, es => some (.UninterpretedCall f tps es)
+  | .FunctionInvocation f tps _, es => some (.FunctionInvocation f tps es)
+  | .ADT c tps _, es => some (.ADT c tps es)
   | _, _ => none
 
 /-- Whether the operand `e'` of the body of a lambda is `e`, where the variables of `xs` have the
@@ -136,6 +138,14 @@ theorem opArgs_vals {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : I
     split at h
     · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
     all_goals cases h
+  · rw [fevalA] at h
+    split at h
+    · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
+    all_goals cases h
+  · rw [fevalA] at h
+    split at h
+    · next vs hvs => exact ⟨vs, vals_list.mp hvs⟩
+    all_goals cases h
 
 /-- An operation has the same result on operands of the same values. -/
 theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es)
@@ -166,6 +176,11 @@ theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es
       | cons a2 h2 => simp only [fevalA, a1, a2, vals_list.mpr h1, vals_list.mpr h2]
   · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
     rfl
+  · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
+    rfl
+  · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
+    cases P
+    simp only [fconstructA, env_types]
 
 theorem bind_all_ex : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
@@ -699,8 +714,9 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
 
 /-- `asApplied` where the operation is `c` in the query, whose variables `ps` are the parameters: the
 other operands are those of `t`, and `tyOf` gives the types of the parameters from those of the query
-and the operands. An application of a lambda is none of the query. -/
-def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
+and the operands, and `same` which constructors and functions of the input and of the query may be the same. An
+application of a lambda is none of the query. -/
+def asAppliedIn (same : Id → Id → Bool) (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
   let es ← match t with
     | .Application (.Lambda _ _) _ => none
     | t => opArgs t
@@ -709,8 +725,13 @@ def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) 
       some [a, b]
     | .Application _ _, .FunctionInvocation _ _ es' | .UninterpretedCall _ _ _, .FunctionInvocation _ _ es' =>
       some es'
+    | .ADT c _ _, .ADT c' _ es' => if same c c' then some es' else none
+    | .FunctionInvocation f _ _, .FunctionInvocation f' _ es' => if same f f' then some es' else none
     | _, _ => none
   if es.length != es'.length then failure
+  -- the same constants, such as the operation that an encoded bag is the result of
+  if (es.zip es').any fun (e, e') => (match e' with | .IntegerLiteral _ | .BooleanLiteral _ => true | _ => false) &&
+    !exprEq 1000 e e' then failure
   let xs := (es.zip es').map fun (e, e') => match e' with
     | .Variable x => (e, if (ps.lookup x).isSome then some x else none)
     | _ => (e, none)

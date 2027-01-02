@@ -827,13 +827,15 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
     (ht : (tag O (env_types env) [t]).all (keyOkS K) = true)
     (ht' : (tag O (env_types env') [t]).all (keyOkS K) = true) :
     Vl (.FiniteMap es d t u) (.map K V) := by
-  have hC := cmp_shape (F := D.F) hO hL K
+  have hC := cmp_keyH (F := D.F) hO hL (keyTy K) K
+  have tk : ∀ {x}, HasS O P D.F Rep K x → KeyTyped P (keyTy K) x := fun h =>
+    keyTyped_of_keysOk (keysOk_keyTy K) h
   have key : ∀ {d d' : Value}, Rl V d d' → ∀ {es : List ExprPair},
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K)) →
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) → ∀ {acc acc' zs : List MapEntry},
-      MapR O P D.F Rep K (Rl V) acc d acc' d' → feval_map_entriesA A G O P n env acc es = .Ok zs →
+      MapR O P D.F Rep (keyTy K) K (Rl V) acc d acc' d' → feval_map_entriesA A G O P n env acc es = .Ok zs →
         ∃ zs', Ev (fun m => feval_map_entries G' O P m env' acc' es) zs' ∧
-          MapR O P D.F Rep K (Rl V) zs d zs' d' := by
+          MapR O P D.F Rep (keyTy K) K (Rl V) zs d zs' d' := by
     intro d d' _ es
     induction es with
     | nil =>
@@ -853,11 +855,11 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
       obtain ⟨x', e1, r1⟩ := hk k c List.mem_cons_self x hx
       have r1 := r_sh.1 r1
       obtain ⟨y', e2, r2⟩ := hv k c List.mem_cons_self y hy
-      have e3 := ev_map_put hC (v := y) r.keys_left r1.1.1
-      have e4 := ev_map_put hC (v := y') r.keys_right r1.2.1.1
+      have e3 := ev_map_put hC (v := y) r.keys_left ⟨r1.1.1, tk r1.1.1⟩
+      have e4 := ev_map_put hC (v := y') r.keys_right ⟨r1.2.1.1, tk r1.2.1.1⟩
       cases e3.det (fun m hm => le_map_put (ve_le hO hm)) h2
       obtain ⟨zs', e5, r5⟩ := ih (fun k v m => hk k v (List.mem_cons_of_mem _ m))
-        (fun k v m => hv k v (List.mem_cons_of_mem _ m)) (r.put hO hL r1 r2) h
+        (fun k v m => hv k v (List.mem_cons_of_mem _ m)) (r.put hO hL r1 (tk r1.1.1) (tk r1.2.1.1) r2) h
       obtain ⟨N, hN⟩ := e1.and e2
       obtain ⟨N', hN'⟩ := e4.and e5
       refine ⟨zs', ⟨max N N', fun m hm => ?_⟩, r5⟩
@@ -873,7 +875,7 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
   next x hx =>
   obtain ⟨x', e1, r1⟩ := hd x hx
   obtain ⟨zs', e, r⟩ := key r1 hk hv (.nil r1) hz
-  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (keyCnt_of_keysOk (keysOk_of_tag hO ht)) (keyCnt_of_keysOk (keysOk_of_tag hO ht'))).2 r⟩
+  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (countIs_keyTy (keysOk_of_tag hO ht)) (countIs_keyTy (keysOk_of_tag hO ht'))).2 r⟩
 
 theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb : Vl b (.sh K)) :
     Vl (.MapApply a b) V := by
@@ -887,13 +889,15 @@ theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb 
   obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨k', h2, r2⟩ := hb k hk
   have r2 := r_sh.1 r2
-  have hC := cmp_shape (F := D.F) hO hL K
+  have hC := cmp_keyH (F := D.F) hO hL (keyTy K) K
+  have tk : ∀ {x}, HasS O P D.F Rep K x → KeyTyped P (keyTy K) x := fun h =>
+    keyTyped_of_keysOk (keysOk_keyTy K) h
   dsimp only at hv
-  have h3 := ev_mapGet hO.toSoundRest hC (d := d) r.keys_left r2.1.1
-  have h4 := ev_mapGet hO.toSoundRest hC (d := d') r.keys_right r2.2.1.1
+  have h3 := ev_mapGet hO.toSoundRest hC (d := d) r.keys_left ⟨r2.1.1, tk r2.1.1⟩
+  have h4 := ev_mapGet hO.toSoundRest hC (d := d') r.keys_right ⟨r2.2.1.1, tk r2.2.1.1⟩
   cases h3.det (fun m hm => le_map_get' hO (ve_le hO hm)) hv
   exact ⟨_, h1.step3 h2 h4 fun m e1 e2 e3 => by
-    rw [fevalA, e1]; dsimp only; rw [e2]; exact e3, r.lookup hO hL r2⟩
+    rw [fevalA, e1]; dsimp only; rw [e2]; exact e3, r.lookup hO hL r2 (tk r2.1.1) (tk r2.2.1.1)⟩
 
 theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
     (hb : Vl b (.sh K)) (hc : Vl c V) : Vl (.MapUpdated a b c) (.map K V) := by
@@ -913,13 +917,15 @@ theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
   obtain ⟨k', h2, r2⟩ := hb k hk
   have r2 := r_sh.1 r2
   obtain ⟨y', h5, r3⟩ := hc y hy
-  have hC := cmp_shape (F := D.F) hO hL K
-  have h3 := ev_map_put hC (v := y) r.keys_left r2.1.1
-  have h4 := ev_map_put hC (v := y') r.keys_right r2.2.1.1
+  have hC := cmp_keyH (F := D.F) hO hL (keyTy K) K
+  have tk : ∀ {x}, HasS O P D.F Rep K x → KeyTyped P (keyTy K) x := fun h =>
+    keyTyped_of_keysOk (keysOk_keyTy K) h
+  have h3 := ev_map_put hC (v := y) r.keys_left ⟨r2.1.1, tk r2.1.1⟩
+  have h4 := ev_map_put hC (v := y') r.keys_right ⟨r2.2.1.1, tk r2.2.1.1⟩
   cases h3.det (fun m hm => le_map_put (ve_le hO hm)) hz
   obtain ⟨N, hN⟩ := h1.and h2
   obtain ⟨N', hN'⟩ := h5.and h4
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u') i1 i2).2 (r.put hO hL r2 r3)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u') i1 i2).2 (r.put hO hL r2 (tk r2.1.1) (tk r2.2.1.1) r3)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only
@@ -945,14 +951,18 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   next zs hz =>
   split at hv <;> cases hv
   next zs2 hz2 =>
-  have hC := cmp_shape (F := D.F) hO hL K
-  have h3 := ev_map_without hO.toSoundRest hC r0.has.1 r2.keys_left
-  have h4 := ev_map_without hO.toSoundRest hC r0.has.2 r2.keys_right
+  have hC := cmp_keyH (F := D.F) hO hL (keyTy K) K
+  have tk : ∀ {x}, HasS O P D.F Rep K x → KeyTyped P (keyTy K) x := fun h =>
+    keyTyped_of_keysOk (keysOk_keyTy K) h
+  have k1 : ∀ k ∈ ks, KeyH O P D.F Rep (keyTy K) K k := fun k m => ⟨r0.has.1 k m, tk (r0.has.1 k m)⟩
+  have k2 : ∀ k ∈ ks', KeyH O P D.F Rep (keyTy K) K k := fun k m => ⟨r0.has.2 k m, tk (r0.has.2 k m)⟩
+  have h3 := ev_map_without hO.toSoundRest hC k1 r2.keys_left
+  have h4 := ev_map_without hO.toSoundRest hC k2 r2.keys_right
   cases h3.det (fun m hm => le_map_without hO (ve_le hO hm)) hz
   have h5 := ev_map_take hO.toSoundRest hC r.keys_left r.dl (acc := withoutB (eqB O P) ks xs2)
-    (fun x v m => r2.keys_left x v (withoutB_sub _ m)) r0.has.1
+    (fun x v m => r2.keys_left x v (withoutB_sub _ m)) k1
   have h6 := ev_map_take hO.toSoundRest hC r.keys_right r.dr
-    (acc := withoutB (eqB O P) ks' ys2) (fun x v m => r2.keys_right x v (withoutB_sub _ m)) r0.has.2
+    (acc := withoutB (eqB O P) ks' ys2) (fun x v m => r2.keys_right x v (withoutB_sub _ m)) k2
   cases h5.det (fun m hm => le_map_take hO (ve_le hO hm)) hz2
   obtain ⟨N, hN⟩ := h0.and h1
   obtain ⟨N', hN'⟩ := h2.and (h4.and h6 |> fun ⟨N, hN⟩ =>
@@ -963,7 +973,7 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
         | .Ok rest => map_take O P m rest ks' ys d'
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel) _))
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2') j1 j2).2 (r.merge hO hL r0 r2)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2') j1 j2).2 (r.merge hO hL r0 (fun k m => (k1 k m).2) (fun k m => (k2 k m).2) r2)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only at f4 ⊢

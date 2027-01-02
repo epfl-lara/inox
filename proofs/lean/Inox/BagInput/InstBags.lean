@@ -55,7 +55,8 @@ theorem instances_ok_mem {P : Program} {g0 : List Inst} :
         · cases ht
       · cases h1
     · exact instances_ok_mem h2 hm
-  | .Interp _ _ _ _ :: gt, h, g, us, ts, u, hm => by
+  | .Interp _ _ _ _ :: gt, h, g, us, ts, u, hm
+  | .Assumption .. :: gt, h, g, us, ts, u, hm => by
     simp only [instances_ok, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hm with e | hm
     · cases e
@@ -64,7 +65,7 @@ theorem instances_ok_mem {P : Program} {g0 : List Inst} :
 /-- **The bags of the instances of a function**: the body of an instance of `instances_ok` has the bags
 of `bagsOk` at the substitution of its type arguments, where it is of `gapFree` and its types and those
 of the instances don't mention the datatype of the encoder. -/
-theorem inst_bagsOk {C : Coverage} {K' : EncCfg} {fs : List FunDef} {cs : List Constructor}
+theorem inst_bagsOk {C : Coverage} {K' : EncCfg} (hq : K'.quant = false) {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
     (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
@@ -81,7 +82,7 @@ theorem inst_bagsOk {C : Coverage} {K' : EncCfg} {fs : List FunDef} {cs : List C
   cases hP
   rw [hl] at hl'
   cases hl'
-  refine bagsOk_K_of_typed hgen hcs hgt (fun x v hx => ?_) (fun x v hx => ?_) hg hT
+  refine bagsOk_K_of_typed hq hgen hcs hgt (fun x v hx => ?_) (fun x v hx => ?_) hg hT
   · exact hus v (ctx_type_zip_mem_of hx)
   · exact hts v (ctx_type_zip_mem_of hx)
 

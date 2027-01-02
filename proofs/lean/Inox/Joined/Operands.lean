@@ -85,10 +85,11 @@ def kindVTysOf (Fn Dt : Id → Option Ty) : List LK → Option (List Ty)
 end
 
 /-- The type of the values of the kind `k` in the link (`tcv_of_has`): that of its dispatcher for
-function values, and that of the sort for data without function values. -/
+function values, and that of the sort for data without function values, whose equalities have the types of
+the fields. -/
 def kindVTy (R : InputRead) (L : Link) : LK → Option Ty :=
   kindVTyOf (L.appTy R) fun s =>
-    if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+    if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s then
       some (.ADTType (L.srt s) (L.instTargs R s)) else none
 
 /-- The types of the free variables of `e`: those of the kinds at which `Γ` lowers them, and where

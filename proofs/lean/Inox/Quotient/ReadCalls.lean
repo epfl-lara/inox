@@ -528,10 +528,12 @@ theorem arith_rem_plain {a b v : Value} (h : arith_rem a b = .Ok v) : plainV v =
 theorem arith_mod_plain {a b v : Value} (h : arith_mod a b = .Ok v) : plainV v = true := by
   unfold arith_mod at h; scalar_ok
 
-/-- The bodies of the functions of the program are of the fragment. -/
+/-- The bodies of the functions of the program are of the fragment, and the invariants of its sorts give
+Booleans (`boolInv`). -/
 def RdBodies : Program → Prop
-  | .Program fs _ _ _ _ _ => ∀ f h tps ps pts r b,
-      lookup_fun fs f = .Ok (.FunDef h tps ps pts r b) → rdE b = true
+  | .Program fs _ ss _ _ _ => (∀ f h tps ps pts r b,
+      lookup_fun fs f = .Ok (.FunDef h tps ps pts r b) → rdE b = true) ∧
+    ∀ s s' tps i eq, lookup_sort ss s = .Ok (.Sort s' tps (some i) eq) → Inox.Joined.boolInv fs i = true
 
 /-- Evaluation at fuel `n` of the expressions of the fragment, where the variables are `plainV`,
 gives `plainV` values. -/
@@ -603,7 +605,7 @@ theorem call_plain (hB : RdBodies P) (hpred : 0 < n → PlainAt O qa P g (n - 1)
       dsimp only at h
       split at h
       · rename_i bs hbs
-        exact hpred (by omega) body (hB f h0 tparams params pts r body hfd) _ bs
+        exact hpred (by omega) body (hB.1 f h0 tparams params pts r body hfd) _ bs
           (plainB_bind hbs hws) v h
       · cases h
       · cases h
@@ -988,7 +990,7 @@ theorem sim_call (hX : RwFuns N fs fs')
       · rename_i bs hbs
         have e1 : n + 1 - 1 = (n - 1) + 1 := by omega
         rw [e1]
-        exact hpred (by omega) (by omega) qa g body (hB f h0 tparams params pts r body hfd) _ bs
+        exact hpred (by omega) (by omega) qa g body (hB.1 f h0 tparams params pts r body hfd) _ bs
           (plainB_bind hbs hws) v h
       · cases h
       · cases h
@@ -1024,7 +1026,8 @@ theorem sim_construct (hX : RwFuns N fs fs')
             subst hu
             simp only [plainV]; exact plainVs_iff.mpr hws
           rw [sim_call hX hpred hB hp w hw]
-          exact h
+          have hpw := call_plain hB (fun _ => plain_eval hB _) hp hw
+          cases w <;> first | (simp [plainV] at hpw; done) | exact h | (rename_i b; cases b <;> exact h)
         · cases h
         · cases h
     · cases h
@@ -1820,7 +1823,8 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 
 theorem qaProg_of (hB : RdBodies (.Program fs cs ss is eq ft)) :
     Inox.QaFree.QaProg (fun _ => true) (.Program fs cs ss is eq ft) :=
-  ⟨fun f g tps ps pts r b _ h => rdE_qaFree (hB f g tps ps pts r b h), fun _ _ _ _ _ _ => rfl⟩
+  ⟨fun f g tps ps pts r b _ h => rdE_qaFree (hB.1 f g tps ps pts r b h),
+    fun s s' tps i eq h => ⟨rfl, hB.2 s s' tps i eq h⟩⟩
 
 /-- A call of a function of the fragment has the same results with any answers. -/
 theorem call_answers (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft))

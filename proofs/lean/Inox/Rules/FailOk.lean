@@ -605,7 +605,7 @@ theorem failO_ok [G.Reads] (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)
       obtain ⟨hfT, hfM⟩ := val_ty hO hty hS hP hE hwf hC hVars hf hfv
       obtain ⟨hvT, hvM⟩ := ev_list hE args As vs hl
         (fun p hp => ev hO hty hS hP.data (call_ty' hO hty hS hP m) (hargs p hp)) hvs
-      have hcF := (hC 1).2.2 sF hFm hFp.1 fv vs (by rw [hFps]; exact .cons hfT hvT)
+      have hcF := (hC 1).2.2.1 sF hFm hFp.1 fv vs (by rw [hFps]; exact .cons hfT hvT)
       have hnf : decide (Fails G O P fv vs) = false :=
         decide_eq_false fun hF => hF m v hv
       rw [hnf] at hcF

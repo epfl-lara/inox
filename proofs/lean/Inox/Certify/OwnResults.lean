@@ -37,7 +37,8 @@ updates of maps. Any expression whose type `infer` finds, and which has no quoti
 where their type has no quotient part: a function value is taken to hold no quotient part.
 
 `call_own` proves, by induction on the fuel, that the calls of the functions of the signatures `S` on
-own arguments give own results, where the bodies of the functions pass the check (`ownProgB`) and the
+own arguments give own results, but for functions `N` that the other ones only use in the arguments of class
+functions (the representations of constructions), where the bodies of the functions pass the check (`ownProgB`) and the
 graph answers own results (`GraphOwn`): the class functions on any argument, the other functions that
 it answers on own arguments. `itemOk_of_called` gives from it what the clauses of the quotients
 (`Inox/Certify/QuotientClauses.lean`) need of a call whose result is of a quotient: that it is an item,
@@ -258,7 +259,10 @@ def freeB (Γ : List (Id × Ty)) (e : Expr) : Bool :=
     | some k => qFree D qs k.ty
     | none => false
 
-/-- The value of `e` is own where the variables of the context `Γ` are, with `n` the depth of the
+variable (N : List Id)
+
+/-- The value of `e` is own where the variables of the context `Γ` are, and the results of the functions that
+aren't of `N` on own arguments, with `n` the depth of the
 check: `e` has a type without quotient part, or it gives values that it reads or builds, a construction
 of a quotient only as the argument of a class function. A lambda, or an application of a function
 value, only passes with a type without quotient part. -/
@@ -270,7 +274,7 @@ def ownB : Nat → List (Id × Ty) → Expr → Bool
     | .Assume _ b => ownB n Γ b
     | .PropAssume _ b => ownB n Γ b
     | .Let x v b => ownB n Γ v && ownB n (letCtx D S Γ x v) b
-    | .FunctionInvocation f _ es => qs.any (·.g == f) || es.all (ownB n Γ)
+    | .FunctionInvocation f _ es => qs.any (·.g == f) || !N.contains f && es.all (ownB n Γ)
     | .ADT c _ es => qs.all (·.c != c) && es.all (ownB n Γ)
     | .ADTSelector a x =>
       (match findSel D x with
@@ -288,12 +292,15 @@ def ownB : Nat → List (Id × Ty) → Expr → Bool
     | .Lambda _ _ | .Application _ _ => false
     | _ => true
 
-/-- The bodies of the functions of `S` that aren't predicates pass the check, with the depth `n`. -/
+/-- The body of the function of `s` passes the check, with the depth `n`. -/
+def ownFnB (n : Nat) (P : Program) (s : Sig) : Bool := match P with
+  | .Program fs _ _ _ _ _ => match lookup_fun fs s.name with
+    | .Ok (.FunDef _ _ _ _ _ body) => ownB D S qs N n s.params body
+    | _ => true
+
+/-- The bodies of the functions of `S` that aren't predicates, nor of `N`, pass the check, with the depth `n`. -/
 def ownProgB (n : Nat) (P : Program) : Bool :=
-  S.all fun s => s.prop || match P with
-    | .Program fs _ _ _ _ _ => match lookup_fun fs s.name with
-      | .Ok (.FunDef _ _ _ _ _ body) => ownB D S qs n s.params body
-      | _ => true
+  S.all fun s => s.prop || N.contains s.name || ownFnB D S qs N n P s
 
 end Check
 
@@ -459,29 +466,29 @@ end Inv
 /-! ## Evaluation gives own values -/
 
 section Sound
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {qs : List ClassSig}
+variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {qs : List ClassSig} {N : List Id}
 
-variable (G O P D S qs) in
+variable (G O P D S qs N) in
 /-- The calls with `n` fuel of the functions of `S` that aren't predicates, to arguments of their types,
-give own values, where the arguments are own or the function is a class function of `qs`. -/
+give own values, where the arguments are own and the function isn't of `N`, or it is a class function of `qs`. -/
 def CallOwn (n : Int) : Prop :=
   ∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    (qs.any (·.g == s.name) = true ∨ ∀ w ∈ vs, Own G O P D qs w) →
+    (qs.any (·.g == s.name) = true ∨ N.contains s.name = false ∧ ∀ w ∈ vs, Own G O P D qs w) →
     fcall G O P n s.name [] tenv vs = .Ok v → Own G O P D qs v
 
-variable (G O P D S qs) in
+variable (G O P D S qs N) in
 /-- What the graph answers: own values, for the class functions of `qs` on any argument of their type,
-which it answers, and for the other functions of `S` on own arguments. -/
+which it answers, and for the other functions of `S`, but for those of `N`, on own arguments. -/
 def GraphOwn : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ g, G s.name = some g → ∀ vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    (qs.any (·.g == s.name) = true ∨ ∀ w ∈ vs, Own G O P D qs w) → g vs = .Ok v → Own G O P D qs v) ∧
+    (qs.any (·.g == s.name) = true ∨ N.contains s.name = false ∧ ∀ w ∈ vs, Own G O P D qs w) → g vs = .Ok v → Own G O P D qs v) ∧
   ∀ s ∈ S, qs.any (·.g == s.name) = true → G s.name ≠ none
 
-variable (G O P D S qs) in
+variable (G O P D S qs N) in
 /-- The values of `e` are own, where the variables have values of their types in `Γ`, and are own. -/
 def OwnEv (n : Int) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
-  ∀ k Δ env v, ownB D S qs k Δ e = true → EnvTy D Γ env → EnvTy D Δ env →
+  ∀ k Δ env v, ownB D S qs N k Δ e = true → EnvTy D Γ env → EnvTy D Δ env →
     EnvOwn G O P D qs env → feval G O P n env e = .Ok v → Own G O P D qs v
 
 theorem envTy_bind {Γ : List (Id × Ty)} {env : Env} {x : Id} {T : Ty} {w : Value} (hE : EnvTy D Γ env)
@@ -553,7 +560,7 @@ theorem envTy_letCtx {Δ : List (Id × Ty)} {env : Env} {x : Id} {a : Expr} {w :
 
 /-- A value of a type without datatypes is own. -/
 theorem own_sub {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T)
-    (ih : tyIn [] T = false → OwnEv G O P D S qs n Γ e) : OwnEv G O P D S qs n Γ e := by
+    (ih : tyIn [] T = false → OwnEv G O P D S qs N n Γ e) : OwnEv G O P D S qs N n Γ e := by
   cases hT : tyIn [] T
   · exact ih hT
   · intro k Δ env v _ hE _ _ he
@@ -563,7 +570,7 @@ theorem own_sub {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T
 omit hO hty hS hPD hct in
 theorem own_list {Γ Δ : List (Id × Ty)} {k : Nat} {env : Env} (hE : EnvTy D Γ env) (hΔ : EnvTy D Δ env)
     (hEo : EnvOwn G O P D qs env) :
-    ∀ {args : List Expr}, (∀ a ∈ args, OwnEv G O P D S qs n Γ a) → args.all (ownB D S qs k Δ) = true →
+    ∀ {args : List Expr}, (∀ a ∈ args, OwnEv G O P D S qs N n Γ a) → args.all (ownB D S qs N k Δ) = true →
       ∀ {vs : List Value}, feval_list G O P n env args = .Ok vs → ∀ w ∈ vs, Own G O P D qs w
   | [], _, _, vs, h, w, hw => by rw [feval_listA] at h; cases h; cases hw
   | a :: args, hall, hc, vs, h, w, hw => by
@@ -580,8 +587,8 @@ theorem own_list {Γ Δ : List (Id × Ty)} {k : Nat} {env : Env} (hE : EnvTy D �
 
 set_option maxHeartbeats 1000000 in
 /-- The own values of an expression that passes the check, by induction on its typing, given the calls. -/
-theorem own_core (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : tyIn [] T = false → OwnEv G O P D S qs n Γ e := by
+theorem own_core (hco : CallOwn G O P D S qs N n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : tyIn [] T = false → OwnEv G O P D S qs N n Γ e := by
   induction h with
   | var hx _ =>
     intro _ k Δ env v _ _ _ hEo he
@@ -617,7 +624,9 @@ theorem own_core (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr
     refine hco _ hmem hp _ vs v hvsT ?_ he
     rcases hc with hc | hc
     · exact .inl hc
-    · refine .inr (own_list hE hΔ hEo (fun a ha => ?_) hc hvs)
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+      obtain ⟨hcN, hc⟩ := hc
+      refine .inr ⟨hcN, own_list hE hΔ hEo (fun a ha => ?_) hc hvs⟩
       obtain ⟨U, hU⟩ := mem_zip_of_mem (ys := s.params.map Prod.snd) (by simpa using hl) a ha
       exact own_sub hO hty hS hPD hct (hargs (a, U) hU) (ih (a, U) hU)
   | app =>
@@ -943,13 +952,13 @@ theorem own_core (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr
   | _ => intro hT; simp [tyIn] at hT
 
 /-- The own values of an expression that passes the check, given the calls. -/
-theorem own_ev (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : HasTy D S Γ e T) : OwnEv G O P D S qs n Γ e :=
+theorem own_ev (hco : CallOwn G O P D S qs N n) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : HasTy D S Γ e T) : OwnEv G O P D S qs N n Γ e :=
   own_sub hO hty hS hPD hct h (own_core hO hty hS hPD hct hco h)
 
 /-- The checks of the refinements of the result of a body keep its own values. -/
 theorem own_wrap {Γ : List (Id × Ty)} : ∀ (ws : List (Id × Expr)) {b : Expr},
-    OwnEv G O P D S qs n Γ b → OwnEv G O P D S qs n Γ (wrapRefs ws b)
+    OwnEv G O P D S qs N n Γ b → OwnEv G O P D S qs N n Γ (wrapRefs ws b)
   | [], _, h => h
   | (y, p) :: ws, b, h => by
     refine own_wrap ws (b := .Let y b (refCheck p (.Variable y))) ?_
@@ -984,8 +993,8 @@ end Eval
 /-- **The calls on own arguments give own values**, with any fuel, where the bodies of the functions
 pass the check and the graph answers own values. -/
 theorem call_own [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {K : Nat}
-    (hB : ownProgB D S qs K P = true) (hG : GraphOwn G O P D S qs) :
-    ∀ (k : Nat) (n : Int), n.toNat = k → CallOwn G O P D S qs n
+    (hB : ownProgB D S qs N K P = true) (hG : GraphOwn G O P D S qs N) :
+    ∀ (k : Nat) (n : Int), n.toNat = k → CallOwn G O P D S qs N n
   | 0, n, hn => by
     intro s _ _ tenv vs v _ _ hc
     rw [fcall_zero (by omega)] at hc
@@ -996,10 +1005,10 @@ theorem call_own [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
     intro s hs hp tenv vs v hvs hown hc
     have hn' : ¬n ≤ 0 := by omega
     rcases hP.np hs hp with ⟨-, ⟨ws, body, hbody, hbty⟩ | ⟨g, hg, -⟩ | hfl⟩ | ha
-    · have hcls : ∀ w ∈ vs, Own G O P D qs w := hown.resolve_left fun h => hG.2 s hs h hbody.1
-      have hck : ownB D S qs K s.params (wrapRefs ws body) = true := by
+    · have hcls : N.contains s.name = false ∧ ∀ w ∈ vs, Own G O P D qs w := hown.resolve_left fun h => hG.2 s hs h hbody.1
+      have hck : ownB D S qs N K s.params (wrapRefs ws body) = true := by
         have h1 := List.all_eq_true.mp hB s hs
-        simp only [hp, Bool.false_or] at h1
+        simp only [hp, hcls.1, Bool.false_or, ownFnB] at h1
         obtain ⟨-, hl⟩ := hbody
         cases P with
         | Program fs _ _ _ _ _ =>
@@ -1014,7 +1023,7 @@ theorem call_own [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
         obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
         rw [lookup_var_det hw hu]; exact huT
       have hEo : EnvOwn G O P D qs (Env.Env (bind_types [] [] tenv) bs) := fun x w hw =>
-        hcls w (bind_all_mem hbs x w hw)
+        hcls.2 w (bind_all_mem hbs x w hw)
       exact own_wrap hO hty hS hP.data hct ws (own_ev hO hty hS hP.data hct ih hbty) K _ _ v hck hE hE
         hEo hc
     · rw [fcall_graph hg hn'] at hc
@@ -1085,20 +1094,20 @@ theorem own_of_item {q : ClassSig} {k : ClassShape} (hq : q ∈ qs) (hcoh : ∀ 
 /-- **A call of a function whose result is of a quotient is an item**: its value, at own arguments, is its
 own class, and the selection of its field is the representation of the construction. -/
 theorem itemOk_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {K : Nat} (hB : ownProgB D S qs K P = true) (hG : GraphOwn G O P D S qs) {q : ClassSig}
+    {K : Nat} (hB : ownProgB D S qs N K P = true) (hG : GraphOwn G O P D S qs N) {q : ClassSig}
     {k : ClassShape} (hq : q ∈ qs) (hk : classShape D S q = some k) (hok : ClassOk G O P D q)
     {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {t : SmtTerm} (ht : Called G O P D S M t)
     (hsig : ∀ s ∈ S, ∀ us vs, t = spine (.UConst (nm s.name) (s.toDef D).ty) us →
       us.map (__smtx_model_eval M) = vs.map (trV D) → List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      s.ret = .ADTType q.d [] ∧ s.app = false ∧ ∀ w ∈ vs, Own G O P D qs w) :
+      s.ret = .ADTType q.d [] ∧ s.app = false ∧ N.contains s.name = false ∧ ∀ w ∈ vs, Own G O P D qs w) :
     ItemOk G O P D q M (t, k.sel t) := by
   obtain ⟨s, hs, us, vs, rfl, hus, hvs, n, v, hres⟩ := ht
-  obtain ⟨hret, happ, hown⟩ := hsig s hs us vs rfl hus hvs
+  obtain ⟨hret, happ, hN, hown⟩ := hsig s hs us vs rfl hus hvs
   rcases hres with ⟨hp, hcall⟩ | ⟨ha, -⟩
   swap
   · rw [happ] at ha; cases ha
   have hvT : HasV D v (.ADTType q.d []) := hret ▸ (call_ty' hO hty hS hP n).1 s hs hp [] vs v hvs hcall
-  have hvo := call_own hO hty hS hP hB hG _ n rfl s hs hp [] vs v hvs (.inr hown) hcall
+  have hvo := call_own hO hty hS hP hB hG _ n rfl s hs hp [] vs v hvs (.inr ⟨hN, hown⟩) hcall
   have hcl := classOf_of_own hq hok hvT hvo
   have hM : __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef D).ty) us) = trV D v := by
     rw [eval_spine M _ _ rfl, hus]

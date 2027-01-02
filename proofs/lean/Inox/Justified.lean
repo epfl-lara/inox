@@ -3,7 +3,7 @@ module
 
 public import Inox.Skolem
 public import Inox.Reached
-public import Inox.Joined
+public import Inox.Extend
 public import Inox.Incremental
 import all Inox.Semantics
 import all Cpc.Logos
@@ -544,73 +544,5 @@ theorem factsHoldExcept_weaken {Good : SmtModel → Prop} {cov1 cov2 : Term → 
     · have := factsHoldExcept_weaken hcov (pre ++ [t]) post (by simpa using hL)
         (by simpa using h2)
       simpa using this
-
-set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
-
-/-- Where a quantifier of one variable is not true, the instance at a constant that it doesn't
-mention is not true where the constant is some value of the sort of the variable. -/
-theorem cx_value {M : SmtModel} (hwf : model_wf M) {s : native_String} {T F ψ c : Term}
-    {sc : native_String} {Tc : SmtType}
-    (hQ : Instantiate.instanceOf (Inox.Skolem.forall1 s T F) ψ = true)
-    (hu : Instantiate.instTerm (Inox.Skolem.forall1 s T F) ψ = some c)
-    (hc : __eo_to_smt c = SmtTerm.UConst sc Tc) (hTc : Tc = __eo_to_smt_type T)
-    (hs : Unreserved sc)
-    (hm : mentions sc Tc (__eo_to_smt (Inox.Skolem.forall1 s T F)) = false)
-    (hq : __smtx_model_eval M (__eo_to_smt (Inox.Skolem.forall1 s T F)) ≠ .Boolean true) :
-    ∃ v, __smtx_typeof_value v = Tc ∧ __smtx_value_canonical M.usortDom v = true ∧
-      __smtx_model_eval (setConst sc Tc M v) (__eo_to_smt (Instantiate.unguard ψ)) ≠
-        .Boolean true := by
-  obtain ⟨v, hv, hcan, hF⟩ := Inox.Skolem.forall_counterexample hq
-  unfold Inox.Skolem.forall1 at hQ hu hm hq
-  subst hTc
-  have hwf' := wf_setConst (s := sc) hwf hv hcan
-  refine ⟨v, hv, hcan, fun hψ => hF ?_⟩
-  have hmF : mentions sc (__eo_to_smt_type T) (__eo_to_smt F) = false := by
-    simpa [__eo_to_smt, __eo_to_smt_exists, mentions] using hm
-  rw [Instantiate.instanceOf_eval_eq hwf' hQ hu, hc, eval_setConst_self, push_setConst,
-    eval_setConst hs _ v _ hmF] at hψ
-  exact hψ
-
-/-- Each counterexample instance is at a constant of a variable of the query that the link gives
-any value (`Joined.cxVars`), the instance at which follows from the base clauses. -/
-def cxCheck (R : Joined.InputRead) (r : TermSteps) (L : Joined.Link) : Bool :=
-  r.skolems.all fun (_, k, q, ψ) => skolemB k q ψ &&
-    (Joined.cxVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).any (fun y =>
-      decide (__eo_to_smt k = .UConst (nm y) .Int) && decide (Unreserved (nm y)) &&
-        !mentions (nm y) .Int (__eo_to_smt q)) &&
-    entailedBy [] (r.base.map __eo_to_smt) [] (__eo_to_smt ψ)
-
-/-- Where the base clauses hold whatever the values of `Joined.cxVars` (`Joined.SkolemsFree`),
-the counterexamples are ones (`CxOk`) in the models that agree with the variables. -/
-theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
-    {R : Joined.InputRead} {r : TermSteps} {L : Joined.Link} {bs : List Binding}
-    (hcx : cxCheck R r L = true) (hfree : Joined.SkolemsFree G O P R r L bs) {M : SmtModel}
-    (hwf : model_wf M)
-    (hA : Agrees G O P (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M) :
-    CxOk r M := by
-  intro c k q ψ hmem _
-  by_contra hq
-  have h := List.all_eq_true.mp hcx _ hmem
-  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨hsk, y, hyc, ⟨hk, hs⟩, hm⟩, hent⟩ := h
-  simp only [skolemB] at hsk
-  split at hsk
-  next s0 T0 F0 =>
-    rw [hk] at hsk
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hsk
-    obtain ⟨⟨⟨hQ, hu⟩, hg⟩, hT⟩ := hsk
-    obtain ⟨v, hv, -, hψ⟩ := cx_value hwf hQ hu hk hT hs hm hq
-    obtain ⟨i, rfl⟩ := int_value_canonical hv
-    apply hψ
-    rw [← hg]
-    have hgood : Good [] (setConst (nm y) .Int M (.Numeral i)) :=
-      fun _ he => absurd he List.not_mem_nil
-    have hK : KSound (setConst (nm y) .Int M (.Numeral i)) [] :=
-      fun _ hp => absurd hp List.not_mem_nil
-    refine entailedBy_sound hty hgood (wf_setConst hwf hv rfl) (fun x hx => ?_) hK hent
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
-    exact hfree y hyc M hwf hA i a ha
-  next => exact absurd hsk (by simp)
 
 end Inox.Justified

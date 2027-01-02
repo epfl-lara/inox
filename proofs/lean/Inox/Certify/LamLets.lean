@@ -107,7 +107,7 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
     rw [hE p hp] at ha
     cases ha
     exact (tcv_of_cap (hw p hp).1).1 _ hT'
-  have hA := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
+  have hA := (KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu).lams _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
   have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (s.ctx R L) (tcE_mono hAg _ _ _ hU') hB hV
     tyAgree_nil
   rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this

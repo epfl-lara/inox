@@ -2,6 +2,7 @@
 module
 
 public import Inox.InputNormCtrl
+public import Inox.Joined.BoolInv
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
@@ -736,7 +737,7 @@ theorem scong_SetUnion (hN : NormResp f O P) {a a' b b' : Expr}
     (fun _ _ _ _ _ => by rw [fevalA]; rfl) (fun _ _ _ h => set_insert_all_norm hN h)
     (fun _ _ _ h z hz => (set_insert_all_mem h z hz).symm) ha hb
 
-theorem scong_ADT (hc : CallAt f Good As As' O P fuel) (k : Id) (tps : List Ty)
+theorem scong_ADT (hI : InvsBoolP P) (hc : CallAt f Good As As' O P fuel) (k : Id) (tps : List Ty)
     {es es' : List Expr} (hs : SimsAt f Good As As' O P fuel es es') :
     SimAt f Good As As' O P fuel (.ADT k tps es) (.ADT k tps es') := by
   intro env v he h
@@ -769,11 +770,12 @@ theorem scong_ADT (hc : CallAt f Good As As' O P fuel) (k : Id) (tps : List Ty)
         have e3 : normVs f [Value.ADTV k (erase_all (O.resolve_all (env_types env) tps)) xs] =
             [.ADTV k (erase_all (O.resolve_all (env_types env) tps)) (normVs f xs)] := rfl
         rw [e3] at e2
+        obtain ⟨b, rfl⟩ := Inox.Joined.boolInv_fcall (fun _ _ => rfl)
+          (Inox.Joined.invsBool_lookup hI hl) hi
         rw [e2]
-        split at h
-        · cases h; exact ⟨w, rfl⟩
-        · cases h; exact ⟨w, rfl⟩
-        · cases h
+        cases b <;> simp only [reduceCtorEq, Result.Ok.injEq, normV] at h ⊢
+        subst h
+        exact ⟨w, rfl⟩
 
 theorem scong_ADTSelector (sel : Id) {a a' : Expr} (ha : SimAt f Good As As' O P fuel a a') :
     SimAt f Good As As' O P fuel (.ADTSelector a sel) (.ADTSelector a' sel) := by

@@ -132,7 +132,7 @@ environment. -/
 theorem knOkAt_fo {T : Ty} (hT : FcB P (fun _ => true) T) (hf : Inox.Local.tpFree T = true)
     (tenv : List TypeBinding) (E : List Binding) : KnOkAt O P (.Env tenv E) T := by
   intro v
-  obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS tenv E (fun _ => false) T
+  obtain ⟨w, i⟩ := foOk hO _ v (Nat.lt_succ_self _) 1 noS tenv E (fun _ => false) T
     (sen_none noS tenv) (fcTy_free T hf hT)
   exact ⟨w, fun h => by have := i h; rwa [dsubst_noS] at this⟩
 

@@ -67,10 +67,10 @@ inductive Pos (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Sh
       Pos O P F (.set s) (.SetV b xs)
   | bag {s : Shape} {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos O P F s x) →
       BagPos xs → Pos O P F (.bag s) (.BagV b xs)
-  | map {K W : Shape} {k v : Ty} {xs : List MapEntry} {d : Value} :
+  | map {kt : Ty} {K W : Shape} {k v : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P F K x) →
       (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P F W w) → Pos O P F W d →
-      Pos O P F (.map K W) (.MapV k v xs d)
+      Pos O P F (.map kt K W) (.MapV k v xs d)
   | adt {S : Shape} {c : Id} {tps : List Ty} {xs : List Value} : Valid O P c tps xs →
       (∀ ss, F c tps = some ss → ∀ p ∈ xs.zip ss, Pos O P F p.2 p.1) → Pos O P F S (.ADTV c tps xs)
   | quot {S : Shape} {c f : Id} {tps : List Ty} {xs : List Value} : sort_equality P c = some f →
@@ -101,17 +101,21 @@ def BagE (S : Shape) (xs ys : List BagEntry) : Prop :=
   BagS O P F Rep S xs ∧ BagS O P F Rep S ys ∧
     ∀ w, HasS O P F Rep S w → bagGetB (eqB O P) w xs = bagGetB (eqB O P) w ys
 
-/-- Two maps of keys of `K` that give each class of keys values that `R` relates, where `R` also
-relates the value of each entry and each default to some value, and the defaults to each other
-unless the keys of the maps cover the count of the keys of `K`. -/
-structure MapR (K : Shape) (R : Value → Value → Prop) (xs : List MapEntry) (d : Value)
+/-- A key of a map of keys of `K` and of the type `kt`: of `K`, and typed where the program counts
+the keys of `kt`. -/
+abbrev KeyH (kt : Ty) (K : Shape) (v : Value) : Prop := HasS O P F Rep K v ∧ KeyTyped P kt v
+
+/-- Two maps of keys of `K` and of the type `kt` that give each class of keys values that `R`
+relates, where `R` also relates the value of each entry and each default to some value, and the
+defaults to each other unless the keys of the maps cover the count of the keys of `kt`. -/
+structure MapR (kt : Ty) (K : Shape) (R : Value → Value → Prop) (xs : List MapEntry) (d : Value)
     (ys : List MapEntry) (d' : Value) : Prop where
-  left : MapIn (Good O P F Rep K) (fun v => ∃ w, R v w) xs
-  right : MapIn (Good O P F Rep K) (fun w => ∃ v, R v w) ys
-  dflt : R d d' ∨ Cov (eqB O P) (keyN K) xs ys
+  left : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (fun v => ∃ w, R v w) xs
+  right : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (fun w => ∃ v, R v w) ys
+  dflt : R d d' ∨ Cov (eqB O P) (progKeyN P kt) xs ys
   dl : ∃ w, R d w
   dr : ∃ v, R v d'
-  get : ∀ k, HasS O P F Rep K k → R (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)
+  get : ∀ k, KeyH O P F Rep kt K k → R (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)
 
 end
 
@@ -510,37 +514,52 @@ theorem BagE.add {xs ys vs ws : List BagEntry} (h : BagE O P F Rep S xs ys)
 
 variable {R : Value → Value → Prop}
 
+/-- The keys of a type and a shape compare as those of the shape. -/
+theorem keyH_equiv (kt : Ty) (K : Shape) : EquivOn (KeyH O P F Rep kt K) (eqB O P) :=
+  let E := (cmp_shape (F := F) hO hL K).equiv
+  ⟨fun x h => E.refl x h.1, fun x y a b => E.symm x y a.1 b.1,
+    fun x y z a b c => E.eucl x y z a.1 b.1 c.1⟩
+
+/-- The comparisons of the keys of a type and a shape have results, those of an equivalence. -/
+theorem cmp_keyH (kt : Ty) (K : Shape) : Cmp O P (KeyH O P F Rep kt K) (eqB O P) where
+  ev a b ha hb := (cmp_shape (F := F) hO hL K).ev a b ha.1 hb.1
+  equiv := keyH_equiv hO hL kt K
+
 omit hO hL in
-theorem MapR.nil {d d' : Value} (hd : R d d') : MapR O P F Rep K R [] d [] d' :=
+theorem MapR.nil {kt : Ty} {d d' : Value} (hd : R d d') : MapR O P F Rep kt K R [] d [] d' :=
   ⟨nofun, nofun, .inl hd, ⟨_, hd⟩, ⟨_, hd⟩, fun _ _ => hd⟩
 
 omit hO hL in
-theorem MapR.keys_left {xs ys : List MapEntry} {d d' : Value}
-    (h : MapR O P F Rep K R xs d ys d') : MapIn (HasS O P F Rep K) (fun v => ∃ w, R v w) xs :=
-  fun x v m => ⟨(h.left x v m).1.1, (h.left x v m).2⟩
+theorem MapR.keys_left {kt : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (h : MapR O P F Rep kt K R xs d ys d') : MapIn (KeyH O P F Rep kt K) (fun v => ∃ w, R v w) xs :=
+  fun x v m => ⟨⟨(h.left x v m).1.1.1, (h.left x v m).1.2⟩, (h.left x v m).2⟩
 
 omit hO hL in
-theorem MapR.keys_right {xs ys : List MapEntry} {d d' : Value}
-    (h : MapR O P F Rep K R xs d ys d') : MapIn (HasS O P F Rep K) (fun w => ∃ v, R v w) ys :=
-  fun x v m => ⟨(h.right x v m).1.1, (h.right x v m).2⟩
+theorem MapR.keys_right {kt : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (h : MapR O P F Rep kt K R xs d ys d') : MapIn (KeyH O P F Rep kt K) (fun w => ∃ v, R v w) ys :=
+  fun x v m => ⟨⟨(h.right x v m).1.1.1, (h.right x v m).1.2⟩, (h.right x v m).2⟩
 
 /-- Related maps have related values at alike keys. -/
-theorem MapR.lookup {xs ys : List MapEntry} {d d' k k' : Value}
-    (h : MapR O P F Rep K R xs d ys d') (hk : Alike O P F Rep K k k') :
+theorem MapR.lookup {kt : Ty} {xs ys : List MapEntry} {d d' k k' : Value}
+    (h : MapR O P F Rep kt K R xs d ys d') (hk : Alike O P F Rep K k k') (t : KeyTyped P kt k)
+    (t' : KeyTyped P kt k') :
     R (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k' d' ys) := by
-  have hE := (cmp_shape (F := F) hO hL K).equiv
-  rw [← mapGetB_congr hE hk.1.1 hk.2.1.1 (eqB_of_veq hk.2.2) h.keys_right]
-  exact h.get k hk.1.1
+  have hE := keyH_equiv hO hL (F := F) kt K
+  rw [← mapGetB_congr hE ⟨hk.1.1, t⟩ ⟨hk.2.1.1, t'⟩ (eqB_of_veq hk.2.2) h.keys_right]
+  exact h.get k ⟨hk.1.1, t⟩
 
-theorem MapR.put {xs ys : List MapEntry} {d d' k k' v v' : Value}
-    (h : MapR O P F Rep K R xs d ys d') (hk : Alike O P F Rep K k k') (hv : R v v') :
-    MapR O P F Rep K R (mapPutB (eqB O P) xs k v) d (mapPutB (eqB O P) ys k' v') d' := by
-  have hE := (cmp_shape (F := F) hO hL K).equiv
-  have tx : MapIn (HasS O P F Rep K) (fun _ => True) xs := fun x w m => ⟨(h.keys_left x w m).1, trivial⟩
-  have ty : MapIn (HasS O P F Rep K) (fun _ => True) ys := fun x w m => ⟨(h.keys_right x w m).1, trivial⟩
-  refine ⟨mapPutB_in h.left hk.1 ⟨_, hv⟩, mapPutB_in h.right hk.2.1 ⟨_, hv⟩,
-    h.dflt.imp id fun c => cov_mono hE tx ty (mapPutB_in tx hk.1.1 trivial)
-      (mapPutB_in ty hk.2.1.1 trivial) (fun x hx => ?_) c, h.dl, h.dr, fun u hu => ?_⟩
+theorem MapR.put {kt : Ty} {xs ys : List MapEntry} {d d' k k' v v' : Value}
+    (h : MapR O P F Rep kt K R xs d ys d') (hk : Alike O P F Rep K k k') (t : KeyTyped P kt k)
+    (t' : KeyTyped P kt k') (hv : R v v') :
+    MapR O P F Rep kt K R (mapPutB (eqB O P) xs k v) d (mapPutB (eqB O P) ys k' v') d' := by
+  have hE := keyH_equiv hO hL (F := F) kt K
+  have tx : MapIn (KeyH O P F Rep kt K) (fun _ => True) xs :=
+    fun x w m => ⟨(h.keys_left x w m).1, trivial⟩
+  have ty : MapIn (KeyH O P F Rep kt K) (fun _ => True) ys :=
+    fun x w m => ⟨(h.keys_right x w m).1, trivial⟩
+  refine ⟨mapPutB_in h.left ⟨hk.1, t⟩ ⟨_, hv⟩, mapPutB_in h.right ⟨hk.2.1, t'⟩ ⟨_, hv⟩,
+    h.dflt.imp id fun c => cov_mono hE tx ty (mapPutB_in tx ⟨hk.1.1, t⟩ trivial)
+      (mapPutB_in ty ⟨hk.2.1.1, t'⟩ trivial) (fun x hx => ?_) c, h.dl, h.dr, fun u hu => ?_⟩
   · rcases hx with hx | hx
     · have cx := let ⟨w, hw⟩ := hx; (tx x w hw).1
       obtain ⟨y, hy, hxy⟩ := key_mapPutB hE cx hx (w := v)
@@ -548,31 +567,33 @@ theorem MapR.put {xs ys : List MapEntry} {d d' k k' v v' : Value}
     · have cx := let ⟨w, hw⟩ := hx; (ty x w hw).1
       obtain ⟨y, hy, hxy⟩ := key_mapPutB hE cx hx (w := v')
       exact ⟨y, .inr hy, hxy⟩
-  rw [mapGetB_mapPutB hE hk.1.1 hu h.keys_left, mapGetB_mapPutB hE hk.2.1.1 hu h.keys_right,
-    hE.eucl k k' u hk.1.1 hk.2.1.1 hu (eqB_of_veq hk.2.2)]
+  rw [mapGetB_mapPutB hE ⟨hk.1.1, t⟩ hu h.keys_left, mapGetB_mapPutB hE ⟨hk.2.1.1, t'⟩ hu h.keys_right,
+    hE.eucl k k' u ⟨hk.1.1, t⟩ ⟨hk.2.1.1, t'⟩ hu (eqB_of_veq hk.2.2)]
   split
   · exact hv
   · exact h.get u hu
 
 /-- The entries of `xs` at the keys `ks`, and those of `vs` at the others. -/
-theorem MapR.merge {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c' : Value}
-    (hk : SetE O P F Rep K ks ks') (h : MapR O P F Rep K R xs d ys d')
-    (hv : MapR O P F Rep K R vs c ws c') :
-    MapR O P F Rep K R (takeB (eqB O P) xs d (withoutB (eqB O P) ks vs) ks) c
+theorem MapR.merge {kt : Ty} {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c' : Value}
+    (hk : SetE O P F Rep K ks ks') (tk : ∀ k ∈ ks, KeyTyped P kt k) (tk' : ∀ k ∈ ks', KeyTyped P kt k)
+    (h : MapR O P F Rep kt K R xs d ys d') (hv : MapR O P F Rep kt K R vs c ws c') :
+    MapR O P F Rep kt K R (takeB (eqB O P) xs d (withoutB (eqB O P) ks vs) ks) c
       (takeB (eqB O P) ys d' (withoutB (eqB O P) ks' ws) ks') c' := by
-  have hE := (cmp_shape (F := F) hO hL K).equiv
-  have k1 : ∀ k ∈ ks, HasS O P F Rep K k := fun k m => (hk.1 k m).1
-  have k2 : ∀ k ∈ ks', HasS O P F Rep K k := fun k m => (hk.2.1 k m).1
-  have t : ∀ {us : List MapEntry} {R' : Value → Prop}, MapIn (Good O P F Rep K) R' us →
-      MapIn (HasS O P F Rep K) (fun _ => True) us := fun hu x w m => ⟨(hu x w m).1.1, trivial⟩
+  have hE := keyH_equiv hO hL (F := F) kt K
+  have k1 : ∀ k ∈ ks, KeyH O P F Rep kt K k := fun k m => ⟨(hk.1 k m).1, tk k m⟩
+  have k2 : ∀ k ∈ ks', KeyH O P F Rep kt K k := fun k m => ⟨(hk.2.1 k m).1, tk' k m⟩
+  have t : ∀ {us : List MapEntry} {R' : Value → Prop},
+      MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) R' us →
+      MapIn (KeyH O P F Rep kt K) (fun _ => True) us :=
+    fun hu x w m => ⟨⟨(hu x w m).1.1.1, (hu x w m).1.2⟩, trivial⟩
   have cov : ∀ {zs us : List MapEntry} {ls : List Value} {e : Value},
-      MapIn (HasS O P F Rep K) (fun _ => True) zs → MapIn (HasS O P F Rep K) (fun _ => True) us →
-      (∀ k ∈ ls, HasS O P F Rep K k) → ∀ x, (∃ v, MapEntry.MapEntry x v ∈ us) →
+      MapIn (KeyH O P F Rep kt K) (fun _ => True) zs → MapIn (KeyH O P F Rep kt K) (fun _ => True) us →
+      (∀ k ∈ ls, KeyH O P F Rep kt K k) → ∀ x, (∃ v, MapEntry.MapEntry x v ∈ us) →
         ∃ y, (∃ v, MapEntry.MapEntry y v ∈ takeB (eqB O P) zs e (withoutB (eqB O P) ls us) ls) ∧
           eqB O P x y = true := by
     intro zs us ls e hz hu hl x ⟨v, hm⟩
     have cx := (hu x v hm).1
-    have hw : MapIn (HasS O P F Rep K) (fun _ => True) (withoutB (eqB O P) ls us) :=
+    have hw : MapIn (KeyH O P F Rep kt K) (fun _ => True) (withoutB (eqB O P) ls us) :=
       fun y w m => hu y w (withoutB_sub _ m)
     cases hb : memB (eqB O P) ls x
     · exact keys_takeB hE hz hw hl x cx (.inl ⟨v, key_withoutB hm hb⟩)
@@ -580,8 +601,9 @@ theorem MapR.merge {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c
       obtain ⟨z, hz', hyz⟩ := keys_takeB hE hz hw hl y (hl y hy) (.inr hy) (d := e)
       have cz := let ⟨v, hv⟩ := hz'; (takeB_in hz trivial hw hl z v hv).1
       exact ⟨z, hz', hE.trans cx (hl y hy) cz (by rw [hE.symm x y cx (hl y hy)]; exact hyx) hyz⟩
-  refine ⟨takeB_in h.left h.dl (fun x v m => hv.left x v (withoutB_sub _ m)) hk.1,
-    takeB_in h.right h.dr (fun x v m => hv.right x v (withoutB_sub _ m)) hk.2.1,
+  refine ⟨takeB_in h.left h.dl (fun x v m => hv.left x v (withoutB_sub _ m))
+      (fun k m => ⟨hk.1 k m, tk k m⟩),
+    takeB_in h.right h.dr (fun x v m => hv.right x v (withoutB_sub _ m)) (fun k m => ⟨hk.2.1 k m, tk' k m⟩),
     hv.dflt.imp id fun cv => cov_mono hE (t hv.left) (t hv.right)
       (takeB_in (t h.left) trivial (fun x v m => t hv.left x v (withoutB_sub _ m)) k1)
       (takeB_in (t h.right) trivial (fun x v m => t hv.right x v (withoutB_sub _ m)) k2)
@@ -596,19 +618,21 @@ theorem MapR.merge {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c
     mapGetB_takeB hE h.keys_right h.dr hu
       (fun x v m => hv.keys_right x v (withoutB_sub _ m)) k2,
     mapGetB_withoutB hE k1 hu hv.keys_left, mapGetB_withoutB hE k2 hu hv.keys_right,
-    hk.2.2 u hu]
+    hk.2.2 u hu.1]
   split
   · exact h.get u hu
   · exact hv.get u hu
 
-/-- Two maps of comparable values are equal when they give each class of keys equal values, and
-their defaults are equal or their keys cover the count of the keys. -/
-theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ht : KeyCnt P K t) (hx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs)
-    (hy : MapIn (Good O P F Rep K) (Good O P F Rep W) ys) (hd : Good O P F Rep W d)
-    (hd' : Good O P F Rep W d') :
+/-- Two maps of comparable values, with keys of a type that the program counts, are equal when they
+give each class of keys equal values, and their defaults are equal or their keys cover the count of
+the keys. -/
+theorem veq_map_iff {kt t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (hC : KeysCount O P kt) (ht : CountIs P t (progKeyN P kt))
+    (hx : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) xs)
+    (hy : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) ys)
+    (hd : Good O P F Rep W d) (hd' : Good O P F Rep W d') :
     Veq O P (.MapV t u xs d) (.MapV t' u' ys d') true ↔
-      (eqB O P d d' = true ∨ Cov (eqB O P) (keyN K) xs ys) ∧ ∀ k, HasS O P F Rep K k →
+      (eqB O P d d' = true ∨ Cov (eqB O P) (progKeyN P kt) xs ys) ∧ ∀ k, KeyH O P F Rep kt K k →
         eqB O P (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true := by
   have hK := cmp_shape (F := F) hO hL K
   have hW := cmp_shape (F := F) hO hL W
@@ -621,98 +645,68 @@ theorem veq_map_iff {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
     · exact hd'.1
     · exact m a k h
   have ky : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → HasS O P F Rep K x := fun x v h =>
-    (List.mem_append.1 h).elim (fun h => (hx x v h).1.1) fun h => (hy x v h).1.1
-  have h1 := veq_map hO.toSoundRest (eqB O P) ht.2 (kt := t) (vt := u)
+    (List.mem_append.1 h).elim (fun h => (hx x v h).1.1.1) fun h => (hy x v h).1.1.1
+  have h1 := veq_map hO.toSoundRest (eqB O P) ht (kt := t) (vt := u)
     (kt' := t') (vt' := u') (xs := xs) (ys := ys) (d := d) (d' := d')
     (fun x v hx' y w hy' => hK.ev x y (ky x v hx') (ky y w hy'))
     fun a b ha hb => hW.ev a b (val a ha) (val b hb)
-  rw [← mapEqC_iff (CV := HasS O P F Rep W) hK.equiv (bound_hasS hO hL)
-    (fun x v m => ⟨(hx x v m).1.1, (hx x v m).2.1⟩) fun x v m => ⟨(hy x v m).1.1, (hy x v m).2.1⟩]
-  exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
-
-/-- Two maps of comparable values with **any** key type counted by `CountIs P t N` (infinite or
-finite, including ADTs/enums, recursive ADTs, tuples, sets, maps, type parameters, floating-point
-types) are equal when they give each class of keys equal values, and their defaults are equal or
-their keys cover `N`. -/
-theorem veq_map_iff_typed
-    (hS : ValueCount.SortsInhabited (CountsSame.progSorts P) (CountsSame.progCtors P))
-    {t u t' u' : Ty} {N : Option Int} {xs ys : List MapEntry} {d d' : Value}
-    (hN : CountIs P t N)
-    (hT : ∀ v, HasS O P F Rep K v →
-      ValueCount.Typed (CountsSame.progSorts P) (CountsSame.progCtors P) (erase t) v)
-    (hx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs)
-    (hy : MapIn (Good O P F Rep K) (Good O P F Rep W) ys) (hd : Good O P F Rep W d)
-    (hd' : Good O P F Rep W d') :
-    Veq O P (.MapV t u xs d) (.MapV t' u' ys d') true ↔
-      (eqB O P d d' = true ∨ Cov (eqB O P) N xs ys) ∧ ∀ k, HasS O P F Rep K k →
-        eqB O P (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true := by
-  have hK := cmp_shape (F := F) hO hL K
-  have hW := cmp_shape (F := F) hO hL W
-  have val : ∀ a, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a → HasS O P F Rep W a := by
-    have m : ∀ a k, MapEntry.MapEntry k a ∈ xs ++ ys → HasS O P F Rep W a := fun a k h =>
-      (List.mem_append.1 h).elim (fun h => (hx k a h).2.1) fun h => (hy k a h).2.1
-    rintro a ((rfl | ⟨k, h⟩) | (rfl | ⟨k, h⟩))
-    · exact hd.1
-    · exact m a k h
-    · exact hd'.1
-    · exact m a k h
-  have ky : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → HasS O P F Rep K x := fun x v h =>
-    (List.mem_append.1 h).elim (fun h => (hx x v h).1.1) fun h => (hy x v h).1.1
-  have h1 := veq_map hO.toSoundRest (eqB O P) hN (kt := t) (vt := u)
-    (kt' := t') (vt' := u') (xs := xs) (ys := ys) (d := d) (d' := d')
-    (fun x v hx' y w hy' => hK.ev x y (ky x v hx') (ky y w hy'))
-    fun a b ha hb => hW.ev a b (val a ha) (val b hb)
-  rw [← mapEqC_iff_of_typed hO hS hK.equiv hN hT
-    (fun x v m => ⟨(hx x v m).1.1, (hx x v m).2.1⟩) fun x v m => ⟨(hy x v m).1.1, (hy x v m).2.1⟩]
+  rw [← mapEqC_iff (CV := HasS O P F Rep W) (keyH_equiv hO hL kt K)
+    ((bound_keys hC).mono fun x hx => hx.2)
+    (fun x v m => ⟨⟨(hx x v m).1.1.1, (hx x v m).1.2⟩, (hx x v m).2.1⟩)
+    fun x v m => ⟨⟨(hy x v m).1.1.1, (hy x v m).1.2⟩, (hy x v m).2.1⟩]
   exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
 
 /-- Maps of comparable values are alike when they give each class of keys alike values, and
 alike defaults unless their keys cover the count of the keys. -/
-theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ht : KeyCnt P K t) (ht' : KeyCnt P K t') :
-    Alike O P F Rep (.map K W) (.MapV t u xs d) (.MapV t' u' ys d') ↔
-      MapR O P F Rep K (Alike O P F Rep W) xs d ys d' := by
+theorem alike_map {kt t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (hC : KeysCount O P kt) (ht : CountIs P t (progKeyN P kt))
+    (ht' : CountIs P t' (progKeyN P kt)) :
+    Alike O P F Rep (.map kt K W) (.MapV t u xs d) (.MapV t' u' ys d') ↔
+      MapR O P F Rep kt K (Alike O P F Rep W) xs d ys d' := by
   constructor
   · rintro ⟨⟨hx, px⟩, ⟨hy, py⟩, h⟩
-    cases hx with | map kx vx dx _ =>
-    cases hy with | map ky vy dy _ =>
+    cases hx with | map kx vx dx _ _ tx =>
+    cases hy with | map ky vy dy _ _ ty =>
     cases px with
     | base hk => cases hk
     | map qx wx ex =>
     cases py with
     | base hk => cases hk
     | map qy wy ey =>
-    have mx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs :=
-      fun x v m => ⟨⟨kx x v m, qx x v m⟩, vx x v m, wx x v m⟩
-    have my : MapIn (Good O P F Rep K) (Good O P F Rep W) ys :=
-      fun x v m => ⟨⟨ky x v m, qy x v m⟩, vy x v m, wy x v m⟩
-    obtain ⟨h1, h2⟩ := (veq_map_iff hO hL ht mx my ⟨dx, ex⟩ ⟨dy, ey⟩).1 h
+    have mx : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) xs :=
+      fun x v m => ⟨⟨⟨kx x v m, qx x v m⟩, tx x v m⟩, vx x v m, wx x v m⟩
+    have my : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) ys :=
+      fun x v m => ⟨⟨⟨ky x v m, qy x v m⟩, ty x v m⟩, vy x v m, wy x v m⟩
+    obtain ⟨h1, h2⟩ := (veq_map_iff hO hL hC ht mx my ⟨dx, ex⟩ ⟨dy, ey⟩).1 h
     exact ⟨fun x v m => ⟨(mx x v m).1, v, alike_refl hO hL (mx x v m).2⟩,
       fun x v m => ⟨(my x v m).1, v, alike_refl hO hL (my x v m).2⟩,
       h1.imp (alike_eqB hO hL ⟨dx, ex⟩ ⟨dy, ey⟩).2 id, ⟨d, alike_refl hO hL ⟨dx, ex⟩⟩,
       ⟨d', alike_refl hO hL ⟨dy, ey⟩⟩,
       fun k hk => (alike_eqB hO hL (mapGetB_in ⟨dx, ex⟩ mx) (mapGetB_in ⟨dy, ey⟩ my)).2 (h2 k hk)⟩
   · intro h
-    have mx : MapIn (Good O P F Rep K) (Good O P F Rep W) xs :=
+    have mx : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) xs :=
       fun x v m => let ⟨h1, _, h2⟩ := h.left x v m; ⟨h1, h2.1⟩
-    have my : MapIn (Good O P F Rep K) (Good O P F Rep W) ys :=
+    have my : MapIn (fun x => Good O P F Rep K x ∧ KeyTyped P kt x) (Good O P F Rep W) ys :=
       fun x v m => let ⟨h1, _, h2⟩ := h.right x v m; ⟨h1, h2.2.1⟩
     have dx := let ⟨_, hw⟩ := h.dl; hw.1
     have dy := let ⟨_, hw⟩ := h.dr; hw.2.1
-    exact ⟨⟨.map (fun x v m => (mx x v m).1.1) (fun x v m => (mx x v m).2.1) dx.1 ht,
-        .map (fun x v m => (mx x v m).1.2) (fun x v m => (mx x v m).2.2) dx.2⟩,
-      ⟨.map (fun x v m => (my x v m).1.1) (fun x v m => (my x v m).2.1) dy.1 ht',
-        .map (fun x v m => (my x v m).1.2) (fun x v m => (my x v m).2.2) dy.2⟩,
-      (veq_map_iff hO hL ht mx my dx dy).2
+    exact ⟨⟨.map (fun x v m => (mx x v m).1.1.1) (fun x v m => (mx x v m).2.1) dx.1 ht hC
+          (fun x v m => (mx x v m).1.2),
+        .map (fun x v m => (mx x v m).1.1.2) (fun x v m => (mx x v m).2.2) dx.2⟩,
+      ⟨.map (fun x v m => (my x v m).1.1.1) (fun x v m => (my x v m).2.1) dy.1 ht' hC
+          (fun x v m => (my x v m).1.2),
+        .map (fun x v m => (my x v m).1.1.2) (fun x v m => (my x v m).2.2) dy.2⟩,
+      (veq_map_iff hO hL hC ht mx my dx dy).2
         ⟨h.dflt.imp (fun hd => eqB_of_veq hd.2.2) id, fun k hk => eqB_of_veq (h.get k hk).2.2⟩⟩
 
 omit hO hL in
-theorem alike_map_inv {a b : Value} (h : Alike O P F Rep (.map K W) a b) :
+theorem alike_map_inv {kt : Ty} {a b : Value} (h : Alike O P F Rep (.map kt K W) a b) :
     ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
-      KeyCnt P K t ∧ KeyCnt P K t' := by
+      KeysCount O P kt ∧ CountIs P t (progKeyN P kt) ∧ CountIs P t' (progKeyN P kt) := by
   obtain ⟨⟨ha, -⟩, ⟨hb, -⟩, -⟩ := h
   cases ha with
-  | map _ _ _ i1 => cases hb with | map _ _ _ i2 => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, i1, i2⟩
+  | map _ _ _ i1 hC _ => cases hb with
+    | map _ _ _ i2 _ _ => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, hC, i1, i2⟩
 
 end
 

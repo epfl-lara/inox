@@ -308,11 +308,11 @@ theorem trs_of_zip {R S : Expr → Expr → Prop} :
     exact trs_of_zip h (fun p hp => hr p (List.mem_cons_of_mem _ hp))
       (fun p hp => hs p (List.mem_cons_of_mem _ hp))
 
-theorem ttr_sim_at {n : Int} (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
+theorem ttr_sim_at {n : Int} (hP : GoodP Good P) (hI : InvsBoolP P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
     (hT : 0 < n → TBodiesAt f Good As As' O P (n - 1)) {a a' : Expr}
     (h : TTr f Good As As' O P a a') : TSimAt f Good As As' O P n a a' := by
   induction h with
-  | leaf ha ha' h => exact tsim_leaf ha ha' (tr_sim hP hG h n) hT
+  | leaf ha ha' h => exact tsim_leaf ha ha' (tr_sim hP hI hG h n) hT
   | forall_ h => exact tsim_Forall h
   | and_ hs _ ih => exact tsim_PropAnd (trs_of_zip hs ih (fun _ _ h => h))
   | or_ hs _ ih => exact tsim_PropOr (trs_of_zip hs ih (fun _ _ h => h))
@@ -320,17 +320,17 @@ theorem ttr_sim_at {n : Int} (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Go
   | implies _ _ ih1 ih2 => exact tsim_PropImplies ih1 ih2
   | equals _ _ ih1 ih2 => exact tsim_PropEquals ih1 ih2
   | if_ _ _ _ ih0 ih1 ih2 => exact tsim_PropIf ih0 ih1 ih2
-  | extEquals hN ha hb hag => exact tsim_ExtEquals hN (tr_sim hP hG ha n) (tr_sim hP hG hb n) hag
+  | extEquals hN ha hb hag => exact tsim_ExtEquals hN (tr_sim hP hI hG ha n) (tr_sim hP hI hG hb n) hag
   | extMember hN he ht hag =>
-    exact tsim_ExtElementOfSet hN (tr_sim hP hG he n) (tr_sim hP hG ht n) hag
+    exact tsim_ExtElementOfSet hN (tr_sim hP hI hG he n) (tr_sim hP hI hG ht n) hag
   | extSubset hN ha hb hag =>
-    exact tsim_ExtSubsetOf hN (tr_sim hP hG ha n) (tr_sim hP hG hb n) hag
+    exact tsim_ExtSubsetOf hN (tr_sim hP hI hG ha n) (tr_sim hP hI hG hb n) hag
   | ref _ hr ih => exact fun env b he hb => hr _ _ _ (ih env b he hb)
 
 /-- Where every good body is translated into its rewriting and every good proposition that a value
 holds is translated as a proposition into its rewriting, every translation of propositions is
 simulated at every fuel. -/
-theorem ttr_sim (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
+theorem ttr_sim (hP : GoodP Good P) (hI : InvsBoolP P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
     (hGT : ∀ t, Good t → Inox.FMono.propForm t = true →
       Inox.FMono.propForm (f t) = true ∧ TTr f Good As As' O P t (f t))
     {a a' : Expr} (h : TTr f Good As As' O P a a') (n : Int) : TSimAt f Good As As' O P n a a' := by
@@ -340,8 +340,8 @@ theorem ttr_sim (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Good As As' O P
     | _ k ih =>
       intro n hn t gt hp
       obtain ⟨hp', ht⟩ := hGT t gt hp
-      exact ⟨hp', ttr_sim_at hP hG (fun _ => ih _ (by omega) _ rfl) ht⟩
-  exact ttr_sim_at hP hG (fun _ => hB _ _ rfl) h
+      exact ⟨hp', ttr_sim_at hP hI hG (fun _ => ih _ (by omega) _ rfl) ht⟩
+  exact ttr_sim_at hP hI hG (fun _ => hB _ _ rfl) h
 
 end
 
@@ -732,12 +732,12 @@ program as about the values (`NormResp`), wherever the proposition holds or fail
 environment whose values hold expressions that meet the conditions, its read-back form does the
 same in the read-back environment and program, with the same fuel. -/
 theorem readBack_truth_sim (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
-    (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) {e : Expr}
+    (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) (hI : InvsBoolP P) {e : Expr}
     (h : TruthOk3 As As' O P N c e) {fuel : Int} {env : Env} {b : Bool}
     (he : WFEnv (EvalOk3 As As' O P N c) env) (hb : ftruthA As noGraph O P fuel env e = .Ok b) :
     ftruthA As' noGraph O (normP (readBack N c) P) fuel (normEnv (readBack N c) env)
       (readBack N c e) = .Ok b :=
-  ttr_sim hP (fun b hb => tr_readBack N c hN hM b hb) (good_prop N c hN hM)
+  ttr_sim hP hI (fun b hb => tr_readBack N c hN hM b hb) (good_prop N c hN hM)
     (ttr_readBack N c hN hM e h) fuel env b he hb
 
 end

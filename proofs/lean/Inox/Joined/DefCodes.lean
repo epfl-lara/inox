@@ -164,7 +164,7 @@ theorem dflt_clo [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {b :
     obtain ⟨a, rfl, ha⟩ := ibVarTy_dfltCtx hx
     rw [ha] at hv; cases hv
     exact .base (by simp [erase, baseV])
-  have h0 := KeepsAdmitted.lamsOk hO gtOk_nil hp _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
+  have h0 := (KeepsAdmitted.lamsOk hO gtOk_nil hp).lams _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
   have : Asked _ := ⟨h0⟩
   have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil []
     (dfltCtx L) hb hbd hval tyAgree_nil
@@ -231,7 +231,7 @@ theorem codeOf_total [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hd : ByResults
         simpa only [erase_erase] using (hd on).2 T v (hd on).1 hv⟩
 
 /-- An integer stands for the function values of one class of a type. -/
-theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
+theorem codeOf_csame [EvalAdmits (.admitted O P) P] (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : CVal O P (erase T) u)
     (tw : CVal O P (erase T) w) : CSame O P (erase T) u w := by
   rcases hu with ⟨T1, h1, hu⟩ | ⟨hu, nu⟩ <;> rcases hw with ⟨T2, h2, hw⟩ | ⟨hw, nw⟩
@@ -271,7 +271,7 @@ def TypedCodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty 
 theorem TypedCodeAt.typed {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int}
     (h : TypedCodeAt O P cd dt T v j) : TypedCodeOf O P cd T v j := ⟨h.1.codeOf, h.2⟩
 
-theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
+theorem TypedCodeOf.csame [EvalAdmits (.admitted O P) P] (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : TypedCodeOf O P cd T u j) (hw : TypedCodeOf O P cd T w j) : CSame O P (erase T) u w :=
   codeOf_csame hC hu.1 hw.1 hu.2 hw.2
 

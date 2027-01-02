@@ -446,13 +446,18 @@ theorem fn_refEnc {a : Bool} {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' :
     obtain ⟨hps, hfn, hterm, hcg, -⟩ := fn_parts hO hT hf
     rw [ee] at hr
     have hF' : FnTyping.FnTys O Ps P
-        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+          TArgs O P N ts vs')
         (fun r r' => RelA O P N R E T0 S (erase u) k r r' ∧ Tidy O P N (keptAt N S) u r') (.Env [] vars) (.Env [] vars')
         ts ts' u u' := by
-      refine ⟨?_, ?_, ⟨fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => h.argsBack vars vars' vs' hΓ hv⟩,
+      refine ⟨?_, ?_, FnTyping.BackAlike.withArgs
+        (R := fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        ⟨fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => h.argsBack vars vars' vs' hΓ hv⟩
+        (fun vs' hv => ⟨vars', .inl ⟨ts', h.erased, hv⟩⟩),
         ⟨fun v v' hr => hu.pair rfl vars vars' v v' hΓ hr.1 hr.2⟩⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO, h.erased]
-        exact h.backAlike hO hT vars vars'
+        exact (h.backAlike hO hT vars vars').withArgs fun vs' hv =>
+          ⟨vars', .inl ⟨_, by rw [erase_all_enc, erase_all_erase_all], hv⟩⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.erased]
         exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 hr.2.erase⟩
     -- the function of the input at arguments without their refinements
@@ -504,17 +509,20 @@ theorem pi_refEnc {a : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u
     obtain ⟨hps, hfn, hterm, hcg, -⟩ := FnTyping.pi_parts hO hT hf
     rw [ee] at hr
     have hF' : FnTyping.PiTys O Ps P
-        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+          TArgs O P N (erase_params ps) vs')
         (fun r r' => RelA O P N R E T0 S (erase u) k r r' ∧ Tidy O P N (keptAt N S) u r') (.Env [] vars) (.Env [] vars')
         ps ps' u u' := by
-      refine ⟨?_, ?_, fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => h.argsBack vars vars' vs' hΓ hv, ?_⟩
+      refine ⟨?_, ?_, fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => (h.argsBack vars vars' vs' hΓ hv).imp
+        fun _ h' => ⟨h'.1, h'.2, ⟨vars', .inr ⟨ps', by rw [erase_all_erase_params]; exact h.erased, hv⟩⟩⟩, ?_⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO, h.erased]
-        exact h.backAlike hO hT vars vars'
+        exact (h.backAlike hO hT vars vars').withArgs fun vs' hv =>
+          ⟨vars', .inl ⟨_, by simp only [erase_all_enc, erase_all_erase_params], hv⟩⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.erased]
         exact ⟨fun v v' hr => h.res0 vars vars' v v' hr.1 hr.2.erase⟩
       · intro vs vs' r r' bs' hra hrr hb
         rw [hids] at hb
-        obtain ⟨ws, hw, hq⟩ := relE_tuple hra.1
+        obtain ⟨ws, hw, hq⟩ := relE_tuple hra.1.1
         obtain ⟨bs, hbs, hV⟩ := varsRel_bind hΓ hw hq hb
         exact ⟨bs, hbs, fun ht => hu.pair rfl _ _ r r' hV hrr.1 hrr.2 ht⟩
     -- the function of the input at arguments without their refinements

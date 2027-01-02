@@ -1087,7 +1087,7 @@ theorem falseQ_sound [Gs.Unfolds] [KeepsAdmitted O Ps] :
           obtain ⟨h1, h2, h3⟩ := envOk_bind
             (fun e' k hl => hVal B1 c.Γ vs v e' k fuel w hE2 hl hw) hE2 hD hc
           exact ⟨_, rfl, h2, h3, fun h => by rw [h1] at h; cases h⟩)
-        (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 ⟨Γ, Δ, true⟩ _ ⟨vars, rfl, ⟨B, hEo⟩, hΔ, fun _ => rfl⟩).2.1 e b' h he
+        (fun _ h => Inox.Bridge.boolTyE_iff.mp h) (fun _ h => h) 1000 ⟨Γ, Δ, true⟩ _ ⟨vars, rfl, ⟨B, hEo⟩, hΔ, fun _ => rfl⟩).2.1 e b' h he
 
 end Sound
 

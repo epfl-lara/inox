@@ -257,9 +257,9 @@ theorem monoTy_sub : ∀ (n : Nat) {T : Ty} {e1 e2 : List TypeBinding}, MonoTy O
     clear hs
     induction ts with
     | nil => exact .nil
-    | cons t ts iht =>
+    | cons t ts ihs2 =>
       exact .cons (low ⟨hE.erased.resolve hO _, ih t List.mem_cons_self⟩)
-        (iht (fun t h => ‹∀ t' ∈ _, MonoTy O Q ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
+        (ihs2 (fun t h => ‹∀ t' ∈ _, MonoTy O Q ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
 
 /-- A value of a sort at the type arguments `ts1` is one at `ts2`, where the values of each of `ts1` below its size are of that of
 `ts2`. -/
@@ -427,8 +427,8 @@ theorem NoFunTy.typed_erase (hO : O.Sound) (hT : O.Answered) {ok : Id → Bool} 
     clear hv hs
     induction ts with
     | nil => exact .nil
-    | cons t ts iht =>
+    | cons t ts ihs2 =>
       exact .cons ⟨by rw [r0, r0, erase_erase], fun vars v _ hv => ih t List.mem_cons_self vars v hv⟩
-        (iht (fun t h => ‹∀ t' ∈ _, NoFunTy ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
+        (ihs2 (fun t h => ‹∀ t' ∈ _, NoFunTy ok t'› t (List.mem_cons_of_mem _ h)) fun t h => ih t (List.mem_cons_of_mem _ h))
 
 end Inox.Encoded

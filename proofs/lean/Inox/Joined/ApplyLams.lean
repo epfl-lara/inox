@@ -4,6 +4,7 @@ module
 public import Inox.Joined.LamsPair
 public import Inox.Joined.PairDrop
 public import Inox.Joined.ApplyAdmitted
+public import Inox.Joined.AsmVariants
 import all Inox.Semantics
 
 @[expose] public section
@@ -47,16 +48,6 @@ theorem pair_var_mem : ∀ {rho : List IdPair} {x y : Id}, pair_var rho x y = so
     · split at h
       · cases h
       · exact List.mem_cons_of_mem _ (pair_var_mem h)
-
-theorem pair_var_free : ∀ {rho : List IdPair} {x y : Id}, NL rho x → NR rho y →
-    pair_var rho x y = some [.IdPair x y]
-  | [], _, _, _, _ => by simp [pair_var]
-  | .IdPair a b :: rho, x, y, h1, h2 => by
-    have ha := h1 a b List.mem_cons_self
-    have hb := h2 a b List.mem_cons_self
-    simp only [pair_var, ha, hb, dite_false]
-    exact pair_var_free (fun a' b' h => h1 a' b' (List.mem_cons_of_mem _ h))
-      (fun a' b' h => h2 a' b' (List.mem_cons_of_mem _ h))
 
 theorem lookup_rhoEnv {ws : List Binding} {a : Value} (l : List Binding) :
     ∀ {rho : List IdPair} {x y : Id}, pair_var rho x y = some [] → lookup_var ws x = .Ok a →
@@ -150,7 +141,7 @@ same erased types. A closure of the first, in an environment `ws` that agrees wi
 binders that evaluation adds and those of `rho`, is equivalent to a closure of the second, in an
 environment whose values are those of `ws` for the paired binders and of `vw` otherwise, where `vs`
 and `vw` are equivalent for the pairs `Q`. -/
-theorem lam_transport (hO : O.SoundRest) {gt : List Inst} (hA : InstAgree GT (instL gt))
+theorem lam_transport (hO : O.SoundRest) {gt : List Inst} (hg : GoodInsts P gt) (hA : InstAgree GT (instL gt))
     (hA' : InstAgree GT' (instL gt)) (hag : TyAgree σ ta) (hag' : TyAgree σ' tb)
     {Q rho ps : List IdPair} {Γ1 Γ2 Δ1 : List (Id × Ty)} {e1 e2 : Expr} {ps1 : List Param}
     {b1 : Expr} {T2 : Ty} (hin : LamIn P GT σ Γ1 e1 Δ1 ps1 b1)
@@ -170,7 +161,7 @@ theorem lam_transport (hO : O.SoundRest) {gt : List Inst} (hA : InstAgree GT (in
             ((∃ x, IdPair.IdPair x y ∈ pairs2 ∧ lookup_var ws x = .Ok a) ∨
               (NR rho y ∧ ibVarTy Δ2 y = ibVarTy Γ2 y ∧ lookup_var vw y = .Ok a)) := by
   obtain ⟨Δ2, ps2, b2, rho', ps', hin2, hpp, hps', hcr, hty, D, D2, R, rfl, rfl, rfl, hD, hD2⟩ :=
-    lamIn_pair hO hA hA' hag hag' hin hp hQ hc ht
+    lamIn_pair hO hg hA hA' hag hag' hin hp hQ hc ht
   obtain ⟨pairs2, hp2, hdr⟩ := dr_expr hpp
   have hfr := (Inox.Equivalent.fr_all (tys1 := ta) (tys2 := tb) _).1 _ (Nat.lt_succ_self _)
     (R ++ rho) _ ps' hpp
@@ -315,7 +306,7 @@ theorem tcE_lambda_inv {cs : List Constructor} {ss : List ADTSort}
     ∃ U, tcE cs ss GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U := by
   simp only [tcE] at h
-  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨U, hU, -⟩ := Option.map_eq_some_iff.mp (ite_none_some h)
   exact ⟨U, hU⟩
 
 /-! ## The lambdas of the bodies of equivalent closures -/
@@ -366,8 +357,8 @@ theorem clo_transport (hO : O.SoundRest) (hAd : AskChecked A O P)
           occurs_free y (.Lambda qs2 c2) = true := by
   have hag' := tyAgree_env_subst hO tw
   -- instances for both type checks
-  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
-  obtain ⟨gt3, -, hA, hA'⟩ := (instances_ok_of_gtOk hGT).merge hgt
+  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
+  obtain ⟨gt3, hg3, hA, hA'⟩ := (instances_ok_of_gtOk hGT).merge hgt
   -- the parameters, and the match of the bodies
   obtain ⟨xs, ys, h1, h2, rfl⟩ := Inox.QEquiv.join_iff.mp hj
   have hlen := Inox.Equivalent.pair_params_length h1
@@ -379,7 +370,7 @@ theorem clo_transport (hO : O.SoundRest) (hAd : AskChecked A O P)
         (Nat.lt_succ_self _) _ (erase_erase T') (captured_vals hkw y T' b' rfl hT' hb')
       simpa only [erase_erase] using tcv_type_ev hO h1 h2 hab
   obtain ⟨e1, -⟩ := clo_type_of (gt := gt3) hO hA hb hag
-  obtain ⟨e2, -⟩ := clo_pair_type (P := P) (gt := gt3) hO hj hcr0
+  have e2 := clo_pair_params (O := O) hO hj
   have hZ : erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) = pts := by
     rw [← e1, e2]
   have hlZ : (param_ids ps).length = pts.length := by
@@ -404,7 +395,7 @@ theorem clo_transport (hO : O.SoundRest) (hAd : AskChecked A O P)
         (esubst fun x => σ.lookup x))) ++ Γ) a).isSome = true := fun a b hm =>
     ibVarTy_append_some Γ (by rw [hZ, zip_fst_eq hlZ]; exact bind_fst_mem hm)
   obtain ⟨Δ2, qs2, c2, D, pairs2, hin2, ⟨T2, hT2⟩, rfl, hp2, hcl, hrest⟩ :=
-    lam_transport hO hA hA' hag hag' hin h2 (fun q h => List.mem_append_right _ h) hc ht hrho
+    lam_transport hO hg3 hA hA' hag hag' hin h2 (fun q h => List.mem_append_right _ h) hc ht hrho
   obtain ⟨Δ', hΔ', hR⟩ := hroot
   have hΔ'' : Δ' = D ++ (param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) := by
@@ -422,9 +413,8 @@ theorem clo_transport (hO : O.SoundRest) (hAd : AskChecked A O P)
   have hj2 := lambda_pair_inv hp2
   obtain ⟨f1, t1⟩ := clo_type_of (gt := gt3) hO hA hb2 hag
   obtain ⟨f2, t2⟩ := clo_type_of (gt := gt3) hO hA' hU' hag'
-  obtain ⟨f3, t3⟩ := clo_pair_type (P := P) (gt := gt3) hO hj2 hcl
-  rw [t3, t2] at t1
-  cases t1
+  have f3 := clo_pair_params (O := O) hO hj2
+  cases clo_pair_typed hO hg3 hj2 hcl t1 t2
   refine ⟨Δ2, qs2, c2, ws2, hin2, hU', (Inox.Equivalent.eqv_iff _ _).2
     ⟨qs2, c2, tw, ws2, pairs2, rfl, hj2, hcw⟩, by rw [← f1, f3, f2], hbw2, ?_, ?_⟩
   · intro y T a hT ha

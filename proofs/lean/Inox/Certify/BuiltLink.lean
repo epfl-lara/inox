@@ -56,6 +56,7 @@ def paramReads (gs ss xs : List Id) : Nat → Expr → List (Id × List Ty × Ex
     | .ADTSelector a f => if ss.contains f && over a then [(f, [], a)] else go [a]
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => go es
     | .Let _ v b => go [v, b]
+    | .Application f es => go (f :: es)
     | .IsConstructor a _ | .TupleSelect a _ => go [a]
     | e => match Inox.Joined.operands e with
       | some (_, es) => go es
@@ -81,6 +82,7 @@ def nameReads (rs : NamedReads) : Nat → Expr → Expr
     | .UninterpretedCall g tps es => .UninterpretedCall g tps (es.map go)
     | .ADT c tps es => .ADT c tps (es.map go)
     | .Let x v b => .Let x (go v) (go b)
+    | .Application f es => .Application (go f) (es.map go)
     | .IsConstructor a c => .IsConstructor (go a) c
     | .TupleSelect a i => .TupleSelect (go a) i
     | .Tuple es => .Tuple (es.map go)
@@ -365,7 +367,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
     exact a3.1
   refine ⟨hm', ?_⟩
   obtain ⟨n, a1', hn, ha1, hea⟩ := ha
-  have habs : absBy (L.sig R).cmap (quotVals (cmpSorts R.program) O R L es F)
+  have habs : absBy ((L.sig R).partInv c) (L.sig R).cmap (quotVals (cmpSorts R.program) O R L es F)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (linkLows r L) c θ s1 k1 [.ADTV q.c [] [m']] = .Ok a1' := by
     by_cases h0 : n ≤ 0
@@ -675,7 +677,7 @@ theorem veq_prim (hO : O.Sound) {P : Program} {v w : Value} (hv : Inox.Encoded.I
 /-- **The solver may unfold a call on values that are built in place with their representations.** -/
 theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : R.QuotientsOk O C)
+    {pc : Bool} (hA : R.QuotientsOk O C pc)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O)) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true)
     (hS : SigOk (dataOf r) (sigsR r))
@@ -852,7 +854,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     have := List.all_eq_true.mp (List.all_eq_true.mp c21' rd hrd) g' hg'
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
     exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩
-  have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body, body1,
+  have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body, body1, body1,
     rds.map fun rd => ((rd.z, rd.arg, rd.g), rd.tps), hlk', hl1, by
       have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) c17
       show cmpT _ _ (O.resolve (bind_types tparams tps1 tenv) ret) = true
@@ -860,7 +862,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     by simp [B], hnamed, hsame, c20, by simpa [Function.comp_def] using exprsApart_nodup c21, hpl, fun g' hg' => by
       have := List.all_eq_true.mp c22 g' hg'
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Inox.Quotient.readB_eq, Bool.not_eq_true'] at this
-      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1, by
+      exact ⟨this.1, fun h => by rw [Inox.Quotient.isRepB_iff.mpr h] at this; cases this.2⟩, hbody1, .inl rfl, by
       obtain ⟨q, hq, e⟩ := List.any_eq_true.mp c27
       simp only [Bool.and_eq_true, beq_iff_eq] at e
       obtain ⟨e1, e2⟩ := e
@@ -944,7 +946,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
 /-- The functions of `quotBuilts` have `BuiltOk`. -/
 theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : R.QuotientsOk O C)
+    {pc : Bool} (hA : R.QuotientsOk O C pc)
     (H : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O))
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O (dataOf r) (sigsR r)

@@ -29,8 +29,8 @@ import all Inox.FEval
 The encoder of bags makes a bag a value of a quotient, whose representations are trees. `bagSigs` finds the
 quotients of a link that are such bags, with the function of the query that gives the multiplicity of an
 element, and `bagSigs_ok` proves that two trees of the query of equal multiplicities at every own element are
-equivalent (`ExtOk`): the trees are what ones of the input are lowered to, whose keys are lowered to own
-elements, and the calls of the query have the values of those of the input.
+equivalent, with the same classes (`ExtOk`): the trees are what ones of the input are lowered to, whose keys are
+lowered to own elements, and the calls of the query have the values of those of the input.
 -/
 
 namespace Inox.Certify
@@ -74,7 +74,7 @@ def bagSig (l : BagLink) (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) 
     let T := L.instTargs R sT
     match L.ctorKinds R l.N.node T, L.ctorKinds R l.N.elem T, (L.sig R).funs l.N.get (funTargs R L l.N.get T) with
     | some (s1, [_, .data l1, .data l2]), some (s2, [k, _]), some (g, [k1, k2], kr) =>
-      if q.hasF && !q.prop && f == l.eq && s1 == sT && l1 == sT && l2 == sT &&
+      if !q.prop && f == l.eq && s1 == sT && l1 == sT && l2 == sT &&
           s2 == sT && L.srt sT == l.N.bag && k1.eqB k && k2.eqB (.data sT) && (kr.eqB .int || kr.eqB .prim) &&
           boundTys (L.sig R).tenv T && (heldSet R.funs R.ctors R.sorts).contains l.N.get &&
           es.contains sT then
@@ -138,6 +138,7 @@ theorem class_up (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     (h : ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q
       (.ADTV q.c [] [x']) w) :
     ∃ x, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k x ∧
+      (quotVals (cmpSorts R.program) O R L es F).data (.ADTV c θ [x]) ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k x x'
         (linkCT O (linkCd O R.program) R L) ∧
       HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) x := by
@@ -150,7 +151,7 @@ theorem class_up (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   obtain ⟨n, w', hn, -⟩ := h
   have h0 : ¬ n ≤ 0 := fun h0 => by rw [fcall_zero h0] at hn; cases hn
   rw [fcall_graph (linkGraph_abs H.base h6 h1) h0] at hn
-  obtain ⟨-, _, _, x, _, e, -, hx, -, hvx, -⟩ := absBy_some hn
+  obtain ⟨-, _, _, x, _, e, -, hx, hdx, hvx, -⟩ := absBy_some hn
   cases e
   have := hasE_of_has (k := .tuple [k]) H.typedKinds H.typedTys (fun _ h => h)
     (repKind_tuple.trans (H.typedKinds.eqOk _ _ _ _ h1' hs).1) ((setTagss_all _).trans (by simpa using hg))
@@ -158,7 +159,7 @@ theorem class_up (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   simp only [Inox.Lowered.kindTy, kindTys_map] at this
   cases this with
   | prim h => cases h
-  | tuple a b => exact ⟨x, hx, hvx, by simpa using b (x, Inox.Lowered.kindTy L.srt (L.instTargs R) k) (by simp)⟩
+  | tuple a b => exact ⟨x, hx, hdx, hvx, by simpa using b (x, Inox.Lowered.kindTy L.srt (L.instTargs R) k) (by simp)⟩
 
 /-- **The trees of the query that agree at every own element are equivalent**, for the quotients of `bagSigs`. -/
 theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
@@ -197,7 +198,7 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   next hc =>
   cases h
   simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hqf, hqp⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hbag⟩, a1⟩, a2⟩, hkr⟩, hbd⟩, hhg⟩, hes⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hqp, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hbag⟩, a1⟩, a2⟩, hkr⟩, hbd⟩, hhg⟩, hes⟩ := hc
   cases LK.eqB_eq _ _ a1
   cases LK.eqB_eq _ _ a2
   have hqc := classAt_spec hcl
@@ -232,8 +233,8 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     simpa [kShape, hbag] using this
   have hL := H.hyps.laws.bool
   intro a b wa wb hoa hob hagree
-  obtain ⟨a0, ha, hva, hEa⟩ := class_up H hcl hk hoa
-  obtain ⟨b0, hb, hvb, hEb⟩ := class_up H hcl hk hob
+  obtain ⟨a0, ha, hda, hva, hEa⟩ := class_up H hcl hk hoa
+  obtain ⟨b0, hb, hdb, hvb, hEb⟩ := class_up H hcl hk hob
   have hTa := hB ha hEa
   have hTb := hB hb hEb
   obtain ⟨n, hn1⟩ := Inox.Quotient.Bag.equals_of_keys Th hO hL hTa hTb θ fun w hw => by
@@ -271,11 +272,6 @@ theorem bagSigs_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     obtain ⟨m2, c2⟩ := hcall hTb hb hvb
     have := hagree w' hw1 hown m1 m2 _ _ c1 c2
     simpa [trV] using this
-  have := H.applies
-  have := H.selects
-  exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.unint (H.lowers.refs hO hTW H.source H.apps) H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
-    H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (h4 hqf) (h3b hqf hqp)
-    (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
-    (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 ha hb hva hvb hn1
-
+  exact classOf_eqv H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) ha hda hva hb hdb hvb hoa hob
+    ((eqvH_of_call hO hn1).mpr rfl)
 end Inox.Certify

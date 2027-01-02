@@ -33,6 +33,26 @@ def AgreeFirst (P : Program) (qa qa' : Question → Bool) : Prop :=
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n : Int}
 
+/-- Building a value reads the answers as an assumption of its invariant, where it is a proposition. -/
+theorem construct_with_first (hg : AgreeFirst P qa qa')
+    (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e)
+    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    construct_with O qa P g n env c tps vs = construct_with O qa' P g n env c tps vs := by
+  have key : ∀ (penv : Env) (t : Expr) (x y z : Result Value),
+      (if _h : qa (.assumption_holds P (capture penv t) t) = true then x else
+        if _h : qa (.assumption_fails P (capture penv t) t) = true then y else z) =
+      (if _h : qa' (.assumption_holds P (capture penv t) t) = true then x else
+        if _h : qa' (.assumption_fails P (capture penv t) t) = true then y else z) := by
+    intro penv t x y z
+    rw [← hg.1 penv t]
+    by_cases h : qa (.assumption_holds P (capture penv t) t) = true
+    · simp only [h, dite_true]
+    · rw [hg.2 penv t (by simpa using h)]
+  rw [construct_with, construct_with]
+  simp only [call_with_congr hpred]
+  cases P
+  simp only [key]
+
 /-- One step of the induction on the fuel. -/
 theorem eval_with_first_step (hg : AgreeFirst P qa qa')
     (hpred : 0 < n → ∀ env e, eval_with O qa P g (n - 1) env e = eval_with O qa' P g (n - 1) env e) :
@@ -81,7 +101,7 @@ theorem eval_with_first_step (hg : AgreeFirst P qa qa')
     have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O qa P g n env e = eval_with O qa' P g n env e := ih
     cases e <;> simp at hs <;> rw [eval_with, eval_with] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
-        call_with_congr hpred, apply_with_congr hpred, construct_with_congr hpred]
+        call_with_congr hpred, apply_with_congr hpred, construct_with_first hg hpred]
     case PropAssume p b =>
       split
       · rw [← hg.1]

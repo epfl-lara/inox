@@ -308,34 +308,56 @@ def testerOf : Sexp → Option String
   | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom c], _], _] => some c
   | _ => none
 
+/-- The operators whose value is a function of the values of their operands: those of arithmetic,
+comparisons and logic, and those on strings, sets, bags, arrays, and function values (`@`). -/
+def invariantOps : List String :=
+  ["and", "or", "not", "=>", "ite", "=", "<", ">", "<=", ">=", "+", "-", "*", "div", "mod", "/",
+    "str.++", "str.len", "str.substr", "member", "subset", "union", "intersection", "setminus",
+    "insert", "select", "store", "bag.multiplicity", "bag.insert", "bag.union", "bag.intersection",
+    "bag.difference", "@", "tuple"]
+
 /-- The invariant `e`, of the datatype value `x`, with the calls of the functions of `defs`, each with
 its parameters and its body, inlined, `n` deep. It is none unless `e` is then made of literals, the
-operators of arithmetic, comparisons and logic, and selections of `fields` and tests of the constructor of `x`:
-such an invariant is an expression of the fields of the value. -/
+operators of `invariantOps`, selections of `fields`, of the components of tuples and tests of
+constructors, where `x` is only ever the value of a selection or of a test: such an invariant is an
+expression of the fields of the value. -/
 def invariantForm (defs : String → Option (List String × Sexp)) (fields : List String) (n : Nat)
     (x : String) (e : Sexp) : Option Sexp :=
+  let bare (a : Sexp) : Bool := a == .atom x
+  -- an operator, maybe of a type `(as op T)`
+  let isOp : Sexp → Bool
+    | .atom op | .expr [.atom "as", .atom op, _] => invariantOps.contains op
+    | _ => false
+  -- a selection of a component of a tuple
+  let isTupSel : Sexp → Bool
+    | .expr [.atom "_", .atom "tuple.select", _]
+    | .expr [.atom "as", .expr [.atom "_", .atom "tuple.select", _], _] => true
+    | _ => false
+  -- a selection of a field
+  let isField : Sexp → Bool
+    | .atom f | .expr [.atom "as", .atom f, _] => fields.contains f
+    | _ => false
+  -- the operation `h` of the operands `args'`: `x` is only the operand of a selection of a field or
+  -- of a test of a constructor
+  let node (h : Sexp) (args' : List Sexp) : Option Sexp :=
+    match args' with
+    | [a] =>
+      if isField h || (testerOf (.expr [h, .atom x])).isSome || ((isTupSel h || isOp h) && !bare a)
+      then some (.expr [h, a]) else none
+    | _ => if isOp h && !args'.any bare then some (.expr (h :: args')) else none
   -- the values of the parameters of the function whose body is read
   let rec go (n : Nat) (σ : List (String × Sexp)) : Nat → Sexp → Option Sexp
     | 0, _ => none
     | _ + 1, .atom a => (σ.lookup a).orElse fun _ =>
       if a == "true" || a == "false" || a.all Char.isDigit then some (.atom a) else none
-    | k + 1, .expr (.atom op :: args) => do
+    | k + 1, .expr (h :: args) => do
       let args' ← args.mapM (go n σ k)
-      if ["and", "or", "not", "=>", "ite", "=", "<", ">", "<=", ">=", "+", "-", "*"].contains op then
-        pure (.expr (.atom op :: args'))
-      else match n, defs op, args' with
-        | n + 1, some (ps, body), args' =>
-          if ps.length == args'.length then go n (ps.zip args') 1000 body else none
-        | _, _, [.atom y] => if y == x && fields.contains op then some (.expr [.atom op, .atom y]) else none
-        | _, _, _ => none
-    -- a selection, a test of the constructor, with their keys if any
-    | k + 1, .expr [h, a] => match h, go n σ k a with
-      | .expr [.atom "as", .atom f, _], some (.atom y) =>
-        if y == x && fields.contains f then some (.expr [h, .atom y]) else none
-      | _, some (.atom y) =>
-        let e := Sexp.expr [h, .atom y]
-        if y == x && (testerOf e).isSome then some e else none
-      | _, _ => none
+      match h, n with
+      | .atom op, n + 1 =>
+        match defs op with
+        | some (ps, body) => if ps.length == args'.length then go n (ps.zip args') 1000 body else none
+        | none => node h args'
+      | _, _ => node h args'
     | _, _ => none
   termination_by k => (n, k)
   match go n [(x, .atom x)] 1000 e with

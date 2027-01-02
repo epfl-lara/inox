@@ -105,7 +105,7 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
     (hval : valArgs V.vals (p.2.params.map Prod.snd) (u :: us) = some A)
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)
@@ -120,13 +120,13 @@ theorem mem_codeFailClauses_lam [ByResults] {R : InputRead} {r : TermSteps} {L :
     cases h : failPairsOf (sigsR r) L.nf with
     | nil => rw [h] at hp; cases hp
     | cons _ _ => rfl
-  rw [ite_eq_right (by simp [hne])]
+  simp only [hne, Bool.false_eq_true, ite_false]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ ?_))
   unfold Inox.Certify.lamClauses
   refine List.mem_flatMap.mpr ⟨p, hp, List.mem_flatMap.mpr ⟨u :: us, hus, ?_⟩⟩
   rw [hval]
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨q, List.mem_filter.mpr ⟨hq, hlam⟩, ?_⟩)
-  rw [codeFailCallT_get, hft]
+  rw [hft]
   dsimp only
   rw [ite_eq_left hnb]
   refine List.mem_flatMap.mpr ⟨[], List.mem_singleton_self _, ?_⟩
@@ -150,7 +150,7 @@ theorem mem_codeFailClauses_called [ByResults] {R : InputRead} {r : TermSteps} {
     cases h : failPairsOf (sigsR r) L.nf with
     | nil => rw [h] at hp; cases hp
     | cons _ _ => rfl
-  rw [ite_eq_right (by simp [hne])]
+  simp only [hne, Bool.false_eq_true, ite_false]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ ?_))
   unfold calledClauses
   refine List.mem_flatMap.mpr ⟨j, hj, List.mem_flatMap.mpr ⟨p, hp, ?_⟩⟩
@@ -186,7 +186,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_orAll [ByResults]
     (hval : valArgs V.vals (p.2.params.map Prod.snd) (u :: us) = some A)
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)
@@ -221,7 +221,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_direct [ByResults]
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
     (hnot : notLam q u = [])
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)
@@ -252,7 +252,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_subst [ByResults]
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
     (hnot : notLam q u = [])
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)
@@ -388,7 +388,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_subst_orAll_false [ByResults]
     (hval : valArgs V.vals (p.2.params.map Prod.snd) (u :: us) = some A)
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)
@@ -596,7 +596,7 @@ theorem clausesIT_dispatchFailure_of_codeFail_subst_orAll [ByResults]
     (hval : valArgs V.vals (p.2.params.map Prod.snd) (u :: us) = some A)
     (hq : q ∈ lamCodeFailsOf true R r L)
     (hlam : lamAtB (dataOf r) (sigsR r) p.2 q u us = true)
-    (hft : failT (dataOf r) (sigsR r) (codeFailCall R r L)
+    (hft : failT (dataOf r) (sigsR r) (codeFailTab R r L).call
       (Inox.Rules.failApp (dataOf r) (sigsR r) (q.lamPars ++ q.ctx))
       (q.lamPars ++ q.ctx) (bodyOf q.eq) = some ft)
     (hnb : Inox.Fresh.noBinder ft = true)

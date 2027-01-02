@@ -73,7 +73,7 @@ def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q :
     | some .BooleanType => true
     | _ => false) ||
   (tysDeclB R.sorts tenv &&
-    match typeU R 32 (tenvT tenv) Γ [] q with
+    match typeU R (boolRec R [] []) 32 (tenvT tenv) Γ [] q with
     | some .BooleanType => true
     | _ => false)
 
@@ -108,7 +108,7 @@ theorem predTy_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmit
   · obtain ⟨hD, h⟩ := h
     split at h
     · next hT =>
-      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hRsp hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE typedEnv_nil
+      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hRsp hTW hit (boolRec_closed hO hTW) 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE typedEnv_nil
       have h1 := eval_up (evalOk_of_sound hO) (le_max_left m n) hm
       rw [eval_up (evalOk_of_sound hO) (le_max_right m n) hw] at h1
       cases h1

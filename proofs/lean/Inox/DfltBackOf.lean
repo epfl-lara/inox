@@ -31,7 +31,7 @@ open Inox.Semantics Inox.Bags Inox.Joined Inox.Input
 def monoInst (gt : List Inst) (f : Id) : Option Inst :=
   gt.find? fun i => match i with
     | .Instance nm itps _ _ => nm == f && itps.isEmpty
-    | .Interp _ _ _ _ => false
+    | .Interp _ _ _ _ | .Assumption _ _ _ => false
 
 theorem erase_all_nil {ts : List Ty} (h : erase_all ts = []) : ts = [] := by
   cases ts with
@@ -40,7 +40,8 @@ theorem erase_all_nil {ts : List Ty} (h : erase_all ts = []) : ts = [] := by
 
 theorem monoInst_eq (f : Id) : ∀ gt : List Inst, find_instance gt f [] = monoInst gt f
   | [] => rfl
-  | .Interp _ _ _ _ :: gt => by
+  | .Interp _ _ _ _ :: gt
+  | .Assumption .. :: gt => by
     have ih := monoInst_eq f gt
     unfold monoInst at ih ⊢
     simp only [find_instance, List.find?, ih]

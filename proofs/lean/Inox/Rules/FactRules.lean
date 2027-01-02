@@ -841,11 +841,11 @@ theorem pureEqSyms_spec {eqs : List Equation} {f : Id} (hf : f ∈ pureEqSyms eq
 
 theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : Env}
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     (ht : typed = true) :
-    ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w ∧
         O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w A) true := by
   intro x A hflat hx
@@ -2364,7 +2364,7 @@ private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) (hTW : O.Ans
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe) {M : SmtModel} (hwf : model_wf M)
     (hvars : VarsOk D Γ env M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hTy : ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w ∧
         O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w A) true)
     (pool : List SmtTerm) (steps : Nat) :
@@ -2385,7 +2385,7 @@ private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) (hTW : O.Ans
       · next hflat =>
         simp only [List.mem_map] at hif
         obtain ⟨w, hw, rfl⟩ := hif
-        obtain ⟨v, hvv, hDetV⟩ := hTy x A hflat hlu
+        obtain ⟨v, hvv, hDetV⟩ := hTy x A (flatTy_fixedTy hflat) hlu
         have hvT : HasV D v A := hEnv x A hlu v hvv
         have hu0 : __smtx_model_eval M (.UConst (nm x) (trT D A)) = trV D v := hvars x A hlu v hvv
         have hwVal : __smtx_model_eval M w = trV D v :=
@@ -2416,7 +2416,7 @@ theorem adtFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D 
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
     (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
@@ -2877,7 +2877,7 @@ theorem pathContextClauses_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program
     (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
@@ -2995,7 +2995,7 @@ theorem factTermWithFuelB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
@@ -3103,7 +3103,7 @@ theorem factTermB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : Li
     (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
@@ -3157,7 +3157,7 @@ theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
@@ -3190,7 +3190,7 @@ theorem holds_factRulesB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {t : Term} (hf : factRulesB r Rf typed t = true)
@@ -3203,7 +3203,7 @@ theorem holds_factRulesB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
 def ruleFacts {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs) :

@@ -407,7 +407,7 @@ theorem inv_bool (hO : O.Sound) {F : Id → Bool} (hF : QaProg F P) (hB : AllInv
   obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
   have h1 : call_with O O.answer _ true n f tps tenv vs = .Ok r :=
     (le_call_qf hF (Int.le_refl n) (fun _ e env he => eval_qaFree hO hF (Int.le_refl _) env he) f
-      (hF.2 _ _ _ _ _ hs) tps tenv vs).ok h
+      (hF.2 _ _ _ _ _ hs).1 tps tenv vs).ok h
   rw [call_with_answer_eq] at h1
   exact hB _ _ _ _ _ hs n tps tenv vs r h1
 
@@ -421,7 +421,7 @@ theorem invChecked_of_construct (hO : O.Sound) {F : Id → Bool} (hP : QaProg F 
     obtain ⟨b, hb⟩ := inv_bool hO hP hB hs hr
     cases hb.symm.trans he) h _ _ _ _ hs
   have hf : F f = true := by
-    cases P with | Program => exact hP.2 _ _ _ _ _ hs
+    cases P with | Program => exact (hP.2 _ _ _ _ _ hs).1
   refine hT.step fun qa _ => ?_
   simp only [Oracle.rhsWith, decide_eq_true_eq]
   exact ⟨n, .BoolV true, by simp [call_with_of_false hO hP hf hm, value_holds_with]⟩

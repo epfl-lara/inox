@@ -346,7 +346,7 @@ theorem openLetsAt_refines (hO : O.Sound) (hTW : O.TypingWF P)
   exact refinesH_trans hO (openTop_refines hO hTW hG Γ Fs e) (openBodies_refines hO hTW hG ht 20 Γ Fs _)
 
 /-- The steps between the terms without the lets in the bodies of quantifiers keep where they hold and fail. -/
-theorem stepsOpenXC_refines (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
+theorem stepsOpenXC_refines [Follow.AsmsSim P] (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {eqm : FunctionEquality} {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
     (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)
@@ -368,7 +368,7 @@ theorem stepsOpenXC_refines (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects
       exact refinesH_trans hO (stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs o _ o' h1)
         (stepsOpenXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs steps e' o' o1 h2)
 
-theorem stepsBodyXC_refines (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
+theorem stepsBodyXC_refines [Follow.AsmsSim P] (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {eqm : FunctionEquality} {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
     (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)

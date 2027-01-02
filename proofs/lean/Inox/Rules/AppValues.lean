@@ -83,6 +83,21 @@ def appValues (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qf : List L
           [spine (.UConst (nm sF.name) (sF.toDef D).ty) (smtArgs c)]
         if G.contains (.Boolean true) then none else some (guardOf G, c)).eraseDups
 
+/-- The calls of functions among `C`, each with a guard where its arguments are the terms of values, given that the calls
+of `J` have some where their guards hold, and where it doesn't fail: `call` gives the term of whether a call has no
+value, as from the body of the function at the arguments (`CallSpec`). -/
+def bodyValues (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qf : List LamCode)
+    (call : Id → List SmtTerm → Option SmtTerm) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
+    List (SmtTerm × SmtTerm) :=
+  if !dataCheck D then []
+  else (C.flatMap fun c => (S.filter fun s => !s.app && !s.fail && !s.prop &&
+      decide (c = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs c)) &&
+      decide (s.params.length = (smtArgs c).length)).filterMap fun s =>
+    (call s.name (smtArgs c)).bind fun t =>
+      let G := ((s.params.map Prod.snd).zip (smtArgs c)).flatMap (fun a =>
+          noneC (argGuards D S Γ qf J a.1 a.2)) ++ [t]
+      if G.contains (.Boolean true) then none else some (guardOf G, c)).eraseDups
+
 section Sound
 variable [FunTyping]
 variable {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -227,11 +242,46 @@ theorem inv_appValues (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtM
   obtain _ | ⟨f, ws⟩ := vs
   · exact absurd (by simpa using hus) hne
   have hF := hcond _ (List.mem_append_right _ (List.mem_singleton_self _))
-  rw [eval_spine _ _ _ rfl, hus, (hctx.calls 0).2.2 sF hsF hfail f ws (tysEqB_eq htys ▸ hvs)] at hF
+  rw [eval_spine _ _ _ rfl, hus, (hctx.calls 0).2.2.1 sF hsF hfail f ws (tysEqB_eq htys ▸ hvs)] at hF
   have hnf : ¬ Fails G O P f ws := fun h => hF (by simp [h])
   simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
   obtain ⟨m, x, hx⟩ := hnf
   exact ⟨s, hs, smtArgs c, f :: ws, hc, hus, hvs, m, x, .inr ⟨happ, f, ws, rfl, hx⟩⟩
+
+/-- **The calls whose bodies don't fail have values.** The guards of `bodyValues` imply that their calls give values,
+where those of `J` do. -/
+theorem inv_bodyValues (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtModel}
+    (hctx : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hb : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
+    {qf : List LamCode} (hqf : ∀ q ∈ qf, ∃ Q, LamCode.FailsOn Q G O P D S q M)
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) (Cs : List SmtTerm) :
+    Inv G O P D S M (bodyValues D S Γ qf call J Cs) := by
+  rintro ⟨g, c⟩ hm hg
+  unfold bodyValues at hm
+  split at hm
+  · cases hm
+  next hD =>
+  simp only [Bool.not_eq_true', Bool.not_eq_false] at hD
+  obtain ⟨c', -, hm⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hm)
+  obtain ⟨s, hs, hm⟩ := List.mem_filterMap.mp hm
+  obtain ⟨t, ht, hm⟩ := Option.bind_eq_some_iff.mp hm
+  simp only at hm
+  split at hm
+  · cases hm
+  cases hm
+  simp only [List.mem_filter, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hs
+  obtain ⟨hs, ⟨⟨-, hprop⟩, hc⟩, hlen⟩ := hs
+  have hcond := guardOf_sound hg
+  rcases argsC_ok C hD hctx hJ hb hqf (Ts := s.params.map Prod.snd) (us := smtArgs c)
+    (by simpa using hlen) with ⟨x, hx, h⟩ | ⟨vs, hvs, hus⟩
+  · exact absurd h (hcond x (List.mem_append_left _ hx))
+  have hF := hcond _ (List.mem_append_right _ (List.mem_singleton_self _))
+  obtain ⟨b, hbt, hv⟩ := hcall s hs hctx.wf hctx.calls vs (smtArgs c) hvs hus [] ht
+  cases b with
+  | true => exact absurd hbt hF
+  | false =>
+    obtain ⟨m, x, hx⟩ := hv.1 rfl
+    exact ⟨s, hs, smtArgs c, vs, hc, hus, hvs, m, x, .inl ⟨hprop, hx⟩⟩
 
 end Sound
 

@@ -90,6 +90,21 @@ theorem eq_map_entries {env : Env} : ∀ {es : List ExprPair} (acc : List MapEnt
     simp only [feval_map_entriesA, eval_map_entries_with, h1.1, h1.2, ih]
     rfl
 
+theorem asmW_branch {α : Type} (qa : Question → Bool) (P : Program) (penv : Env) (t : Expr)
+    (x : Result α) :
+    (match (asmW qa P).as penv t with
+      | some true => x
+      | some false => Result.Stuck
+      | none => Result.OutOfFuel) =
+    (if _h : true = true then
+      (if _h : qa (.assumption_holds P (capture penv t) t) = true then x
+      else if _h : qa (.assumption_fails P (capture penv t) t) = true then Result.Stuck
+      else Result.OutOfFuel)
+    else x) := by
+  simp only [asmW, dite_true]
+  cases qa (.assumption_holds P (capture penv t) t) <;>
+    cases qa (.assumption_fails P (capture penv t) t) <;> rfl
+
 set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 1000000 in
 theorem feval_with_step
@@ -116,9 +131,29 @@ theorem feval_with_step
       construct_with O qa P true n env c tps vs := by
     intro env c tps vs
     unfold fconstructA construct_with
-    cases P
+    cases P with
+    | Program fs cs ss is eq ft =>
     simp only [hcall]
-    rfl
+    cases lookup_ctor cs c with
+    | Ok k =>
+      obtain ⟨_, s, _⟩ := k
+      dsimp only
+      cases lookup_sort ss s with
+      | Ok srt =>
+        obtain ⟨_, _, inv, _⟩ := srt
+        cases inv with
+        | none => rfl
+        | some f =>
+          dsimp only
+          cases call_with O qa (.Program fs cs ss is eq ft) true n f tps (env_types env) _ with
+          | Ok holds =>
+            dsimp only
+            cases holds <;> try (first | rfl | (rename_i b; cases b <;> rfl))
+            rename_i t penv
+            exact asmW_branch qa _ penv t _
+          | _ => rfl
+      | _ => rfl
+    | _ => rfl
   intro s
   induction s with
   | zero => intro e hs; omega

@@ -38,8 +38,8 @@ variable {O : Oracle} {P : Program}
 
 /-! ## The leaf relation -/
 
-/-- The oracles with the answers of `O`, but any answers to the questions about assumptions and typing. -/
-def AnyAns (O : Oracle) (W : Oracle) : Prop := ∃ qa, W = O.withAnswers qa
+/-- The oracles with the answers of `O`, but any consistent answers to the questions about assumptions and typing. -/
+def AnyAns (O : Oracle) (W : Oracle) : Prop := ∃ qa, O.ConsistentC qa ∧ W = O.withAnswers qa
 
 /-- Function values with the same results, as a leaf relation. -/
 def upToLeaf (O : Oracle) (P : Program) : LeafRel :=
@@ -48,9 +48,11 @@ def upToLeaf (O : Oracle) (P : Program) : LeafRel :=
 
 instance : Takes (.none O) P (some (upToLeaf O P)) := inferInstanceAs (Takes _ P (some (askLeaf (.none O) P _)))
 
+instance : LeafSym P (upToLeaf O P) := ⟨fun ⟨hb, hc, n, h⟩ => ⟨hc, hb, n, sameN_symm h⟩, fun h => h.1⟩
+
 theorem trq_upTo_tcv {T : Ty} {a b : Value} (h : TRq (AnyAns O) P (some (upToLeaf O P)) T a b) :
     TCW O P T a ∧ TCW O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩, id⟩
 
 theorem erase_unrefined {x : Id} {T : Ty} {p : Expr} : ∀ U : Ty, erase U ≠ .RefinementType x T p
   | .RefinementType _ U _, h => erase_unrefined U (by simpa only [erase] using h)
@@ -115,16 +117,16 @@ theorem upToLeaf_ok (hO : O.Sound) : LeafOk (AnyAns O) P (some (upToLeaf O P)) :
   rintro L hL
   cases hL
   refine ⟨trivial, askLeaf_keeps (Ws := AnyAns O) (by
-    rintro _ ⟨qa, rfl⟩
+    rintro _ ⟨qa, -, rfl⟩
     have hE := evalOk_withAnswers (P := P) hO qa
     exact ⟨hE.rest, hE.call, inferInstance⟩), ?_⟩
-  rintro Ts U b c ⟨hb, hc, n, hbc⟩ xs ys - hy _ ⟨qa, rfl⟩ m r hr
+  rintro Ts U b c ⟨hb, hc, n, hbc⟩ xs ys - hy _ ⟨qa, hqa, rfl⟩ m r hr
   have hE := evalOk_withAnswers (P := P) hO qa
   have hy := leafAsksL_ask.1 hy
   obtain ⟨ps, bd, e, rfl⟩ := tcv_closure hb
   obtain ⟨_, _, _, rfl, -, hs⟩ := sameN_closure (sameN_succ hbc)
   rw [tcv_params hO.toSoundRest hb] at hs
-  obtain ⟨r', ⟨N, hN⟩, hrr⟩ := (hs qa ys hy).1 r ⟨m, hr⟩
+  obtain ⟨r', ⟨N, hN⟩, hrr⟩ := (hs qa hqa ys hy).1 r ⟨m, hr⟩
   exact ⟨N, r', fun m hm => (hE.apply hm _ _).ok hN, fun a ha => trq_upTo n (tcv_result_erase hb) hrr
     (tcva_apply (fun _ => tcva_eval_at hE.rest hE.call _) hc hy hN) ha⟩
 
@@ -144,7 +146,7 @@ def upToTy (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
     | _ => false
 
 /-- **Values that are related both ways have the same results.** -/
-theorem upTo_of_trq (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToTy (pCs P) (pSs P) n T = true →
+theorem upTo_of_trq [AsmsSim P] (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToTy (pCs P) (pSs P) n T = true →
     TRq (AnyAns O) P (some (upToLeaf O P)) T a b → TRq (AnyAns O) P (some (upToLeaf O P)) T b a → SameUpTo O P n a b
   | 0, _, _, _, hT, h, _ => (tr_eq h hT).symm
   | n + 1, T, a, b, hT, h, h' => by
@@ -175,7 +177,7 @@ theorem upTo_of_trq (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToT
       obtain ⟨ps', c', e', rfl⟩ := tcv_closure tb
       have pa := tcv_params hO.toSoundRest ta
       refine .inr (.inr (.inr ⟨ps, c, e, ps', c', e', rfl, rfl, (tcv_params hO.toSoundRest tb).trans pa.symm, ?_⟩))
-      intro qa xs hx
+      intro qa hqa xs hx
       rw [pa] at hx
       have hE := evalOk_withAnswers (P := P) hO qa
       have go : ∀ {f g : Value}, TRq (AnyAns O) P (some (upToLeaf O P)) (.FunctionType Ts U) f g →
@@ -186,8 +188,8 @@ theorem upTo_of_trq (hO : O.Sound) : ∀ (n : Nat) {T : Ty} {a b : Value}, upToT
             ∀ {m : Int} {r : Value}, apply (O.withAnswers qa) P true m f xs = .Ok r → ∃ k r', apply (O.withAnswers qa) P true k g xs = .Ok r' ∧
               TRq (AnyAns O) P (some (upToLeaf O P)) U r r' := by
           intro f g h m r hr
-          have w : AnyAns O (O.withAnswers qa) := ⟨qa, rfl⟩
-          obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf (n := m) w (fun _ => tr_congr_leaf w hE.rest hE.call hl (m - 1)) hl h
+          have w : AnyAns O (O.withAnswers qa) := ⟨qa, hqa, rfl⟩
+          obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf (n := m) w (fun _ => id) (fun _ => tr_congr_leaf w hE.rest hE.call hl AsmsSim.alike (m - 1)) hl h
             (tcvl_tr hx) (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) r hr
           exact ⟨N, r', hN N (Int.le_refl _), hrr⟩
         obtain ⟨k, r', hr', hrr⟩ := app h hr
@@ -527,12 +529,13 @@ def operandTo (cs : List Constructor) (ss : List ADTSort) (gt : Expr → List (C
   else none
 
 /-- A term whose operand has the same results has values that are related to those that it has. -/
-theorem operand_rel (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {Γ : List (Id × Ty)}
+theorem operand_rel [AsmsSim P] (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {Γ : List (Id × Ty)}
     {a a' t e e' : Expr} {T T' U : Ty} (ia : inCtx Γ a = true) (ia' : inCtx Γ a' = true)
     (ta : tcE (pCs P) (pSs P) GT [] Γ a = some T) (ta' : tcE (pCs P) (pSs P) GT [] Γ a' = some T')
     (he : erase T' = erase T) (tt : tcE (pCs P) (pSs P) GT [] ((holeId, erase T) :: Γ) t = some U)
     (it : inCtx ((holeId, erase T) :: Γ) t = true) {N : Nat} (h1 : substL holeId a N t = some e)
-    (h2 : substL holeId a' N t = some e') {qa : Question → Bool} {E : List Binding} (hH : CtxH O P Γ (.Env [] E)) {n : Nat}
+    (h2 : substL holeId a' N t = some e') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    {E : List Binding} (hH : CtxH O P Γ (.Env [] E)) {n : Nat}
     (hs : ∀ m v, eval (O.withAnswers qa) P true m (.Env [] E) a = .Ok v →
       ∃ k v', eval (O.withAnswers qa) P true k (.Env [] E) a' = .Ok v' ∧ SameUpTo O P n v v')
     (hv : ∀ m v, eval (O.withAnswers qa) P true m (.Env [] E) e = .Ok v →
@@ -603,7 +606,8 @@ theorem operand_rel (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × T
         exact tcv_tr h2
     · obtain ⟨w, hw⟩ := (B1 x).1 (by rw [hx]; rfl)
       rw [hw] at hu; cases hu
-  obtain ⟨j, r', hrr, hj⟩ := tr_congr_leaf (Ws := AnyAns O) ⟨qa, rfl⟩ hE.rest hE.call (upToLeaf_ok hO) m GT' hG [] _ t U [] _ _
+  obtain ⟨j, r', hrr, hj⟩ := tr_congr_leaf (Ws := AnyAns O) ⟨qa, hqa, rfl⟩ hE.rest hE.call (upToLeaf_ok hO)
+    AsmsSim.alike m GT' hG [] _ t U [] _ _
     (tcE_mono hAg _ _ _ tt) env tyAgree_nil (fun _ h => by cases h; trivial)
     ⟨fun _ _ => ⟨⟨fun x _ => B1 x, fun x _ => B2 x⟩, ⟨leafEnv_ask.2 V1, leafEnv_ask.2 V2⟩,
       ⟨_, [], _, _⟩, ⟨rfl, rooted_self, rooted_self⟩, lamsOk_parts lamsOk_none _ (.inl fun _ _ _ => trivial)⟩⟩ r hr
@@ -613,10 +617,10 @@ theorem operand_rel (hO : O.Sound) {GT : List (Callee × List Ty × List Ty × T
 
 /-- `e'` has the values of `e` up to `SameUpTo`, and only these, where the variables have values of the types `Γ`. -/
 def SameE (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e e' : Expr) : Prop :=
-  ∃ n, ∀ qa E, CtxH O P Γ (.Env [] E) → SameR O P qa n E E e e'
+  ∃ n, ∀ qa, O.ConsistentC qa → ∀ E, CtxH O P Γ (.Env [] E) → SameR O P qa n E E e e'
 
 /-- **A term whose operand has the same results has the same results.** -/
-theorem operandTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem operandTo_same [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {e a a' t e' : Expr}
     (h : operandTo (pCs P) (pSs P) gt Γ e a a' t = some e') (hs : SameE O P Γ a a')
     (hv : ∀ qa m env v, eval (O.withAnswers qa) P true m env e = .Ok v →
@@ -629,14 +633,14 @@ theorem operandTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × 
   cases exprEq_eq _ _ _ hq
   have hT := ebeq_sound hT
   obtain ⟨n, hs⟩ := hs
-  refine ⟨8, fun qa E hH => ?_⟩
+  refine ⟨8, fun qa hqa E hH => ?_⟩
   have hE := evalOk_withAnswers (P := P) hO qa
-  have hs := hs qa E hH
+  have hs := hs qa hqa E hH
   have it' : inCtx ((holeId, erase T') :: Γ) t = true := hT ▸ it
   have go : ∀ {m r}, eval (O.withAnswers qa) P true m (.Env [] E) e = .Ok r → _ := fun {m r} hr =>
-    operand_rel hO (hG _) ia ia' ta ta' hT.symm tt it h1 h2 hH hs.1 (fun m v => hv qa m _ v) hr
+    operand_rel hO (hG _) ia ia' ta ta' hT.symm tt it h1 h2 hqa hH hs.1 (fun m v => hv qa m _ v) hr
   have go' : ∀ {m r}, eval (O.withAnswers qa) P true m (.Env [] E) e' = .Ok r → _ := fun {m r} hr =>
-    operand_rel hO (hG _) ia' ia ta' ta hT (hT ▸ tt) it' h2 h1 hH
+    operand_rel hO (hG _) ia' ia ta' ta hT (hT ▸ tt) it' h2 h1 hqa hH
       (fun m v hv => let ⟨k, w, h1, h2⟩ := hs.2 m v hv; ⟨k, w, h1, sameN_symm h2⟩) (fun m v => hv' qa m _ v) hr
   have uniq : ∀ {c : Expr} {i j : Int} {u w : Value}, eval (O.withAnswers qa) P true i (.Env [] E) c = .Ok u →
       eval (O.withAnswers qa) P true j (.Env [] E) c = .Ok w → u = w := fun {c i j u w} hu hw => by

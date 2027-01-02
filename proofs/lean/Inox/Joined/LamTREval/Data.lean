@@ -22,77 +22,82 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
+variable {Ws : Oracle → Prop} {Os O Ot : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
-  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n)
+  (hC : EqResp O P n)
   (hGT : ∃ GT', GTOk P GT' ∧ InstAgree GT GT')
-include hO hM hS hC hGT
+include hO hM hC hGT
 
 set_option linter.unusedTactic false in
 set_option maxHeartbeats 40000000 in
 /-- `StepAt` of the forms of `evalPart` 5: tuples, functions, calls, datatypes and equality. -/
-theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT σ Q I e) {e : Expr}
-    (hp : evalPart e = 5) (hs : sizeOf e < s + 1) : StepAt Ws O P l n GT σ Q I e := by
+theorem stepAt_data {e : Expr}
+    (hN : (∃ qs, Os = O.withAnswers qs) ∧ ∃ qt, Ot = O.withAnswers qt)
+    (hS : hardE e = true → StepOk Ws Os O Ot P l n GT σ Q I)
+    (ih : ∀ a ∈ kidsE e, StepAt Ws Os O Ot P l n GT σ Q I a) (hp : evalPart e = 5) : StepAt Ws Os O Ot P l n GT σ Q I e := by
+  obtain ⟨⟨qs, rfl⟩, ⟨qt, rfl⟩⟩ := hN
   intro Γ T tys vs1 vs2 hok hE hG1 hG2 hag htys hB hQ hI v hv
-  have IH : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
+  have IH : ∀ a U, (a ∈ kidsE e ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
     fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag htys
       ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (ha.2.1 x hx),
         fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2 hI
-  have IHL : ∀ es : List Expr, (sizeOf es < s ∧ (∀ x, occurs_free_exprs x es = true →
+  have IHL : ∀ es : List Expr, ((∀ a ∈ es, a ∈ kidsE e) ∧ (∀ x, occurs_free_exprs x es = true →
       occurs_free x e = true) ∧ partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-    fun es hes a ha U hU => IH a U ⟨by have := List.sizeOf_lt_of_mem ha; omega,
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
+    fun es hes a ha U hU => IH a U ⟨hes.1 a ha,
       fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsOkL_mem hes.2.2 ha⟩ hU
   -- the values of the operands, with what the leaf relation asks of them
-  have IHG : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
+  have IHG : hardE e = true → ∀ a U, (a ∈ kidsE e ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRasked Ws P l (erase U))
-        (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-    fun a U ha hoka => er_with (IH a U ha hoka)
-      (fun _ hv => hS.asks hoka ha.2.2 hI (.inl rfl) hG1
+        (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
+    fun hc a U ha hoka => er_with (IH a U ha hoka)
+      (fun _ hv => (hS hc).asks hoka ha.2.2 hI (.inl ⟨rfl, rfl⟩) hG1
         ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag htys hv)
-      (fun _ _ hv => hS.asks hoka ha.2.2 hI (.inr rfl) hG2
+      (fun _ _ hv => (hS hc).asks hoka ha.2.2 hI (.inr ⟨rfl, rfl⟩) hG2
         ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag htys hv)
-  have IHLG : ∀ (es : List Expr) (Ts : List Ty), (sizeOf es < s ∧ (∀ x,
+  have IHLG : hardE e = true → ∀ (es : List Expr) (Ts : List Ty), ((∀ a ∈ es, a ∈ kidsE e) ∧ (∀ x,
       occurs_free_exprs x es = true → occurs_free x e = true) ∧
       partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) →
       tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       ER (TRLasked Ws P l (erase_all Ts))
-        (eval_list O P true n (.Env tys vs1) es) (fun m => eval_list O P true m (.Env tys vs2) es) :=
-    fun es Ts hes hT => er_with (er_tlist hT (IHL es hes))
+        (eval_list (O.withAnswers qs) P true n (.Env tys vs1) es) (fun m => eval_list (O.withAnswers qt) P true m (.Env tys vs2) es) :=
+    fun hc es Ts hes hT => er_with (er_tlist hT (IHL es hes))
       (fun _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
+        (hS hc).asks hU (partsOkL_mem hes.2.2 ha) hI (.inl ⟨rfl, rfl⟩) hG1 ⟨fun L h x hx =>
           (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
       (fun _ _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
+        (hS hc).asks hU (partsOkL_mem hes.2.2 ha) hI (.inr ⟨rfl, rfl⟩) hG2 ⟨fun L h x hx =>
           (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
-  cases e <;> (first | (cases hp; done) | skip) <;> (simp at hs) <;> simp only [tcE] at hok <;>
+  cases e <;> (first | (cases hp; done) | skip) <;> simp only [tcE] at hok <;>
     simp only [partsOk, Bool.and_eq_true] at hQ
   case Not a =>
     split at hok
     · cases hok
       rw [eval] at hv
+      wa at hv
       split at hv
       · rename_i b hb
         refine absorbV (er_bool (er_eq_of_tr (T := .BooleanType) (by simp)
           (IH a _ (by so) (by assumption))) b hb) ?_
         intro b' hbb; subst hbb
         cases hv
-        exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.base rfl)
+        exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval]; wa; rw [h1]) (.base rfl)
       all_goals cases hv
     cases hok
   case Tuple es =>
     obtain ⟨Ts, hTs, rfl⟩ := Option.map_eq_some_iff.mp hok
     rw [eval] at hv
+    wa at hv
     split at hv
     · rename_i xs hxs
       cases hv
       refine absorbV (er_tlist hTs (IHL es (by so)) xs hxs) ?_
       intro ys hys
-      exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.tuple hys)
+      exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval]; wa; rw [h1]) (.tuple hys)
     all_goals cases hv
   case TupleSelect t i =>
     split at hok
@@ -100,13 +105,14 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
       split at hok
       · rename_i hi
         rw [eval] at hv
+        wa at hv
         split at hv
         · rename_i w hw
           refine absorbV (IH t _ (by so) hT w hw) ?_
           intro w' hww
           obtain ⟨xs, ys, rfl, rfl, hxy⟩ := tr_tuple_cases hww
           · obtain ⟨u, hu, huv⟩ := trl_nth hxy hi (by rw [erase_all_getElem?, hok]; rfl) hv
-            exact closeV 0 u (fun m _ h1 => by dsimp only at *; rw [eval, h1]; exact hu) huv
+            exact closeV 0 u (fun m _ h1 => by dsimp only at *; rw [eval]; wa; rw [h1]; exact hu) huv
         all_goals cases hv
       · cases hok
     cases hok
@@ -115,6 +121,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
     · rename_i s0 tps0 hT
       cases hok
       rw [eval] at hv
+      wa at hv
       split at hv
       · rename_i w hw
         refine absorbV (IH a _ (by so) hT w hw) ?_
@@ -122,11 +129,12 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         obtain ⟨c0, t0, xs, ys, Fs, rfl, rfl, hF, hxy, -⟩ := tr_adt_cases hww
         · simp only at hv
           cases hv
-          exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval, h1]) (.base rfl)
+          exact closeV 0 _ (fun m _ h1 => by dsimp only at *; rw [eval]; wa; rw [h1]) (.base rfl)
       all_goals cases hv
     cases hok
   case Lambda ps b =>
-    obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+    have hS := hS rfl
+    obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
     rw [eval] at hv; cases hv
     simp only [capture]
     have hE' := tenv_trim hE (.Lambda ps b)
@@ -138,6 +146,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         ⟨fun L h => ⟨(hB.out L h).1.trim, (hB.out L h).2.trim⟩⟩, fun m _ => by
       rw [eval]; simp only [capture]⟩
   case Application f args =>
+    have hS := hS rfl
     split at hok
     · rename_i Ts U As hf hAs
       split at hok
@@ -146,23 +155,25 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         have hAT := ebeqs_sound hsame
         subst hAT
         rw [eval] at hv
+        wa at hv
         split at hv
         · rename_i fv hfv
           refine absorbV (IH f _ (by so) hf fv hfv) ?_
           intro fv' hff
           split at hv
           · rename_i xs hxs
-            refine absorbV (IHLG args _ (by so) hAs xs hxs) ?_
+            refine absorbV (IHLG rfl args _ ⟨fun _ h => by simp [kidsE, h], fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩ hAs xs hxs) ?_
             rintro ys ⟨hys, hx1, hx2⟩
             refine absorbV (hS.app hff hys hx1 hx2 v hv) ?_
             intro w hw
             exact closeV 0 w (fun m _ h3 h2 h1 => by
-              dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; exact h3) hw
+              dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [h2]; exact h3) hw
           all_goals cases hv
         all_goals cases hv
       · cases hok
     cases hok
   case FunctionInvocation g tps args =>
+    have hS := hS rfl
     split at hok
     · rename_i Ts U As hg hAs
       split at hok
@@ -172,9 +183,10 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         subst hAT
         rw [erase_erase]
         rw [eval] at hv
+        wa at hv
         split at hv
         · rename_i xs hxs
-          refine absorbV (IHLG args _ (by so) hAs xs hxs) ?_
+          refine absorbV (IHLG rfl args _ (by so) hAs xs hxs) ?_
           rintro ys ⟨hys, hx1, hx2⟩
           rw [erase_all_erase_all] at hys hx1 hx2
           simp only [env_types] at hv
@@ -182,11 +194,12 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
             ⟨fun _ _ => tyAgree_map hag tps⟩ v hv) ?_
           intro w hw
           exact closeV 0 w (fun m _ h2 h1 => by
-            dsimp only at *; rw [eval, h1]; dsimp only; simp only [env_types]; exact h2) hw
+            dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; simp only [env_types]; exact h2) hw
         all_goals cases hv
       · cases hok
     cases hok
   case UninterpretedCall f tps args =>
+    have hS := hS rfl
     split at hok
     · rename_i Ts U As hg hAs
       split at hok
@@ -198,7 +211,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         rw [eval_uninterpreted] at hv
         split at hv
         · rename_i xs hxs
-          refine absorbV (IHLG args _ (by so) hAs xs hxs) ?_
+          refine absorbV (IHLG rfl args _ (by so) hAs xs hxs) ?_
           rintro ys ⟨hys, hx1, hx2⟩
           rw [erase_all_erase_all] at hys hx1 hx2
           simp only [env_types] at hv
@@ -211,6 +224,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
       · cases hok
     cases hok
   case ADT c tps args =>
+    have hS := hS rfl
     split at hok
     · rename_i s0 hs
       split at hok
@@ -223,9 +237,10 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
           have hAF := ebeqs_sound hsame
           subst hAF
           rw [eval] at hv
+          wa at hv
           split at hv
           · rename_i xs hxs
-            refine absorbV (IHLG args _ (by so) hAs xs hxs) ?_
+            refine absorbV (IHLG rfl args _ (by so) hAs xs hxs) ?_
             rintro ys ⟨hys, hx1, hx2⟩
             rw [erase_all_erase_all] at hys hx1 hx2
             cases P with
@@ -233,7 +248,8 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
               simp only [ctorSortP, pCs] at hs
               simp only [invOk, pSs] at hni
               rw [construct] at hv
-              dsimp only at hv
+              wa at hv
+              try dsimp only at hv
               split at hv
               · rename_i k hk
                 cases k with
@@ -258,7 +274,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
                     | none =>
                       cases hv
                       exact closeV 0 _ (fun m _ h1 => by
-                        dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
+                        dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [construct]; wa
                         simp only [hk, hsrt, env_types]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
                     | some inv =>
                       dsimp only at hni hv
@@ -284,16 +300,18 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
                           rw [hB] at hhh
                           have hb := tr_eq hhh rfl
                           subst hb
-                          split at hv
-                          · cases hv
+                          obtain ⟨bb, rfl⟩ : ∃ bb, holds' = .BoolV bb := by
+                            cases hhh with
+                            | base h => cases holds' <;> simp [baseV] at h; exact ⟨_, rfl⟩
+                            | perm _ _ ha _ _ => cases holds' <;> simp [valTy, baseV] at ha ⊢
+                            | permK _ _ ha _ _ => cases holds' <;> simp [valTy, baseV] at ha ⊢
+                          cases bb
+                          · simp at hv
+                          · simp only at hv
+                            cases hv
                             exact closeV 0 _ (fun m _ h2 h1 => by
-                              dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
+                              dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [construct]; wa
                               simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
-                          · cases hv
-                            exact closeV 0 _ (fun m _ h2 h1 => by
-                              dsimp only at *; rw [eval, h1]; dsimp only; rw [construct]
-                              simp only [hk, hsrt, env_types] at h2 ⊢; rw [h2]) (tr_adt_erase hF hys hEQ (construct_tags hO hag tps))
-                          · cases hv
                         all_goals cases hv
                       · cases hni
                   all_goals cases hv
@@ -312,6 +330,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
         have := ebeq_sound hUT.1; subst this
         have hcT := compTy_erase hUT.2
         rw [eval] at hv
+        wa at hv
         split at hv
         · rename_i x hx
           refine absorbV (IH a _ (by so) ha x hx) ?_
@@ -326,7 +345,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
               refine absorbV (rr_value_eq' (sr_hv hO hM hC _) (sr_of_comp hcT hxx) (sr_of_comp hcT hyy) same heq) ?_
               intro c hc; subst hc
               exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
+                dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
                 (.base rfl)
             all_goals cases hv
           all_goals cases hv
@@ -340,6 +359,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
       · rename_i hall
         cases hok
         rw [eval] at hv
+        wa at hv
         split at hv
         · rename_i xs hxs
           refine absorbV (er_tlist hAs (IHL es (by so)) xs hxs) ?_
@@ -352,7 +372,7 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
               (fun _ _ h => set_insert_all_pd hO rfl h) zs hzs) ?_
             intro zs' hzz
             exact closeV 0 _ (fun m _ h2 h1 => by
-              dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; simp only [env_types])
+              dsimp only at *; rw [eval]; wa; rw [h1]; dsimp only; rw [h2]; simp only [env_types])
               (.set (rl_tre hzz.1) ⟨storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.1⟩,
                 storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.2⟩⟩)
           all_goals cases hv

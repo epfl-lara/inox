@@ -122,7 +122,7 @@ theorem kind_ctor {nm : Id → List Ty → Id} {cg : Ty → Option Id}
       kAs τ dom nm cg (fieldsAt cs ss s Us c) = some ks ∧
       findCtor D c' = some (d, i, fs') ∧ d.name = lowData M s Us ∧
       fs'.map Prod.snd = lowTys τs M (fieldsAt cs ss s Us c) ∧
-      ekTysOk D τ τs M (fieldsAt cs ss s Us c) = true := by
+      fieldsEkOk D τ τs M (fieldsAt cs ss s Us c) = true := by
   obtain ⟨rfl, fs, hlc⟩ := hA.bwd s Us hd c tps ks hk
   obtain ⟨ks', hks, hk'⟩ := hA.fwd s Us hd c fs hlc
   rw [hk] at hk'; cases hk'

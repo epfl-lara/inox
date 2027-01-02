@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.ExtFo
 public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.PerKnown
 public import Inox.Joined.OpenTyping
 import all Inox.Semantics
 import all Cpc.Logos
@@ -32,12 +33,20 @@ include hO hTW
 
 /-! ## The types whose values of one class are extensionally equal -/
 
+/-- Where functions are partial and the classes go by results, types whose values, as Inox types them, are values of
+type-checked closures (`has_type_knR`), which are the same as themselves as functions though function values needn't
+terminate (`selfResTy`). -/
+def looseTold [ByResults] (P : Program) (T : Ty) : Bool :=
+  ByResults.on && partFns P && knR false (pCs P) (pSs P) T && tyBeq (erase T) T &&
+    selfResTy ByResults.looses (pCs P) (pSs P) true T
+
 /-- Types whose values, as Inox types them, are values of type-checked closures: those of `toldTy`, and
 types without refinements of `HasTyOk`, such as types of functions, where functions are total too. Where
-the classes go by results, only the former, whose values are the same as themselves as functions. -/
+the classes go by results, only the former, whose values are the same as themselves as functions, and where
+functions are partial the types whose values are so though they needn't terminate (`looseTold`). -/
 def inTy [ByResults] (P : Program) (T : Ty) : Bool :=
   toldTy ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P) T ||
-    !ByResults.on && (hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T)
+    (!ByResults.on && (hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T) || looseTold P T)
 
 /-- As `extTo`, of function types whose parameters are of `inTy`: values of one class at such a type are
 extensionally equal. Those that aren't are lowered to distinct integers. -/
@@ -50,22 +59,40 @@ theorem extIn_interps [ByResults] {fs : List FunDef} {cs : List Constructor} {ss
     extIn (.Program fs cs ss is fe ft) T = extIn (.Program fs cs ss is' fe ft) T := rfl
 
 omit hO hTW [KeepsAdmitted O P] in
+theorem looseTold_spec [ByResults] {T : Ty} (h : looseTold P T = true) : ByResults.on = true ∧ partFns P = true ∧
+    knR false (pCs P) (pSs P) T = true ∧ erase T = T ∧
+      selfResTy ByResults.looses (pCs P) (pSs P) true T = true := by
+  simp only [looseTold, Bool.and_eq_true] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, tyBeq_eq _ _ h.1.2, h.2⟩
+
+omit hO hTW [KeepsAdmitted O P] in
 theorem inTy_erase [ByResults] {T : Ty} (h : inTy P T = true) : erase T = T := by
   simp only [inTy, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | h
+  rcases h with h | h | h
   · exact toldR_erase h
   · exact tyBeq_eq _ _ h.2.2
+  · exact (looseTold_spec h).2.2.2.1
 
 /-- What Inox gives a type of `inTy` is a value that the classes speak of. -/
 theorem val_of_inTy [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (hT : inTy P T = true)
     {E : List Binding} {v : Value} (h : O.has_type P (.Env [] E) v T = true) : CVal O P T v := by
   have he := inTy_erase hT
   simp only [inTy, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hT
-  rcases hT with hT | ⟨off, hT⟩
+  rcases hT with hT | ⟨off, hT⟩ | hT
+  rotate_right
+  · obtain ⟨on, hp, hk, hE, hs⟩ := looseTold_spec hT
+    have ht := (has_type_knR hO hTW (partFns_iff.1 hp) T hk E v).1 h
+    exact ⟨ht, fun _ => (hR on).2 T v hs (perTy_of_knR T hk) hE ht⟩
   · exact (has_type_toldR hO hTW hR hT E v).1 h
   · exact ⟨he ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1.1.1) hT.1.1.2
       (by rw [he]; exact eqCovB_ok hT.1.2) h, fun on => by
       rw [off] at on; cases on⟩
+
+/-- Every value of a type-checked closure at a type of `looseTold` has it, as Inox types it. -/
+theorem has_type_looseTold [ByResults] {T : Ty} (hT : looseTold P T = true) {E : List Binding} {v : Value}
+    (h : TCV O P T v) : O.has_type P (.Env [] E) v T = true := by
+  obtain ⟨-, hp, hk, -, -⟩ := looseTold_spec hT
+  exact (has_type_knR hO hTW (partFns_iff.1 hp) T hk E v).2 h
 
 theorem vals_of_inTy [ByResults] (hR : ByResults.on → ResTold O P) {Ts : List Ty}
     (hT : ∀ T ∈ Ts, inTy P T = true) {E : List Binding}

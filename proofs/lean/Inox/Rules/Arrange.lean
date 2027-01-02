@@ -42,52 +42,51 @@ open Inox.Bridge
 def stepName (st : Step) : Option native_String :=
   (asConst (__eo_to_smt st.const)).map (·.1)
 
-/-- The nodes that a depth-first search of the graph `next` reaches from `roots`, each after those
-that it reaches first, for each root where that isn't empty. -/
-def searchFrom (next : Array (List Nat)) (roots : List Nat) : List (List Nat) := Id.run do
-  let n := next.size
-  let edges := next.foldl (fun k l => k + l.length) 0
-  let mut seen : Array Bool := Array.replicate n false
-  let mut out : Array (List Nat) := #[]
-  for root in roots do
-    if !seen.getD root true then
-      -- a node is on the stack to be entered, and then to be left
-      let mut stack : List (Nat × Bool) := [(root, true)]
-      let mut left : List Nat := []
-      -- each node is left once, and each edge enters one
-      for _ in [0:2 * n + edges + 2] do
-        match stack with
-        | [] => break
-        | (u, true) :: rest =>
-          if seen.getD u true then stack := rest
-          else
-            seen := seen.setIfInBounds u true
-            stack := (next.getD u []).map (·, true) ++ (u, false) :: rest
-        | (u, false) :: rest =>
-          stack := rest
-          left := u :: left
-      out := out.push left.reverse
-  return out.toList
+/-- Marks the nodes that the graph `next` reaches from those of the stack, without those that are marked. -/
+def reachFrom (next : Array (List Nat)) : List Nat → Array Bool → Array Bool
+  | [], seen => seen
+  | x :: xs, seen =>
+    if _h : seen[x]? = some false then reachFrom next (next.getD x [] ++ xs) (seen.setIfInBounds x true)
+    else reachFrom next xs seen
+termination_by stack seen => (seen.count false, stack.length)
+decreasing_by
+  · refine Prod.Lex.left _ _ ?_
+    obtain ⟨hx, hv⟩ := Array.getElem?_eq_some_iff.mp _h
+    rw [Array.setIfInBounds_def, dite_eq_left hx, Array.count_set hx, hv]
+    simp
+    exact hv ▸ Array.getElem_mem hx
+  · exact Prod.Lex.right _ (Nat.lt_succ_self _)
+
+/-- The places of the steps whose symbols the clauses of each step mention. -/
+def stepUses (sts : List Step) : List (List Nat) :=
+  let syms := (sts.map symName).zipIdx
+  sts.map fun st =>
+    let names := addClauseNames {} st.clauses
+    syms.filterMap fun (s, k) => if s.any names.contains then some k else none
+
+/-- The key of each step in an order with those that depend on each other next to each other, after those that they
+depend on: how many steps it depends on, with those that these depend on, and then the first of those among them that depend on as
+many, and so on it. -/
+def stepKeys (sts : List Step) : List Nat :=
+  let n := sts.length
+  let next := (stepUses sts).toArray
+  let reach := (List.range n).map fun i => reachFrom next [i] (Array.replicate n false)
+  let sizes := (reach.map (·.count true)).toArray
+  reach.map fun r =>
+    let size := r.count true
+    size * (n + 1) + ((List.range n).find? fun k => r[k]? == some true && sizes[k]? == some size).getD n
 
 /-- The steps with those that depend on each other next to each other, after those that they
-depend on: the strongly connected components of the graph of what their clauses mention, in the
-order of their dependencies (Kosaraju's algorithm). -/
-def componentOrder (sts : List Step) : List Step := Id.run do
-  let arr := sts.toArray
-  let mut byName : Std.HashMap native_String Nat := {}
-  for h : j in [0:arr.size] do
-    if let some s := stepName arr[j] then byName := byName.insert s j
-  -- the steps that mention the symbol of each step, and those whose symbols it mentions
-  let mut users : Array (List Nat) := Array.replicate arr.size []
-  let mut uses : Array (List Nat) := Array.replicate arr.size []
-  for h : j in [0:arr.size] do
-    for s in addClauseNames {} arr[j].clauses do
-      if let some k := byName.get? s then
-        if k != j then
-          users := users.modify k (j :: ·)
-          uses := uses.modify j (k :: ·)
-  let leaving := (searchFrom users (List.range arr.size)).flatten.reverse
-  return ((searchFrom uses leaving).map fun comp => (comp.mergeSort (· ≤ ·)).filterMap (arr[·]?)).flatten
+depend on, which is the order of their `stepKeys`. -/
+def componentOrder (sts : List Step) : List Step :=
+  ((sts.zip (stepKeys sts)).mergeSort fun a b => a.2 ≤ b.2).map (·.1)
+
+theorem length_stepKeys (sts : List Step) : (stepKeys sts).length = sts.length := by
+  simp [stepKeys]
+
+theorem componentOrder_perm (sts : List Step) : (componentOrder sts).Perm sts := by
+  have h := (List.mergeSort_perm (sts.zip (stepKeys sts)) (fun a b => decide (a.2 ≤ b.2))).map (·.1)
+  rwa [show (sts.zip (stepKeys sts)).map (·.1) = sts from List.map_fst_zip (by rw [length_stepKeys])] at h
 
 /-- The steps in the order of `orderSteps`, and those that it doesn't place, which are on a cycle
 or after one, in that of `componentOrder`. -/
@@ -133,11 +132,16 @@ def arrangement (r : TermSteps) : List Step :=
     | .enables c bs => .enables c (bs ++ more.getD (__eo_to_smt c) []).eraseDups
     | st => st)
 
-/-- The constants that the steps `sts` define under a guard that depends on them, and that aren't propositions: those that the
-solver has for equal lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative. -/
+/-- The constants that the steps `sts` define under a guard that depends on them: those that the solver has for equal
+lambdas, as `(=> g (= l c))` where `l` is the lambda and `c` its representative, the values that it defines under a guard,
+as `(=> g (= c rhs))`, such as the result of a call that it merges from the branches of a conditional, whose guard is the
+disjunction of the paths that reach the call, some of which read the result, and the propositions that it so defines, such
+as the literal of a quantifier whose instance is under the path on which an assumption that mentions the literal doesn't
+fail. Such a constant has the value of `rhs` whether or not `g` holds, as `Step.define_guarded_of_define` says, so that
+`g` is no dependency of it. -/
 def cyclicReps (sts : List Step) : List Term :=
   (blocksOf sts).flatMap fun b => if b.length ≤ 1 then [] else b.filterMap fun st => match st with
-    | .defineGuardedR c _ _ => if __smtx_typeof (__eo_to_smt c) = SmtType.Bool then none else some c
+    | .defineGuardedR c _ _ | .defineGuarded c _ _ => some c
     | _ => none
 
 /-- The steps `sts` with those that `f` changes, and the clauses of these. -/
@@ -166,42 +170,6 @@ def loopTargets (calls : Term → Bool) (sts : List Step) : List Term :=
     | .enables c _ => if calls c then some c else none
     | _ => none
 
-/-- The conjuncts of `b`, each through its plain definition in `sts`, as `outsideOf` reads them. -/
-def partsOf (sts : List Step) (b : Term) : List Term :=
-  (andParts 100 b).flatMap fun t => match sts.findSome? fun st => match st with
-      | .define c rhs => if c == t then some rhs else none
-      | _ => none with
-    | some rhs => andParts 100 rhs
-    | none => [t]
-
-/-- Whether `t` mentions a constant of `names`. -/
-def mentionsAny (names : List native_String) (t : Term) : Bool :=
-  names.any (addClauseNames {} [t]).contains
-
-/-- The conjuncts that `outsideOf sts names` leaves out of `b`. -/
-def droppedOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
-  (partsOf sts b).filter (mentionsAny names)
-
-/-- The conjuncts that `outsideOf sts names` keeps of `b`. -/
-def keptOf (sts : List Step) (names : List native_String) (b : Term) : List Term :=
-  (partsOf sts b).filter fun t => !mentionsAny names t
-
-/-- Whether each conjunct that `outsideOf sts names` leaves out of `b` is a `b_free` of Inox: the
-constant of a guarded definition of `sts` whose guard is one of the conjuncts it keeps. -/
-def freeDropsB (sts : List Step) (names : List native_String) (b : Term) : Bool :=
-  (droppedOf sts names b).all fun x => sts.any fun st => match st with
-    | .defineGuarded x' g _ => x' == x && (keptOf sts names b).contains g
-    | _ => false
-
-/-- Whether the cut of the loops of `sts` (`cutLoops calls`) leaves only `b_free`s out of the
-blockers of the targets that it cuts. -/
-def cutFreeB (calls : Term → Bool) (sts : List Step) : Bool :=
-  let cut := loopTargets calls sts
-  let names := (loopsOf sts).flatMap fun b => b.filterMap stepName
-  sts.all fun st => match st with
-    | .enables c bs => !cut.contains c || bs.all (freeDropsB sts names)
-    | _ => true
-
 /-- The steps `sts` where the targets of `calls` in loops only have what their blockers say of
 constants that no loop introduces (`outsideOf`), and the clauses of these steps in `sts`. -/
 def cutLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
@@ -218,7 +186,7 @@ def firstArranged (r : TermSteps) : List Step × List Term :=
   let reps := cyclicReps fresh
   if reps.isEmpty then (fresh, []) else
     let q := changed (fun st => match st with
-      | .defineGuardedR c _ rhs => if reps.contains c then some (.define c rhs) else none
+      | .defineGuardedR c _ rhs | .defineGuarded c _ rhs => if reps.contains c then some (.define c rhs) else none
       | _ => none) r.fresh
     (arrangement { r with fresh := q.1 }, q.2)
 
@@ -235,20 +203,36 @@ def cutArranged (r : TermSteps) (q : List Step × List Term) : List Step × List
   let q' := cutLoops (startsCall r) q.1
   (orderCycles q'.1, q.2 ++ q'.2)
 
+/-- The steps `sts` where the targets in loops that `calls` doesn't have are true, in an order, and the
+clauses of these steps in `sts`: nothing else constrains such a target, which only lets the solver go on. -/
+def openLoops (calls : Term → Bool) (sts : List Step) : List Step × List Term :=
+  let opened := loopTargets (!calls ·) sts
+  let q := changed (fun st => match st with
+    | .enables c _ => if opened.contains c then some (.define c (.Boolean true)) else none
+    | _ => none) sts
+  (orderCycles q.1, q.2)
+
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and
 `r` as it is where not. The constants of `cyclicReps` have their values without the guards then, whose
 clauses are facts. Where steps still depend on each other in a way that no model gives, the targets
 among them that start calls (`startCands`) only have what their blockers say of other
-constants (`outsideOf`), where what that leaves out is only `b_free`s (`cutFreeB`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
+constants (`outsideOf`), and the clauses of the blockers are facts too: a function value may be one that the solver knows no lambda for, and be compared for that, and so give the
 solver the lambda that it is. `Coverage/Loops.lean` proves that the steps have an order then, wherever
-what the blockers of these targets mention is all that keeps them from one. -/
+what the blockers of these targets mention is all that keeps them from one. And where a loop has a target that
+starts no call under a negation, as the instance of a quantifier whose guard it is has, the targets of the loops
+that start no calls are true (`openLoops`). -/
 def arranged (r : TermSteps) : TermSteps :=
   let q := firstArranged r
   let r1 := withSteps r q
   if intendedCheck r1 then r1 else
-    if (loopTargets (startsCall r) q.1).isEmpty || !cutFreeB (startsCall r) q.1 then r else
+  let opened : TermSteps :=
+    if (loopTargets (fun c => !startsCall r c) q.1).isEmpty then r else
+    let q' := openLoops (startsCall r) q.1
+    let r3 := withSteps r (q'.1, q.2 ++ q'.2)
+    if intendedCheckAny r3 then r3 else r
+  if (loopTargets (startsCall r) q.1).isEmpty then opened else
     let r2 := withSteps r (cutArranged r q)
-    if intendedCheck r2 then r2 else r
+    if intendedCheck r2 then r2 else opened
 
 /-- `r` where the values of the instances that the blockers of others are read from, the symbols `c` of
 the definitions `(= b c)`, are false where the guard `g` of their definition `(=> g (= c rhs))` is: the

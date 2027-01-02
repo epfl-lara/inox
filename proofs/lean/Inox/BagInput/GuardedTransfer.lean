@@ -22,7 +22,9 @@ import all Inox.Semantics
 the refinements of their results (`guardWrap`). The functions, type arguments, types of the parameters and results
 of the interpretations are kept, and the new bodies are pure where the old ones are, with the lambdas of the old
 ones. So the guarded interpretations are of the declared types (`interpsDeclared_guardInterps`), fit the same
-signatures (`sigsFit_guardInterps`), and are pure (`interpsPure_guardInterps`).
+signatures (`sigsFit_guardInterps`), and are pure where the interpretations are (`interpsPure_guardInterps`).
+Only the interpretations that `guardCheck` accepts need be pure (`GuardedInterpsOk`): the others, which may have
+quantifiers, are kept as they are, and their bodies come to no assumption (`guardedOk_guardInterps`).
 -/
 
 namespace Inox.BagInput
@@ -218,12 +220,144 @@ theorem interpsPure_guardInterps {is : List Interpretation}
       (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hb⟩
   rcases hc with ⟨-, rfl⟩ | ⟨T', y, B, q, hT', hr, -, hk, -, -, rfl⟩
   · exact ⟨hp, hl'⟩
-  · obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, hgt, -⟩ :=
+  · obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, hgt, -⟩ :=
       guardCheck_spec hk
     rw [resGuard_eq hT hr1]
     refine ⟨by rw [pure_guardWrap, Bool.and_eq_true]; exact ⟨hp, (guardTyped_spec hgt).1⟩, fun ⟨GT, σ, Γ, Δ, ps, b, hb⟩ => ?_⟩
     obtain ⟨Γ', hb⟩ := lamIn_guardWrap hla hb
     exact hl' ⟨GT, σ, Γ', Δ, ps, b, hb⟩
+
+/-! ### What the guarded program asks of the interpretations -/
+
+/-- The bodies of pure expressions come to no assumption: `pure_expr` is false at assumptions. -/
+theorem asmsOk_of_pure {ss : List ADTSort} : ∀ s, ∀ e : Expr, sizeOf e < s → pure_expr ss e = true →
+    AsmsOk (fun _ => False) e := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs h
+    cases e
+    case PropAssume => simp [pure_expr] at h
+    case Let x v b =>
+      unfold AsmsOk
+      simp only [pure_expr, Bool.and_eq_true] at h
+      simp at hs
+      exact ⟨ih v (by omega) h.1, ih b (by omega) h.2⟩
+    case Lambda ps b =>
+      unfold AsmsOk
+      simp only [pure_expr, Bool.and_eq_true] at h
+      simp at hs
+      exact ih b (by omega) h.2
+    all_goals
+      unfold AsmsOk
+      intro a ha
+      exact ih a (by have := sizeOf_valKid ha; omega) (pure_kid h ha)
+
+/-- The bodies of the interpretations of `P` come to no assumption, also in the bodies of their lambdas and of the
+lambdas that these come to. -/
+def InterpsNoAsm (P : Program) : Prop :=
+  ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P → AsmsOk (fun _ => False) body
+
+/-- Pure interpretations come to no assumption. -/
+theorem InterpsPure.noAsm {P : Program} (h : InterpsPure P) : InterpsNoAsm P :=
+  fun _ _ _ _ _ _ hm => asmsOk_of_pure _ _ (Nat.lt_succ_self _) (h _ _ _ _ _ _ hm).1
+
+/-- Interpretations whose bodies come to no assumption, found by a lookup, come to none. -/
+theorem InterpsNoAsm.na {P : Program} (h : InterpsNoAsm P) : InterpsNA P := by
+  intro f ts f' us ps pts r body hl
+  exact h _ _ _ _ _ _ (lookup_interpretation_mem hl).1
+
+/-- The bodies of the oracle's lambdas of the input `R0` come to no assumption. -/
+def _root_.Inox.Semantics.Oracle.LamsNA (O : Oracle) (R0 : InputRead) : Prop :=
+  ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas R0.program) = true → AsmsOk (fun _ => False) b
+
+/-- Pure lambdas come to no assumption. -/
+theorem _root_.Inox.Semantics.Oracle.LamsPure.na {O : Oracle} {R0 : InputRead} (h : O.LamsPure R0) : O.LamsNA R0 :=
+  fun ps b ctx hm => asmsOk_of_pure _ b (Nat.lt_succ_self _) (h ps b ctx hm)
+
+/-- **What the guarded program asks of the interpretations `is` of the input `R0`**, in place of `InterpsPure`: their
+lambdas declare their types (`InterpsWf`), their bodies come to no assumption, and those of the functions that
+`guardCheck` accepts are pure. The others may have quantifiers. The guarded program lists then, as a membership test,
+the lambdas of the program (`listedLams_interps`): the guarded bodies are pure where the bodies are. -/
+structure GuardedInterpsOk (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop where
+  wf : InterpsWf ({ R0 with interps := is } : InputRead).program
+  noAsm : InterpsNoAsm ({ R0 with interps := is } : InputRead).program
+  guardedPure : ∀ f us qs pts r c, Interpretation.Interpretation f us qs pts r c ∈ is →
+    guardCheck C R0 Re f = true → pure_expr R0.sorts c = true
+
+/-- Pure interpretations are as the guarded program asks. -/
+theorem InterpsPure.guardedOk {is : List Interpretation} (h : InterpsPure ({ R0 with interps := is } : InputRead).program) :
+    GuardedInterpsOk C R0 Re is :=
+  ⟨InterpsPure.wf h, InterpsPure.noAsm h, fun f us qs pts r c hm _ => (h f us qs pts r c hm).1⟩
+
+/-- The guarded body of an interpretation of a pure body is pure: the guard that `guardCheck` accepts is. -/
+theorem pure_guarded {f : Id} {T' : Ty} {y : Id} (hk : guardCheck C R0 Re f = true) {qs : List Id} {c : Expr}
+    (hc : pure_expr R0.sorts c = true) :
+    pure_expr R0.sorts (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+      (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)) = true := by
+  obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt, -⟩ :=
+    guardCheck_spec hk
+  rw [resGuard_eq hT hr1, pure_guardWrap, Bool.and_eq_true]
+  exact ⟨hc, (guardTyped_spec hgt).1⟩
+
+/-- An interpretation of the guarded program is one of the program, or a pure guarded one of a pure one. -/
+theorem mem_guardInterps_ok {is : List Interpretation} (hok : GuardedInterpsOk C R0 Re is) {f : Id} {tps : List Ty}
+    {qs' : List Id} {pts : List Ty} {r : Ty} {c' : Expr}
+    (h : Interpretation.Interpretation f tps qs' pts r c' ∈ guardInterps C R0 Re is) :
+    Interpretation.Interpretation f tps qs' pts r c' ∈ is ∨
+      (pure_expr R0.sorts c' = true ∧ ∃ qs c, Interpretation.Interpretation f tps qs pts r c ∈ is ∧
+        pure_expr R0.sorts c = true ∧ qs.length = qs'.length ∧ ∀ GT σ Γ Δ ps b,
+          LamIn ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT σ Γ c' Δ ps b →
+            ∃ Γ', LamIn ({ R0 with interps := is } : InputRead).program GT σ Γ' c Δ ps b) := by
+  obtain ⟨qs, c, hi, -, hc⟩ := mem_guardInterps (C := C) (R0 := R0) (Re := Re) (is := is) h
+  rcases hc with ⟨rfl, rfl⟩ | ⟨T', y, B, q, hT', hr, -, hk, -, rfl, rfl⟩
+  · exact .inl hi
+  · have hp := hok.guardedPure _ _ _ _ _ _ hi hk
+    refine .inr ⟨pure_guarded (T' := T') (y := y) hk hp, qs, c, hi, hp, (freshNames_length _ _).symm, fun GT σ Γ Δ ps b hb => ?_⟩
+    obtain ⟨-, -, -, T, -, y1, B1, -, p1, -, -, -, hT, -, hr1, -, -, -, -, -, -, -, -, -, -, -, -, -, hla, -, -, -, -⟩ :=
+      guardCheck_spec hk
+    rw [resGuard_eq hT hr1] at hb
+    obtain ⟨Γ', hb⟩ := lamIn_guardWrap hla hb
+    exact ⟨Γ', lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+      (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl hb⟩
+
+/-- The guarded interpretations come to no assumption where the interpretations are as the guarded program asks. -/
+theorem interpsNoAsm_guardInterps {is : List Interpretation} (hok : GuardedInterpsOk C R0 Re is) :
+    InterpsNoAsm ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
+  intro f tps qs' pts r c' hm
+  rcases mem_guardInterps_ok hok hm with hi | ⟨hp, -⟩
+  · exact hok.noAsm _ _ _ _ _ _ hi
+  · exact asmsOk_of_pure _ _ (Nat.lt_succ_self _) hp
+
+/-- The guarded interpretations are as the guarded program asks of interpretations, where the interpretations are:
+the impure ones are not guarded, and the guarded ones are pure. The lambdas of the impure ones declare their types as in
+the program, where `S` fits the guarded ones where it fits the others (`hS`). -/
+theorem guardedOk_guardInterps {is : List Interpretation} (hok : GuardedInterpsOk C R0 Re is)
+    (hL : ∀ S, SigsOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S →
+      ∀ t ∈ interpLamsWith ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S,
+        LamDeclares ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program S t) :
+    GuardedInterpsOk C R0 Re (guardInterps C R0 Re is) where
+  wf :=
+    { params := fun f tps qs' pts r c' hm hp hx => by
+        rcases mem_guardInterps_ok hok hm with hi | ⟨-, qs, c, hi, hpc, -, hlam⟩
+        · exact hok.wf.params _ _ _ _ _ _ hi hp
+            (let ⟨GT, σ, Γ, Δ, ps, b, h⟩ := hx; ⟨GT, σ, Γ, Δ, ps, b,
+              lamIn_congr (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+                (P' := ({ R0 with interps := is } : InputRead).program) rfl rfl h⟩)
+        · obtain ⟨GT, σ, Γ, Δ, ps, b, h⟩ := hx
+          obtain ⟨Γ', h'⟩ := hlam GT σ Γ Δ ps b h
+          exact hok.wf.params _ _ _ _ _ _ hi hpc ⟨GT, σ, Γ', Δ, ps, b, h'⟩
+      lams := hL
+      closed := fun f tps qs' pts r c' hm hp => by
+        rcases mem_guardInterps_ok hok hm with hi | ⟨hp', -⟩
+        · exact hok.wf.closed _ _ _ _ _ _ hi hp
+        · exact Bool.noConfusion (hp'.symm.trans hp) }
+  noAsm := interpsNoAsm_guardInterps hok
+  guardedPure := fun f us qs' pts r c' hm hk => by
+    rcases mem_guardInterps_ok hok hm with hi | ⟨hp, -⟩
+    · exact hok.guardedPure _ _ _ _ _ _ hi hk
+    · exact hp
 
 end
 
@@ -242,7 +376,7 @@ theorem resultsRefined_guardInterp {O : Oracle} (hO : O.Sound) (hTW : O.Answered
     ResultsRefined O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length)
       (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
         (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) := by
-  obtain ⟨-, -, -, T1, T2, y1, B1, B2, p1, p2, -, -, hT1, hT2, hr1, hr2, -, hA, -, hxs, -, hB, -, -, hf, -, -, -, -, -, -, -⟩ :=
+  obtain ⟨-, -, -, T1, T2, y1, B1, B2, p1, p2, -, -, hT1, hT2, hr1, hr2, -, hA, -, hxs, -, hB, -, -, -, hf, -, -, -, -, -, -, -⟩ :=
     guardCheck_spec hk
   have e1 : T1 = T := Option.some.inj (hT1.symm.trans hT)
   have e2 : T2 = T' := Option.some.inj (hT2.symm.trans hT')
@@ -523,7 +657,7 @@ theorem resTyOf_eq (T : Ty) : resTyOf T = fnResultTy T := by cases T <;> rfl
 /-- **The guarded closures have the results of the interpretations and are admitted** in the program of the
 guarded interpretations, from what `guardCheck` says of the refinement of the result
 (`appAgree_guardWrap_interp`, `admitted_guardWrap_interp`). This asks that the oracle admit the closures of the
-program with the interpretations, whose lambdas are pure, that the bodies of the interpretations depend on their
+program with the interpretations, that the interpretations of the guarded functions be pure, that the bodies of the interpretations depend on their
 parameters alone, that the types of the parameters and of the result be declared, and that the input be total where
 the encoded input is. -/
 theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Coverage} {R0 Re : InputRead}
@@ -537,7 +671,8 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
         TCVLA (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program
           (erase_all (paramTys T)) vs)
     (hTWF : AdmitsChecked O ({ R0 with interps := is } : InputRead).program)
-    (hL : O.LamsPure { R0 with interps := is })
+    (hgp : ∀ f us qs pts r c, Interpretation.Interpretation f us qs pts r c ∈ is → guardCheck C R0 Re f = true →
+      pure_expr R0.sorts c = true)
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     (htot : GuardsRefined O C R0 Re is)
@@ -557,7 +692,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   have : AdmitsCaptured A O (.Program R0.funs R0.ctors R0.sorts is
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R0.total then .TotalFunctions else .PartialFunctions)) := hc
-  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl, -, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hU f T hf, Option.some.injEq] at hT1
   subst hT1
@@ -630,9 +765,9 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
       (by simp [erase, erase_all, erase_erase, erase_all_erase_all]) hgad (param_ids_interpParams _ _)
       (freshNames_nodup _ _) hlen (by rw [← hlq]; exact hlen) hm1 hm2 hy0 hy0x hfc hfp'
   · rw [hres]
-    refine admitted_guardWrap_interp hH hTWF hL (arrow_erase hA) (Inox.Semantics.admissible_of_admitted hF.1)
+    refine admitted_guardWrap_interp hH hTWF (arrow_erase hA) (Inox.Semantics.admissible_of_admitted hF.1)
       (fun t ht => hd' t ?_) hg0 hp hpp (freshNames_nodup _ _) hlen
-      (by rw [← hlq]; exact hlen) hm1 hm2 hy0 hy0x hfc hfp'
+      (by rw [← hlq]; exact hlen) hm1 hm2 hy0 hy0x hfc hfp' (hgp _ _ _ _ _ _ hi hk)
     rw [param_types_interpParams_len _ _ (by simp [hlq, hl, paramTysOf_eq, QEquiv.erase_all_length'])] at ht
     exact List.mem_cons_of_mem _ (by rw [paramTysOf_eq]; exact ht)
 
@@ -772,6 +907,7 @@ theorem gtOk_standIns {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | DefinedFun g => exact hGT _ hq
+  | Assumption => exact hGT _ hq
   | UninterpretedFun f =>
     obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, ⟨hts, hu⟩, -⟩ := hGT.unint hq rfl
     obtain ⟨rfl, rfl, -⟩ := lookup_interpretation_spec hl
@@ -903,7 +1039,7 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
     (hB : ∀ GT Γ f tps f' us ps pts r body,
       lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body) →
         LamsOk A (standInProgram R) GT [] Γ body)
-    (hid : InterpsDeclared R) (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
+    (hid : InterpsDeclared R) (hit : InputRead.InterpsTyped O R)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram R) GT) {f : Id} {tps Ts : List Ty}
     {U : Ty} (hf : findInterp GT f tps = some (Ts, U)) {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hl : lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body)) :
@@ -927,7 +1063,7 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
     have h2 := hF.2
     revert h2
     cases tyAt (tparams.zip us) T <;> simp [isArrow]
-  obtain ⟨gt, hgt, -, -, hty⟩ := Inox.QEquiv.closed_checks (P := R.program) hO hL (arrow_erase hA')
+  obtain ⟨gt, hgt, -, hty⟩ := Inox.QEquiv.closed_typed (P := R.program) hO (arrow_erase hA')
     (by rw [← interpClosure_eq]; exact Inox.Semantics.admissible_of_admitted hF.1)
   rw [param_ids_interpParams] at hty
   have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
@@ -944,13 +1080,13 @@ theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} {A : 
     (hB : ∀ GT Γ f tps f' us ps pts r body,
       lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body) →
         LamsOk A (standInProgram R) GT [] Γ body) (hid : InterpsDeclared R)
-    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
+    (hit : InputRead.InterpsTyped O R) :
     ∀ qa n, InterpsTypedAt A (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
   have := hC qa
   interpsTypedAt_of_bodies (P := standInProgram R) (Pe := R.program)
     (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl)
     (fun _ hGT _ _ _ _ hf _ _ _ _ _ _ hl =>
-      bodies_standIn hO.toSoundRest (A := A) hB hid hit hL hGT hf hl)
+      bodies_standIn hO.toSoundRest (A := A) hB hid hit hGT hf hl)
     n.toNat n le_rfl
 
 /-- In a program without interpretations, the tables have no instance of an interpretation, so the calls of
@@ -965,10 +1101,10 @@ theorem interpsTypedAt_nil {A : Ask} {O : Oracle} {P Pe : Program} (h : pIs P = 
 that of the stand-ins compare values alike. -/
 theorem interpsTypedAt_colls {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hEq : EqAlike O (standInProgram R) R.program) (hid : InterpsDeclared R)
-    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
+    (hit : InputRead.InterpsTyped O R) :
     ∀ qa n, InterpsTypedAt (Ask.colls O (standInProgram R)) (standInProgram R) (O.withAnswers qa) R.program n :=
   interpsTypedAt_standIn hO (collsIn_colls_with hO hEq)
-    (fun _ _ _ _ _ _ _ _ _ _ _ => fun _ _ _ _ _ _ _ _ _ _ _ _ => .inl (colls_fn _ _ _)) hid hit hL
+    (fun _ _ _ _ _ _ _ _ _ _ _ => lamsOk_colls) hid hit
 
 theorem standIn_guardInterp (C : Coverage) (R0 Re : InputRead) (i : Interpretation) :
     standIn (guardInterp C R0 Re i) = standIn i := by
@@ -1157,19 +1293,19 @@ theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0
   exact ⟨this.1, fun q _ => this.2 q⟩
 
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they
-are of the declared types, pure, fit the signatures and are typed, and the solutions of the input with the
+are of the declared types, fit the signatures and are typed, and the solutions of the input with the
 interpretations are solutions with the guarded ones. This is all of `GuardTransfer` at `O' = O` but the facts of the
 oracle. It asks, of the programs with the interpretations and with the guarded ones, the hypotheses of the moves of
 typings across interpretations (`hH`, `hGT'`, `hA'`), the contracts in the guarded program, the class of the types of
 the functions and of the variables, what `guarded_of_check` asks for the guarded closures (the oracle admits the
-admissible closures of the program, whose lambdas are pure, the
+admissible closures of the program, the interpretations of the guarded functions are pure, the
 types of the uninterpreted functions are declared, the input is total where the encoded input is), and the truth of
 the queries across the interpretations. -/
 theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Coverage} {R0 Re : InputRead}
     {is : List Interpretation}
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
     (hid : InterpsDeclared { R0 with interps := is })
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hok : GuardedInterpsOk C R0 Re is)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
     {A : Ask} [hc : AdmitsCaptured A O ({ R0 with interps := is } : InputRead).program]
@@ -1196,7 +1332,6 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
           tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
             (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true)
     (hTWF : AdmitsChecked O ({ R0 with interps := is } : InputRead).program)
-    (hL : O.LamsPure { R0 with interps := is })
     (htot : GuardsRefined O C R0 Re is)
     (hd : ∀ f T, (f, [], T) ∈ R0.unintTys → declared_type R0.sorts (erase T) = true)
     (hty : ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ T ∈ R0.vars.map (fun p => ({ R0 with interps := is } : InputRead).tyOf p.1 p.2),
@@ -1209,14 +1344,13 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
         ∃ n, ftruth noGraph O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n (.Env [] bs) q =
           .Ok true) :
     InterpsDeclared { R0 with interps := guardInterps C R0 Re is } ∧
-      InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
       InputRead.SigsFit { R0 with interps := guardInterps C R0 Re is } ∧
       InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is } ∧
       ∀ vs, InputSolution O { R0 with interps := is } vs →
         InputSolution O { R0 with interps := guardInterps C R0 Re is } vs := by
-  exact ⟨interpsDeclared_guardInterps hid, interpsPure_guardInterps hIP, sigsFit_guardInterps hfit,
+  exact ⟨interpsDeclared_guardInterps hid, sigsFit_guardInterps hfit,
     interpsTyped_guardInterps hO hTW hmono hH hGT' hA' hit hC' hU hcl
-      (guarded_of_check hO hTW hH hAg hTWF hL hit hU htot hd),
+      (guarded_of_check hO hTW hH hAg hTWF hok.guardedPure hit hU htot hd),
     fun vs h => inputSolution_interps (R := { R0 with interps := is }) (A' := A) hH hTW hGT' (fun _ _ h => h) (hty vs h)
       (hq vs h) h⟩
 

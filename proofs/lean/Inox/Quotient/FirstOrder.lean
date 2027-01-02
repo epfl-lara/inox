@@ -3,6 +3,7 @@ module
 
 public import Inox.Guarded
 public import Inox.Quotient.Same
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -135,14 +136,24 @@ def invIn (P : Program) (S : Id → Bool) (c : Id) : Bool :=
     | _ => true
   | _ => true
 
+/-- The invariant of the sort of a constructor, if it has one, is in `S` and gives Booleans (`boolInv`), so
+that building a value asks nothing of the assumptions of propositions. -/
+def invInB (P : Program) (S : Id → Bool) (c : Id) : Bool :=
+  match lookup_ctor (ctors P) c with
+  | .Ok (.Constructor _ s _) =>
+    match lookup_sort (sorts P) s with
+    | .Ok (.Sort _ _ (some f) _) => S f && Inox.Joined.boolInv (funs P) f
+    | _ => true
+  | _ => true
+
 /-- The functions of `B` have Boolean results. -/
 def Bools (P : Program) (B : Id → Bool) : Prop := ∀ f g xs ps pt r b, B f = true →
   lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → boolE B b = true
 
 /-- The functions of `S` are first-order: their bodies only call functions of `S`, and only build
-values of sorts whose invariants are in `S`. -/
+values of sorts whose invariants are in `S` and give Booleans. -/
 def FirstOrder (P : Program) (S : Id → Bool) : Prop := ∀ f g xs ps pt r b, S f = true →
-  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → foE S (invIn P S) b = true
+  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → foE S (invInB P S) b = true
 
 /-! ## Evaluation -/
 
@@ -221,7 +232,7 @@ include hO hP
 
 omit hO in
 /-- The calls of the functions of `S`. -/
-theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
+theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invInB P S) e = true →
       EqE O qa qa' P (n - 1) t t' e) {f : Id} (hf : S f = true) {tps tps' : List Ty}
     (h : erase_all (resolveA t tps) = erase_all (resolveA t' tps')) (vs : List Value) :
     call_with O qa P true n f tps t vs = call_with O qa' P true n f tps' t' vs := by
@@ -240,8 +251,8 @@ theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (inv
     all_goals rfl
   | _ => rfl
 
-theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
-      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') {c : Id} (hc : invIn P S c = true)
+theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invInB P S) e = true →
+      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') {c : Id} (hc : invInB P S c = true)
     (tps : List Ty) (vs : List Binding) (xs : List Value) :
     construct_with O qa P true n (.Env t vs) c tps xs =
       construct_with O qa' P true n (.Env t' vs) c tps xs := by
@@ -257,30 +268,38 @@ theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
     split
     split
     · rfl
-    · next hs => rw [hf _ (by simpa only [invIn, ctors, sorts, hk, hs] using hc)]
+    · next hs =>
+      have hc' := hc
+      simp only [invInB, ctors, sorts, funs, hk, hs, Bool.and_eq_true] at hc'
+      rw [hf _ hc'.1]
+      split
+      · next holds heq =>
+        obtain ⟨b, rfl⟩ := Inox.Joined.boolInv_call_with hc'.2 heq
+        cases b <;> rfl
+      all_goals rfl
     all_goals rfl
   all_goals rfl
 
-theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
-      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') : ∀ e, foE S (invIn P S) e = true →
+theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invInB P S) e = true →
+      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') : ∀ e, foE S (invInB P S) e = true →
         EqE O qa qa' P n t t' e := by
-  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → foE S (invIn P S) e = true → EqE O qa qa' P n t t' e from
+  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → foE S (invInB P S) e = true → EqE O qa qa' P n t t' e from
     fun e => H _ e (Nat.lt_succ_self _)
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs hf vs
-    have each : ∀ es : List Expr, sizeOf es < s → foEs S (invIn P S) es = true →
+    have each : ∀ es : List Expr, sizeOf es < s → foEs S (invInB P S) es = true →
         ∀ e ∈ es, EqE O qa qa' P n t t' e := fun es hes hf e he =>
       ih e (by have := List.sizeOf_lt_of_mem he; omega) (foEs_mem hf e he)
-    have pair : ∀ es : List ExprPair, sizeOf es < s → foPs S (invIn P S) es = true →
+    have pair : ∀ es : List ExprPair, sizeOf es < s → foPs S (invInB P S) es = true →
         ∀ a b, ExprPair.ExprPair a b ∈ es → EqE O qa qa' P n t t' a ∧ EqE O qa qa' P n t t' b :=
       fun es hes hf a b hm => by
         have := List.sizeOf_lt_of_mem hm
         simp only [ExprPair.ExprPair.sizeOf_spec] at this
         exact ⟨ih a (by omega) (foPs_mem hf a b hm).1, ih b (by omega) (foPs_mem hf a b hm).2⟩
-    have he : ∀ e : Expr, sizeOf e < s → foE S (invIn P S) e = true → ∀ vs,
+    have he : ∀ e : Expr, sizeOf e < s → foE S (invInB P S) e = true → ∀ vs,
         eval_with O qa P true n (.Env t vs) e = eval_with O qa' P true n (.Env t' vs) e := ih
     have hL := fun es h1 h2 => fo_list (each es h1 h2)
     have hA := fun es h1 h2 => fo_and (each es h1 h2)
@@ -294,7 +313,7 @@ theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
     have hse := fun e h1 h2 => fo_set (ih e h1 h2)
     have hbg := fun e h1 h2 => fo_bag (ih e h1 h2)
     have hc := fun f (hf : S f = true) tps us => fo_call hP hpred hf (h tps) us
-    have hK := fun c (hc : invIn P S c = true) => fo_construct hO hP hpred h hc
+    have hK := fun c (hc : invInB P S c = true) => fo_construct hO hP hpred h hc
     have hT := fun u (hu : closedT u = true) => (closed_resolve (tys := t) hu).trans
       (closed_resolve (tys := t') hu).symm
     cases e <;> simp only [foE, Bool.and_eq_true, Bool.false_eq_true] at hf <;> simp at hs <;>
@@ -303,13 +322,13 @@ theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
         hR, hBE, hME, hb, hi, hr, hst, hse, hbg, hc, hK, Intended.soundRest_resolve_eq hO, hT]
 
 theorem eval_fo_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ {t t'}, SameEr t t' → ∀ e,
-    foE S (invIn P S) e = true → EqE O qa qa' P n t t' e
+    foE S (invInB P S) e = true → EqE O qa qa' P n t t' e
   | 0, _, hk => fun h => eval_fo_step hO hP (fun hn => absurd hk (by omega)) h
   | k + 1, n, hk => fun h => eval_fo_step hO hP (fun _ => eval_fo_k k (n - 1) (by omega)) h
 
 /-- First-order expressions have the same results whatever is assumed, in type environments that give
 types the same erasure. -/
-theorem eval_fo (h : SameEr t t') {e : Expr} (he : foE S (invIn P S) e = true) : EqE O qa qa' P n t t' e :=
+theorem eval_fo (h : SameEr t t') {e : Expr} (he : foE S (invInB P S) e = true) : EqE O qa qa' P n t t' e :=
   eval_fo_k hO hP _ n (Nat.le_refl _) h e he
 
 omit hO hP in

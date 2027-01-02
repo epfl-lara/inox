@@ -6,6 +6,7 @@ public import Inox.BagInput.SolutionAt
 public import Inox.BagInput.FitPoly
 public import Inox.EncodesCl
 public import Inox.TypedEncodes
+public import Inox.TypeParams
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -56,12 +57,12 @@ theorem erase_arrow {T : Ty} {ts : List Ty} {u : Ty} (h : erase T = .FunctionTyp
     erase_all (paramTysOf T) = ts ∧ erase (resTyOf T) = u := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, Ty.FunctionType.injEq] at h
   · exact h
-  · exact ⟨by rw [paramTysOf, ← erase_params_types]; exact h.1, h.2⟩
+  · exact ⟨by rw [paramTysOf, ← Encoded.erase_params_types]; exact h.1, h.2⟩
 
 theorem arrow_erase {T : Ty} (hT : isArrow T = true) :
     erase T = .FunctionType (erase_all (paramTysOf T)) (erase (resTyOf T)) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, paramTysOf, resTyOf]
-  rw [← erase_params_types]
+  rw [← Encoded.erase_params_types]
 
 /-- The types of the uninterpreted functions of the coverage, in the input, without refinements. -/
 def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
@@ -107,7 +108,7 @@ def unintGenCheck (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) : Bool
   | some (xs', T) => decide (xs' = xs) && isArrow T && declared_type R0.sorts (erase T) &&
       bagsInL C xs (erase_all (paramTysOf T)) &&
       bagsIn C xs (erase (resTyOf T)) &&
-      match tparamElems C xs with
+      match tparamElems C f xs with
       | some js => match C.sig.sig.unint f js, pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
         | _, _, _ => false
@@ -130,14 +131,30 @@ def unintsAtCheck (C : Coverage) (R0 : InputRead) : Bool :=
       | none => false
 
 /-- The interpretation of an uninterpreted function of the type `T`, of the parameters `ps` and the
-body `b`, is one that the encoder covers with the instances `gt`: the body is pure (`pure_expr`), type
-checks without type bindings at the type of the result of the function, in the context of its
+body `b`, is one that the encoder covers with the instances `gt`: the body is pure (`pure_expr`), or has
+no lambdas, such as a body with quantifiers, whose closure the oracle lists by itself (`interpLamsWith`),
+type checks without type bindings at the type of the result of the function, in the context of its
 parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
 def InterpEncodable (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b : Expr)
     (gt : List Inst) : Prop :=
-  instances_ok R0.program gt gt = true ∧ pure_expr R0.sorts b = true ∧
+  instances_ok R0.program gt gt = true ∧
+    (pure_expr R0.sorts b = true ∨ Inox.Encoded.anyE Inox.Encoded.isLam (fun _ => false) b = false) ∧
     type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
     gapFree C.names (K_of C) b = true ∧ bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true
+
+/-- **The interpretations of the input whose bodies aren't pure are ones that the encoder of the coverage
+covers**: their bodies have no lambdas, and, where they type check at the type of the result of a function
+in the context of their parameters, the encoder takes them (`gapFree`, `bagsOk`): their quantifiers range over
+types of `qParamOkOf`, and the operands of their propositions have truths (`truthOk`), and they mention no type
+parameters and are of uninterpreted functions without type parameters. Pure bodies need
+nothing: the encoder covers them where they type check (`interp_enc_body`). -/
+def InterpsQuantOk (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f us ps pts r b, Interpretation.Interpretation f us ps pts r b ∈ R0.interps → pure_expr R0.sorts b = false →
+    Inox.Encoded.anyE Inox.Encoded.isLam (fun _ => false) b = false ∧ gapFree C.names (K_of C) b = true ∧
+      (∀ gt T, instances_ok R0.program gt gt = true →
+        type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) →
+        bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true) ∧
+      Inox.Encoded.noTPs pts = true ∧ Inox.Encoded.noTPE b = true ∧ us = []
 
 /-- **The interpretations of the uninterpreted functions of the coverage are pure and typed**: each
 uninterpreted function of the coverage has an interpretation that the encoder covers, with some

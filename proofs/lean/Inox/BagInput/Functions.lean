@@ -90,34 +90,61 @@ theorem tysAt_cover (hO : O.Sound) (_hTW : O.Answered) (_hok : C.Ok) (h : coverC
   obtain ⟨-, hT⟩ := coverCheck_defs hO h
   exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)
 
+/-- Whether the input declares uninterpreted functions with type parameters. -/
+def hasGenUnints (R0 : InputRead) : Bool := R0.unintTys.any fun p => !p.2.1.isEmpty
+
+/-- The types of functions, without refinements or the datatype of the encoder, at their kinds (`kindOf`): those
+at which the encoded program admits only encodings where the input has uninterpreted functions with type
+parameters, whose instances may be at any of these types (`exactSet`). -/
+def pastFns (C : Coverage) : Set (Ty × Kind) :=
+  {p | (∃ ts u, p.1 = .FunctionType ts u) ∧ erase p.1 = p.1 ∧ noBag C.names p.1 = true ∧
+    p.2 = Encoded.kindOf (K_of C) p.1}
+
+/-- The types of functions at which the encoded program admits only the encodings of functions of the input:
+`exactFns C`, and every type of functions of `pastFns` where the input has uninterpreted functions with type
+parameters. -/
+def exactSet (C : Coverage) (R0 : InputRead) : Set (Ty × Kind) :=
+  {p | p ∈ exactFns C ∨ hasGenUnints R0 = true ∧ p ∈ pastFns C}
+
+theorem exactSet_of_nil (hg : hasGenUnints R0 = false) : exactSet C R0 = ↑(exactFns C) := by
+  ext p; simp [exactSet, hg]
+
+theorem exactFns_of_exactSet (hg : hasGenUnints R0 = false) {p : Ty × Kind} (h : p ∈ exactSet C R0) :
+    p ∈ exactFns C := by
+  rw [exactSet_of_nil hg] at h; exact h
+
+theorem exactSet_of_exactFns {p : Ty × Kind} (h : p ∈ exactFns C) : p ∈ exactSet C R0 := Or.inl h
+
 /-- The oracle of the encoded input that lists the lambdas `Ls` for it. It admits only the encodings of the
-functions of the input at the types `exactFns C`, and what `O` does elsewhere. -/
+functions of the input at the types `exactSet C R0`, and what `O` does elsewhere. -/
 noncomputable def varOracle (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List LambdaEntry) :
     Oracle :=
   encOracle O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-    (elemsAt C) (sigOf C) (exactFns C) Ls
+    (elemsAt C) (sigOf C) (exactSet C R0) Ls
 
-theorem varOracle_admits (hx : exactFns C = []) {Ls : List LambdaEntry} :
+theorem varOracle_admits (hng : hasGenUnints R0 = false) (hx : exactFns C = []) {Ls : List LambdaEntry} :
     (varOracle O C R0 Re Ls).admits = O.admits := by
   funext Q t v
   show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-    (elemsAt C) (sigOf C) (exactFns C) Q t v = O.admits Q t v
-  simp [encAdmits, hx, tagAdmits_nil]
+    (elemsAt C) (sigOf C) (exactSet C R0) Q t v = O.admits Q t v
+  rw [exactSet_of_nil hng]
+  simp [encAdmits, hx]
+  exact tagAdmits_nil (O := O) (P := Re.program) (N := C.names)
 
 /-- `varOracle_admits`, where `O` admits every closure. -/
-theorem varOracle_admitsAll (hx : exactFns C = []) {Ls : List LambdaEntry} {Q : Program} (hQ : O.AdmitsAll Q) :
-    (varOracle O C R0 Re Ls).AdmitsAll Q := fun t v => by rw [varOracle_admits hx]; exact hQ t v
+theorem varOracle_admitsAll (hng : hasGenUnints R0 = false) (hx : exactFns C = []) {Ls : List LambdaEntry}
+    {Q : Program} (hQ : O.AdmitsAll Q) :
+    (varOracle O C R0 Re Ls).AdmitsAll Q := fun t v => by rw [varOracle_admits hng hx]; exact hQ t v
 
 /-- It admits every function where `O` does and no type of functions is of `exactFns`. -/
 theorem varOracle_typingWF (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hne : R0.program ≠ Re.program) (hx : exactFns C = []) {Ls : List LambdaEntry} {Q : Program}
-    (hQ : O.AdmitsAll Q) : (varOracle O C R0 Re Ls).TypingWF Q where
-  toAnswered := encOracle_answered hO hTW hR hne
-  admits_iff := Oracle.admits_iff_of_all (varOracle_admitsAll hx hQ)
+    (hne : R0.program ≠ Re.program) (hng : hasGenUnints R0 = false) (hx : exactFns C = []) {Ls : List LambdaEntry}
+    {Q : Program} (hQ : O.AdmitsAll Q) : (varOracle O C R0 Re Ls).TypingFull Q :=
+  (varOracle_admitsAll hng hx hQ).typingFull (encOracle_answered hO hTW hR hne)
 
 /-- It admits the encodings of the functions that the input admits and that are as `FnFits` says. -/
 theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
-    (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind}
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind}
     {k : Kind} (hg : (.FunctionType ts u, .fn ks k) ∈ C.fnKinds)
     (he : erase (.FunctionType ts u) = .FunctionType ts u) {f f' : Value}
     (ha : admitted O R0.program (.FunctionType ts u) f = true)
@@ -136,7 +163,8 @@ theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
   simp only [hc, Bool.true_and, Bool.or_eq_true]
   refine .inr ?_
   show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-    (elemsAt C) (sigOf C) (exactFns C) Re.program _ _ = true
+    (elemsAt C) (sigOf C) (exactSet C R0) Re.program _ _ = true
+  rw [exactSet_of_nil hng]
   unfold encAdmits
   split
   · next h =>

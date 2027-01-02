@@ -185,7 +185,7 @@ theorem oneCode_own {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L 
   refine ⟨fun h _ v j j' B B' h1 h2 h3 h4 => (key h1 h2).symm.trans (key h3 h4), fun _ _ _ _ _ _ => ?_⟩
   exact codesIn_all.codesIns_all _
 
-theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} : ClassCd O P (linkCd O P) := classCd_chain hO
+theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} [EvalAdmits (.admitted O P) P] : ClassCd O P (linkCd O P) := classCd_chain hO
 
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
@@ -216,7 +216,8 @@ class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
         (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy R.detTy (R.tyOf x T) = true) ∨
       (selfFn R.loosePats R.ctors R.sorts (erase T) = true ∨ L.kfIn R = true ∧ R.innerOk (R.tyOf x T) = true) ∧
         perTy R.program (erase T) = true
-  tot : ByResults.on → R.total = true
+  /-- where functions are partial, no typing symbol guards the results of an uninterpreted function -/
+  tot : ByResults.on → R.total = true ∨ ∀ p ∈ L.υ, L.uguardOf R p.1 = none
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
     L.qfTy (erase (interpTy R (L.fn f) θ)) = false
@@ -613,6 +614,11 @@ theorem findSome?_of_find? {α β : Type} {p : α → Bool} {f : α → Option �
       exact findSome?_of_find? hf ha h
 
 /-- The element that `sd` names for the variable of a set with members is its first integer. -/
+theorem sd_any_of_find {L : Link} {f : Id × Id × Id → Bool} {z : Id} {u : Id × Id × Id}
+    (hf : L.sd.find? f = some u) (hz : f u = true → (u.2.1 == z || u.2.2 == z) = true) :
+    L.sd.any (fun u => u.2.1 == z || u.2.2 == z) = true :=
+  List.any_eq_true.mpr ⟨u, List.mem_of_find?_eq_some hf, hz (List.find?_some hf)⟩
+
 theorem sdElem_some {L : Link} {bs : List Binding} {x e e0 rest : Id} {i0 : Int} {is : List Int}
     (hf : L.sd.find? (·.2.1 == e) = some (x, e0, rest)) (hs : sdInts bs x = i0 :: is) :
     sdElem L bs e = some (.IntV i0) := by
@@ -696,11 +702,149 @@ theorem distinct_ints {O : Oracle} (hO : O.Sound) {P : Program} (fuel : Int) (is
     obtain ⟨j, -, rfl⟩ := List.mem_map.mp hb
     rw [hO.value_eq]; simp
 
+/-- The value that the query gives to the variable `y` of a witness, as `queryVal` gives it: the
+witness `AW`, or a default. -/
+noncomputable def witQ (cd : Ty → Value → Int) (R : InputRead) (r : TermSteps) (L : Link)
+    (AW : List (Id × Value)) (y : Id) : Value :=
+  match AW.lookup y with
+  | some v => witLow cd R L (L.witCodeTy R y) v
+  | none => match (L.wkeys R).lookup y with
+    | some .IntegerType => .IntV 0
+    | some (.TupleType Ts) => dfltT (.TupleType Ts)
+    | some T => if (witFnKind (L.wits R) T).isSome then .IntV (dfltCode cd R T)
+      else dfltW (!negated (queryOf r.tuples (appIds r) r.query) y) T
+    | none => .UnitV
+
+theorem qDflt_witV {T : Ty} {v : Value} (h : qDflt T = some v) : WitV v T := by
+  cases T
+  case TupleType Ts =>
+    simp only [qDflt] at h
+    split at h
+    · next hk =>
+      cases h
+      exact tup_dflt fun U hU => List.all_eq_true.mp hk U hU
+    · cases h
+  all_goals
+    simp only [qDflt] at h
+    split at h
+    · next hk =>
+      cases h
+      exact (witV_kept hk).mpr (dflt_witV0 hk)
+    · cases h
+
+theorem qDflt_hasV {D : List Data} {T : Ty} {v : Value} (h : qDflt T = some v) (hF : FragTy D T) :
+    HasV D v T := by
+  cases T
+  case TupleType Ts =>
+    simp only [qDflt] at h
+    split at h
+    · next hk =>
+      cases h
+      exact hasV_tuple_of hF ((tup_dflt fun U hU => List.all_eq_true.mp hk U hU).imp
+        fun _ _ h => kept_hasV h)
+    · cases h
+  all_goals
+    simp only [qDflt] at h
+    split at h
+    · next hk =>
+      cases h
+      exact kept_hasV (dflt_witV0 hk)
+    · cases h
+
+/-- The value that the query gives to the part `y` of a set of `L.sw`, where `base` gives the variable
+of the set its value, if it is a witness of `W` and `y` is a part of no other set: for the element, the
+first element of the set, or a default of the type of its elements that `L.sw` gives where the set is
+empty (`qDflt`),
+and for the rest, the set itself. -/
+def swVal (W : List (Id × Ty)) (L : Link) (base : Id → Value) (y : Id) : Option Value :=
+  match L.sw.filter (fun t => t.2.2.1 == y || t.2.2.2 == y) with
+  | [(p, Tp, e, _)] => if (W.lookup p).isSome then some (if y == e then (match base p, Tp with
+      | .SetV _ (x :: _), _ => x
+      | _, .SetType A => (qDflt A).getD .UnitV
+      | _, _ => .UnitV) else base p) else none
+  | _ => none
+
+theorem swVal_none {W : List (Id × Ty)} {L : Link} {base : Id → Value} {y : Id}
+    (h : L.swPart y = false) : swVal W L base y = none := by
+  unfold swVal
+  have : L.sw.filter (fun t => t.2.2.1 == y || t.2.2.2 == y) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro t ht
+    simp only [Link.swPart, List.any_eq_false] at h
+    simpa using h t ht
+  rw [this]
+
+theorem swVal_nil {L : Link} {base : Id → Value} {y : Id} :
+    swVal [] L base y = none := by
+  unfold swVal
+  split
+  · simp
+  · rfl
+
+/-- What `Link.swVarOk` says of a part `z` of a set `t` of `L.sw`: `t` is the only set that `z` is a
+part of, and it is a witness, of a type of sets, of elements of the type of `z` where `z` is its
+element, and of the type of `z` where `z` is its rest. -/
+theorem swVarOk_spec {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : Id} {T : Ty}
+    (h : L.swVarOk D W Γt z T = true) {t : Id × Ty × Id × Id} (ht : t ∈ L.sw)
+    (hz : t.2.2.1 = z ∨ t.2.2.2 = z) :
+    L.sw.filter (fun t => t.2.2.1 == z || t.2.2.2 == z) = [t] ∧ L.pre t.1 = none ∧
+      (W.lookup t.1).isSome = true ∧ L.swPart t.1 = false ∧ ∃ A, Γt.lookup t.1 = some (.SetType A) ∧
+      (z = t.2.2.1 → t.2.1 = .SetType A ∧ Inox.Lowered.tyEq 100 T A = true ∧ eqTyCheck D A = true ∧
+        (qDflt A).isSome = true) ∧
+      (z ≠ t.2.2.1 → z = t.2.2.2 ∧ Inox.Lowered.tyEq 100 T (.SetType A) = true ∧
+        eqTyCheck D A = true) := by
+  have hmem : t ∈ L.sw.filter (fun t => t.2.2.1 == z || t.2.2.2 == z) :=
+    List.mem_filter.mpr ⟨ht, by rcases hz with h | h <;> simp [h]⟩
+  unfold Link.swVarOk at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨-, h⟩ := h
+  split at h
+  · next p U' e0 r0 hf =>
+    rw [hf] at hmem
+    obtain rfl := List.mem_singleton.mp hmem
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨hp, hw⟩, hsp⟩, hA⟩ := h
+    refine ⟨hf, hp, hw, hsp, ?_⟩
+    split at hA
+    · next A hA' =>
+      refine ⟨A, hA', fun he => ?_, fun hne => ?_⟩
+      · subst he
+        simp only [↓reduceIte, Bool.and_eq_true] at hA
+        obtain ⟨⟨⟨hTp, h1⟩, h2⟩, h3⟩ := hA
+        exact ⟨Inox.Lowered.tyEq_eq _ _ _ hTp, h1, h2, h3⟩
+      · simp only [hne, ↓reduceIte] at hA
+        simpa [and_assoc] using hA
+    · cases hA
+  · cases h
+
+/-- A variable that names a lambda, stands for the truth of a quantifier or is a part of a set of
+integers of `L.sd` is no part of a set of `L.sw`, where it is a variable of the query that no variable
+of the input is lowered to and no witness, which `Link.swVarOk` holds of if it is a part. -/
+theorem swPart_false {L : Link} {D : List Data} {W Γt : List (Id × Ty)} {z : Id} {T : Ty}
+    (h : L.swPart z = true → L.swVarOk D W Γt z T = true)
+    (hx : (L.lc.lookup z).isSome ∨ (L.lm.lookup z).isSome ∨ (L.tv.lookup z).isSome ∨
+      L.sd.any (fun u => u.2.1 == z || u.2.2 == z)) : L.swPart z = false := by
+  cases hs : L.swPart z with
+  | false => rfl
+  | true =>
+    have h' := h hs
+    unfold Link.swVarOk at h'
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.all_eq_true, bne_iff_ne, ne_eq] at h'
+    obtain ⟨⟨⟨⟨hlc, hlm⟩, htv⟩, hsd⟩, -⟩ := h'
+    rcases hx with hx | hx | hx | hx
+    · simp [hlc] at hx
+    · simp [hlm] at hx
+    · simp [htv] at hx
+    · obtain ⟨u, hu, hu'⟩ := List.any_eq_true.mp hx
+      have := hsd u hu
+      simp only [Bool.or_eq_true, beq_iff_eq] at hu'
+      rcases hu' with h1 | h1 <;> simp_all
+
 /-- The value that the query gives to the variable `y`: that of the variable of the input that
 `y` stands for, as Logos reads it; otherwise the witness `AW` of the quantifier that is false, or
-a default (`sk` for the integers). -/
+a default. -/
 noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
-    (AW AWg : List (Id × Value)) (WD : Id → Option Bool) (sk : Id → Int) (y : Id) : Value :=
+    (AW AWg : List (Id × Value)) (WD : Id → Option Bool) (y : Id) : Value :=
   match L.pre y with
   | some x => match R.vars.lookup x, lookup_var bs x with
     | some T, .Ok v =>
@@ -714,6 +858,8 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
       | some (.TupleType Ts) => dfltT (.TupleType Ts)
       | some T => if (witFnKind (L.wits R) T).isSome then .IntV (dfltCode cd R T)
         else dfltW (!negated (queryOf r.tuples (appIds r) r.query) y) T
+      | none => match swVal (L.wkeys R) L (witQ cd R r L AW) y with
+      | some v => v
       | none => match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
         | some .IntegerType => match L.lc.lookup y with
           | some (ps, b, h) =>
@@ -721,7 +867,7 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
             .IntV (cd (L.dTy R h) (.ClosureV ps b (.Env []
               (capEnv ps b (as.map Prod.fst) (decArgs (L.decs O cd R y as)
                 (as.map fun p => laVal cd R r L bs (AW ++ AWg) p))))))
-          | none => (sdElem L bs y).getD (.IntV (sk y))
+          | none => (sdElem L bs y).getD (.IntV 0)
         | some (.SetType .IntegerType) => (sdRest L bs y).getD (.SetV .IntegerType [])
         | some (.FunctionType _ _) => match L.lm.lookup y with
           | some (ps, b, h) =>
@@ -732,13 +878,37 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
           | none => .BoolV (!negated (queryOf r.tuples (appIds r) r.query) y)
         | _ => .BoolV ((WD y).getD (!negated (queryOf r.tuples (appIds r) r.query) y))
 
+/-- A witness of a quantifier that stands for no variable of the input has the value `witQ`. -/
+theorem queryVal_witQ {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {y : Id}
+    (hp : L.pre y = none) (hw : ((L.wkeys R).lookup y).isSome = true) :
+    queryVal O cd R r L bs AW AWg WD y = witQ cd R r L AW y := by
+  rw [queryVal.eq_def, witQ.eq_def]
+  simp only [hp]
+  cases AW.lookup y with
+  | some v => rfl
+  | none =>
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hw
+    rw [hT]
+    cases T <;> rfl
+
+/-- A part of a set of `L.sw` that is neither a variable of the input nor a witness has the value
+`swVal`. -/
+theorem queryVal_swVal {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
+    {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {y : Id}
+    {v : Value} (hp : L.pre y = none) (hA : AW.lookup y = none) (hw : (L.wkeys R).lookup y = none)
+    (hs : swVal (L.wkeys R) L (witQ cd R r L AW) y = some v) :
+    queryVal O cd R r L bs AW AWg WD y = v := by
+  rw [queryVal.eq_def]
+  simp only [hp, hA, hw, hs]
+
 /-- The variable `p.2` of a witness that stands for the variable `p.1` that a lambda captures has
 the value `laVal` in the query. -/
 theorem queryVal_laVal_wit {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int}
+    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool}
     {p : Id × Id} {T : Ty} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = none)
     (hT : (L.wkeys R).lookup p.2 = some T) (hA : AW'.lookup p.2 = AW.lookup p.2) :
-    queryVal O cd R r L bs AW AWg WD sk p.2 = laVal cd R r L bs AW' p := by
+    queryVal O cd R r L bs AW AWg WD p.2 = laVal cd R r L bs AW' p := by
   rw [queryVal.eq_def, laVal.eq_def]
   simp only [hψ, hp, hT, hA, Option.isSome_none, Bool.false_eq_true, ite_false]
   cases AW.lookup p.2 with
@@ -748,9 +918,9 @@ theorem queryVal_laVal_wit {cd : Ty → Value → Int} {R : InputRead} {r : Term
 /-- The variable `p.2` that the variable `p.1` of the input that a lambda captures is matched with
 has the value `laVal` in the query. -/
 theorem queryVal_laVal_pre {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L : Link}
-    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int}
+    {bs : List Binding} {AW AWg AW' : List (Id × Value)} {WD : Id → Option Bool}
     {p : Id × Id} (hψ : L.ψ.lookup p.1 = none) (hp : L.pre p.2 = some p.1) :
-    queryVal O cd R r L bs AW AWg WD sk p.2 = laVal cd R r L bs AW' p := by
+    queryVal O cd R r L bs AW AWg WD p.2 = laVal cd R r L bs AW' p := by
   rw [queryVal.eq_def, laVal.eq_def]
   simp only [hψ, hp, Option.isSome_none, Bool.false_eq_true, ite_false]
 
@@ -788,9 +958,9 @@ theorem codeTy_of_typed {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] 
     CodeTy O R L g w :=
   ⟨T, hT, h, fun hc => ht (clTyped_loose hc hT), fun on =>
     let ⟨h1, hp⟩ := PerLink.app (O := O) on _ _ hT
-    h1.elim (fun h1 => (((PerLink.res (L := L) on).told _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
+    h1.elim (fun h1 => (((PerLink.res (L := L) on).told.1 _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
         (ht (loose_of_told h1 h.1) [])).2 on)
-      fun h1 => (PerLink.res (L := L) on).loose _ _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) hp
+      fun h1 => (PerLink.res (L := L) on).loose _ _ (selfFn_res ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1)) hp
         (erase_erase T) h.2⟩
 
 /-- An argument `x` of a parameter of the type `T` of a function value, that, where `T` is a type of

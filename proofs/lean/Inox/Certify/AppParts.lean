@@ -141,6 +141,35 @@ theorem rootTy_tests {B : SmtTerm → Option Ty} {M : SmtModel} : ∀ (t : SmtTe
   | _ => intro gs T h; cases h
 
 omit [FunTyping] [FunCodes] in
+/-- The tests of `rootTyB` are Booleans in any model. -/
+theorem rootTyB_tests {B : SmtTerm → Option Ty} {M : SmtModel} : ∀ (t : SmtTerm) {gs : List SmtTerm} {T : Ty},
+    rootTyB D B t = some (gs, T) → ∀ g ∈ gs, ∃ b, __smtx_model_eval M g = .Boolean b := by
+  intro t
+  fun_induction rootTyB D B t with
+  | case1 =>
+    intro gs T h
+    cases h
+    exact fun _ h => by cases h
+  | case2 s dd i j a hn gs0 n ha d hd c fs hi f hj he ih =>
+    intro gs T h
+    cases h
+    split
+    · exact ih ha
+    · refine List.forall_mem_cons.mpr ⟨?_, ih ha⟩
+      simp only [__smtx_model_eval, __smtx_model_eval_dt_tester]
+      exact ⟨_, rfl⟩
+  | case7 s dd i j a hn gs Ts ha d U hj hd he ih =>
+    intro gs' T h
+    cases h
+    exact ih ha
+  | case11 t =>
+    intro gs T h
+    obtain ⟨T', hT, h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    exact fun _ h => by cases h
+  | _ => intro gs T h; cases h
+
+omit [FunTyping] [FunCodes] in
 theorem guardTests_bool (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g : SmtTerm}
     (hg : __smtx_typeof g = .Bool) : ∀ h ∈ guardTests g, ∃ b, __smtx_model_eval M h = .Boolean b := by
   intro h hh
@@ -326,7 +355,7 @@ theorem appClausesWith_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : S
           next hT =>
           split at ht
           · cases ht
-            exact rootTy_tests _ hT
+            exact rootTyB_tests _ hT
           · cases ht
       refine ⟨fun h hh => (List.mem_append.mp hh).elim (guardTests_bool hty hw hgb h) (hbs h), fun h => ?_⟩
       obtain ⟨v, h1, h2, h3⟩ := hgt (guardTests_true fun t ht => h t (List.mem_append_left _ ht))

@@ -114,7 +114,7 @@ theorem perT_adt_intro {W : Oracle} {B : Ask} {s c : Id} {tps Fs : List Ty} {xs 
 /-- Values of a constructor of a sort without an equality of its own, whose fields are of one
 class position by position at their types, are of one class. Where the classes go by results, the
 datatype is one that `PerT` tells the values of. -/
-theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+theorem csame_adt [EvalAdmits (.admitted O P) P] {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
     (heq : sortEq (pSs P) s = false) (hp : ByResults.on → perTy P (.ADTType s tps) = true)
     {xs ys : List Value} (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
     CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
@@ -131,7 +131,7 @@ theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s 
   exact ⟨bs, rfl, h⟩
 
 /-- Tuples of components of one class position by position are of one class. -/
-theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) Ts xs ys) :
+theorem csame_tuple [EvalAdmits (.admitted O P) P] {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) Ts xs ys) :
     CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
   refine gen_map (R := StepLW (World O P) (.admitted O P) P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs h)
   rintro as bs ⟨h1, h2, h3⟩

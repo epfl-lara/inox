@@ -561,7 +561,7 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCVA A P T v → erase T = T �
         rw [equality_ok_eq]; exact eqOk_of_not hF hs
       | true =>
         obtain ⟨h1, GT, hGT, h2⟩ := heq hs
-        obtain ⟨gt, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+        obtain ⟨gt, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
         refine ⟨gt, instances_ok_of_gtOk hGT, by rw [equality_ok_eq]; exact h2, ?_⟩
         rw [eq_types_eq, eq_sorts_eq, h1, Bool.or_true]
     obtain ⟨gt2, hg2, hq1, hq2⟩ := hq
@@ -707,7 +707,7 @@ theorem admissible_of_clo (hO : O.SoundRest) {GT : List (Callee × List Ty × Li
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env [] vs)) = true := by
-  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
   obtain ⟨gt1, hg1, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
       lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
     (fun hA h T a hT ha => (h T a hT ha).mono hA) (Γ.map Prod.fst) fun x _ => by

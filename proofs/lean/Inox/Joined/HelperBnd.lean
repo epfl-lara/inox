@@ -149,8 +149,17 @@ theorem construct_bnd (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (
               (match holds with
               | (Value.BoolV true) =>
                 (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
-              | (Value.PropV _ _) =>
-                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+              | (Value.PropV t penv) =>
+                (if _h : guarded = true then
+                  (if _h : (O.assumption_holds P (capture penv t) t) = true then
+                    (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+                  else
+                    (if _h : (O.assumption_fails P (capture penv t) t) = true then
+                      Result.Stuck
+                    else
+                      Result.OutOfFuel))
+                else
+                  (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)))
               | _ =>
                 Result.Stuck)))))))))) := by
   rw [construct.eq_def]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))

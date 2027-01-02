@@ -46,19 +46,24 @@ The checks of these steps are of three places:
 - A2 and A6: the lambdas of the path are expanded through the facts of `rootCheck`
   (`Accepts.expand_accepts`), or through `gExpand`, whose lambdas are closed and of one parameter
   of a primitive type (`Closures.closedLam`).
-- F1: only calls without type arguments, by `Joined.unfoldCheck` (`unfold_call`), where no
-  parameter is free in the arguments after its own. A call of a generic function has the body at
-  the instance of its type parameters, which needs that the evaluation of a body where its type
-  parameters are bound is that of its instance (`TypeSubst.esubst`); `InstSubst` has it only
-  for closures (`ev_inst_clo`). `Closures.ruleV0` takes no `unfold` but of calls to literals.
+- F1: only calls without type arguments, by `Joined.unfoldCheck` (`unfold_call`, and its
+  converse in `Joined.StepCtx.stepRootV`), where no parameter is free in the arguments after its
+  own; `Joined.CallSteps` and `Joined.LetSteps` unfold the same calls. A call of a generic function
+  has the body at the instance of its type parameters, which needs that the evaluation of a body
+  where its type parameters are bound is that of its instance (`TypeSubst.esubst`); `InstSubst` has
+  it only for closures (`ev_inst_clo`). `Closures.ruleV0` takes no `unfold` but of calls to literals.
 - F2: a constant without type parameters unfolds by `Joined.unfoldCheck` (`unfold_const`), or
   by `callCheck` where its body is ground (`unfold_const_ground`).
 - F3: the values that are literals of integers, Booleans, strings, bit-vectors, characters and
   the unit (`evaluate_lit`), of floating-point numbers (`evaluate_fp`) and of reals in lowest terms
   (`evaluate_real`), of terms that `geval` evaluates; constructions of sorts without invariants and
-  lambdas of one primitive parameter through `vfCheck`. Values of other kinds (maps, bags, sets of
-  several elements, lambdas of several parameters), and terms with calls, lets or selections,
-  which `geval` doesn't evaluate, aren't accepted but by `callCheck` for calls of literals.
+  lambdas of one primitive parameter through `vfCheck`. The typed steps also evaluate terms
+  without free variables that call the functions of the program, to literals of integers,
+  Booleans, strings, bit-vectors, reals in lowest terms and canonical floating-point numbers, and
+  equalities of datatypes and tuples to Booleans (`LamBodies.closedCheck`, `ClosedEval.ceval`, 300
+  deep), and calls whose results are lambdas through the steps of `Joined.CallSteps`. Left: sets,
+  bags and maps of several elements, characters and datatypes as results of `closedCheck`, and
+  lambdas of several parameters or that return lambdas as values.
 - F4: `rename` of lambdas of one parameter of the integers or the Booleans (`rename_lambda`).
 -/
 

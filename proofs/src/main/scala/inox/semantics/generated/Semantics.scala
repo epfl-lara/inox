@@ -266,6 +266,7 @@ object Semantics {
   sealed abstract class Inst
   final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
   final case class Interp(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
+  final case class Assumption(prop: Expr, sub: List[Param], ctx: List[Param]) extends Inst
 
   final case class LambdaEntry(params: List[Param], body: Expr, ctx: List[Param])
 
@@ -1498,7 +1499,19 @@ object Semantics {
                     case Sort(_, _, Some(inv), _) => call(v_P, guarded, fuel, inv, tps, env_types(env), Cons(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs), Nil())) match {
                         case Ok(holds) => ((holds) match {
                           case BoolV(true) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
-                          case PropV(_, _) => Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                          case PropV(t, penv) => (if (guarded) {
+                              (if (assumption_holds(v_P, capture(penv, t), t)) {
+                                Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                              } else {
+                                (if (assumption_fails(v_P, capture(penv, t), t)) {
+                                  Stuck()
+                                } else {
+                                  OutOfFuel()
+                                })
+                              })
+                            } else {
+                              Ok(ADTV(c, erase_all(resolve_all(env_types(env), tps)), vs))
+                            })
                           case _ => Stuck()
                         })
                         case Stuck() => Stuck()
@@ -4137,6 +4150,19 @@ object Semantics {
         case Cons(Param(_, t), rest) => (declared_type(ss, t) && declared_params(ss, rest))
       })
 
+    def free_ctx(e: Expr, ctx: List[Param], rest: List[Param]): List[Param] =
+      ((rest) match {
+        case Nil() => Nil()
+        case Cons(Param(x, _), more) => (if (occurs_free(x, e)) {
+            ((ctx_type(ctx, x)) match {
+              case Some(t) => Cons(Param(x, erase(t)), free_ctx(e, ctx, more))
+              case None() => free_ctx(e, ctx, more)
+            })
+          } else {
+            free_ctx(e, ctx, more)
+          })
+      })
+
     def eq_type(ss: List[Sort], es: List[Id], sets: Boolean, t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
@@ -4371,6 +4397,7 @@ object Semantics {
                 find_instance(rest, g, tps)
               })
             case Interp(_, _, _, _) => find_instance(rest, g, tps)
+            case Assumption(_, _, _) => find_instance(rest, g, tps)
           })
       })
 
@@ -4384,6 +4411,7 @@ object Semantics {
               } else {
                 find_interp(rest, f, tps)
               })
+            case Assumption(_, _, _) => find_interp(rest, f, tps)
           })
       })
 
@@ -4422,6 +4450,21 @@ object Semantics {
 
     /** `eq-vars` in the semantics, which quantifies over values: an oracle gives it. */
     def eq_vars(cs: List[Constructor], ss: List[Sort], ctx: List[Param], e: Expr): Boolean
+
+    /** `same-subst` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_subst(sub: List[Param], sub2: List[Param]): Boolean
+
+    /** `same-ctx` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_ctx(ctx: List[Param], ctx2: List[Param], e: Expr): Boolean
+
+    def assumed_at(gt: List[Inst], sub: List[Param], ctx: List[Param], p: Expr): Boolean =
+      ((gt) match {
+        case Nil() => false
+        case Cons(i, rest) => (((i) match {
+            case Assumption(q, sub2, ctx2) => ((q == p) && (same_subst(sub2, sub) && same_ctx(ctx2, ctx, p)))
+            case _ => false
+          }) || assumed_at(rest, sub, ctx, p))
+      })
 
     def all_boolean(ts: List[Type]): Boolean =
       ((ts) match {
@@ -4728,13 +4771,17 @@ object Semantics {
                 case Some(ADTType(_, _)) => Some(BooleanType())
                 case _ => None()
               })
-            case Lambda(ps, b) => {
-                val ts = subst_types(sub, param_types(ps))
-                ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
-                  case Some(u) => Some(FunctionType(erase_all(ts), u))
-                  case None() => None()
-                })
-              }
+            case Lambda(ps, b) => (if ((ctx_vars(ctx, e) && declared_params(ss, free_ctx(e, ctx, ctx)))) {
+                {
+                  val ts = subst_types(sub, param_types(ps))
+                  ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
+                    case Some(u) => Some(FunctionType(erase_all(ts), u))
+                    case None() => None()
+                  })
+                }
+              } else {
+                None()
+              })
             case Application(f, args) => ((type_of(v_P, gt, sub, ctx, f)) match {
                 case Some(FunctionType(ts, u)) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
                     case Some(ats) => (if ((ats == ts)) {
@@ -4949,7 +4996,7 @@ object Semantics {
               } else {
                 None()
               })
-            case PropAssume(p, b) => (if (eq_vars(cs, ss, ctx, p)) {
+            case PropAssume(p, b) => (if ((eq_vars(cs, ss, ctx, p) || assumed_at(gt, sub, ctx, p))) {
                 type_of(v_P, gt, sub, ctx, b)
               } else {
                 None()
@@ -5008,6 +5055,93 @@ object Semantics {
         case Cons(ExprPair(a, b), rest) => ((is_type(k, type_of(v_P, gt, sub, ctx, a)) && is_type(v, type_of(v_P, gt, sub, ctx, b))) && type_of_pairs(v_P, gt, sub, ctx, k, v, rest))
       })
 
+    def param_ctx(sub: List[Param], ps: List[Param]): List[Param] =
+      zip_params(param_ids(ps), erase_all(subst_types(sub, param_types(ps))))
+
+    def bind_params(sub: List[Param], ctx: List[Param], ps: List[Param]): List[Param] =
+      ((ps) match {
+        case Nil() => ctx
+        case Cons(Param(x, t), rest) => bind_params(sub, Cons(Param(x, erase(subst_type(sub, t))), ctx), rest)
+      })
+
+    def prop_checks(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], p: Expr): Boolean =
+      ((p) match {
+        case Forall(ps, b) => (params_check(v_P, gt, sub, ctx, ps) && operand_checks(v_P, gt, sub, append_params(param_ctx(sub, ps), ctx), b))
+        case PropAnd(es) => operands_check(v_P, gt, sub, ctx, es)
+        case PropOr(es) => operands_check(v_P, gt, sub, ctx, es)
+        case PropNot(a) => operand_checks(v_P, gt, sub, ctx, a)
+        case PropImplies(a, b) => (operand_checks(v_P, gt, sub, ctx, a) && operand_checks(v_P, gt, sub, ctx, b))
+        case PropEquals(a, b) => (operand_checks(v_P, gt, sub, ctx, a) && operand_checks(v_P, gt, sub, ctx, b))
+        case PropIf(c, a, b) => ((operand_checks(v_P, gt, sub, ctx, c) && operand_checks(v_P, gt, sub, ctx, a)) && operand_checks(v_P, gt, sub, ctx, b))
+        case _ => false
+      })
+
+    def operand_checks(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], e: Expr): Boolean =
+      (is_type(BooleanType(), type_of(v_P, gt, sub, ctx, e)) || prop_checks(v_P, gt, sub, ctx, e))
+
+    def operands_check(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => true
+        case Cons(e, rest) => (operand_checks(v_P, gt, sub, ctx, e) && operands_check(v_P, gt, sub, ctx, rest))
+      })
+
+    def preds_check(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], t: Type): Boolean =
+      ((t) match {
+        case RefinementType(x, u, p) => (preds_check(v_P, gt, sub, ctx, u) && operand_checks(v_P, gt, sub, Cons(Param(x, erase(subst_type(sub, u))), ctx), p))
+        case TupleType(ts) => all_preds_check(v_P, gt, sub, ctx, ts)
+        case SetType(u) => preds_check(v_P, gt, sub, ctx, u)
+        case BagType(u) => preds_check(v_P, gt, sub, ctx, u)
+        case MapType(k, v) => (preds_check(v_P, gt, sub, ctx, k) && preds_check(v_P, gt, sub, ctx, v))
+        case FunctionType(ts, u) => (all_preds_check(v_P, gt, sub, ctx, ts) && preds_check(v_P, gt, sub, ctx, u))
+        case PiType(ps, u) => (params_check(v_P, gt, sub, ctx, ps) && preds_check(v_P, gt, sub, append_params(param_ctx(sub, ps), ctx), u))
+        case SigmaType(ps, u) => (params_check(v_P, gt, sub, ctx, ps) && preds_check(v_P, gt, sub, bind_params(sub, ctx, ps), u))
+        case _ => true
+      })
+
+    def all_preds_check(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (preds_check(v_P, gt, sub, ctx, t) && all_preds_check(v_P, gt, sub, ctx, rest))
+      })
+
+    def params_check(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], ps: List[Param]): Boolean =
+      ((ps) match {
+        case Nil() => true
+        case Cons(Param(x, t), rest) => (preds_check(v_P, gt, sub, ctx, t) && params_check(v_P, gt, sub, Cons(Param(x, erase(subst_type(sub, t))), ctx), rest))
+      })
+
+    def functions_assume(p: Expr, fs: List[FunDef]): Boolean =
+      ((fs) match {
+        case Nil() => false
+        case Cons(FunDef(_, _, _, _, _, body), rest) => (assumes(p, body) || functions_assume(p, rest))
+      })
+
+    /** `same-types` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_types(tys: List[TypeBinding], tys2: List[TypeBinding], sub: List[Param], sub2: List[Param]): Boolean
+
+    def same_pairs(ctx: List[Param], ctx2: List[Param], pairs: List[IdPair]): Boolean =
+      ((pairs) match {
+        case Nil() => true
+        case Cons(IdPair(x, y), rest) => ((erase_type(ctx_type(ctx, x)) == erase_type(ctx_type(ctx2, y))) && same_pairs(ctx, ctx2, rest))
+      })
+
+    /** `same-assumption` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_assumption(p: Expr, sub: List[Param], ctx: List[Param], q: Expr, sub2: List[Param], ctx2: List[Param]): Boolean
+
+    def assumption_ok(v_P: Program, gt: List[Inst], steps: List[Inst], p: Expr, sub: List[Param], ctx: List[Param]): Boolean =
+      ((steps) match {
+        case Nil() => ((v_P) match {
+            case Program(fs, cs, ss, _, _, _) => ((!(eq_vars(cs, ss, ctx, p)) && functions_assume(p, fs)) && prop_checks(v_P, gt, sub, ctx, p))
+          })
+        case Cons(i, rest) => ((i) match {
+            case Assumption(q, sub2, ctx2) => (same_assumption(q, sub2, ctx2, p, sub, ctx) && assumption_ok(v_P, gt, rest, q, sub2, ctx2))
+            case _ => false
+          })
+      })
+
+    /** `some-assumption-ok` in the semantics, which quantifies over values: an oracle gives it. */
+    def some_assumption_ok(v_P: Program, gt: List[Inst], p: Expr, sub: List[Param], ctx: List[Param]): Boolean
+
     def instances_ok(v_P: Program, gt: List[Inst], insts: List[Inst]): Boolean =
       ((insts) match {
         case Nil() => true
@@ -5026,6 +5160,7 @@ object Semantics {
                 case _ => false
               })
           })) && instances_ok(v_P, gt, rest))
+        case Cons(Assumption(p, sub, ctx), rest) => (some_assumption_ok(v_P, gt, p, sub, ctx) && instances_ok(v_P, gt, rest))
       })
 
     def ids_fit_exactly(xs: List[Id], ts: List[Type]): Boolean =
@@ -5044,6 +5179,249 @@ object Semantics {
       ((tys) match {
         case Nil() => Nil()
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
+      })
+
+    def assumes(q: Expr, e: Expr): Boolean = e match {
+      case Assume(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Variable(_) =>
+        false
+      case Let(_, x1, x2) =>
+        (assumes(q, x1) || assumes(q, x2))
+      case Application(x0, x1) =>
+        (assumes(q, x0) || list_assumes(q, x1))
+      case Lambda(_, x1) =>
+        assumes(q, x1)
+      case Forall(_, x1) =>
+        assumes(q, x1)
+      case UninterpretedCall(_, _, x2) =>
+        list_assumes(q, x2)
+      case Error() =>
+        false
+      case FunctionInvocation(_, _, x2) =>
+        list_assumes(q, x2)
+      case IfExpr(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case CharLiteral(_) =>
+        false
+      case BVLiteral(_, _, _) =>
+        false
+      case IntegerLiteral(_) =>
+        false
+      case FractionLiteral(_, _) =>
+        false
+      case FPLiteral(_, _, _) =>
+        false
+      case BooleanLiteral(_) =>
+        false
+      case StringLiteral(_) =>
+        false
+      case UnitLiteral() =>
+        false
+      case RoundNearestTiesToEven() =>
+        false
+      case RoundNearestTiesToAway() =>
+        false
+      case RoundTowardPositive() =>
+        false
+      case RoundTowardNegative() =>
+        false
+      case RoundTowardZero() =>
+        false
+      case ADT(_, _, x2) =>
+        list_assumes(q, x2)
+      case IsConstructor(x0, _) =>
+        assumes(q, x0)
+      case ADTSelector(x0, _) =>
+        assumes(q, x0)
+      case Equals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case And(x0) =>
+        list_assumes(q, x0)
+      case Or(x0) =>
+        list_assumes(q, x0)
+      case Implies(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Not(x0) =>
+        assumes(q, x0)
+      case StringConcat(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case SubString(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case StringLength(x0) =>
+        assumes(q, x0)
+      case Plus(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Minus(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case UMinus(x0) =>
+        assumes(q, x0)
+      case Times(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Division(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Remainder(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Modulo(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case LessThan(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case GreaterThan(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case LessEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case GreaterEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVNot(x0) =>
+        assumes(q, x0)
+      case BVAnd(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVOr(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVXor(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVShiftLeft(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVAShiftRight(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVLShiftRight(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BVNarrowingCast(x0, _) =>
+        assumes(q, x0)
+      case BVWideningCast(x0, _) =>
+        assumes(q, x0)
+      case BVUnsignedToSigned(x0) =>
+        assumes(q, x0)
+      case BVSignedToUnsigned(x0) =>
+        assumes(q, x0)
+      case BVToInt(x0) =>
+        assumes(q, x0)
+      case IntToBV(_, _, x2) =>
+        assumes(q, x2)
+      case FPEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPAdd(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case FPSub(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case FPUMinus(x0) =>
+        assumes(q, x0)
+      case FPFMA(x0, x1, x2, x3) =>
+        (((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2)) || assumes(q, x3))
+      case FPMul(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case FPDiv(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case FPAbs(x0) =>
+        assumes(q, x0)
+      case FPMax(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPMin(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPRound(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case Sqrt(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPCast(_, _, x2, x3) =>
+        (assumes(q, x2) || assumes(q, x3))
+      case FPFromBinary(_, _, x2) =>
+        assumes(q, x2)
+      case FPToBV(_, _, x2, x3) =>
+        (assumes(q, x2) || assumes(q, x3))
+      case FPToReal(x0) =>
+        assumes(q, x0)
+      case FPLessThan(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPGreaterThan(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPLessEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPGreaterEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FPIsZero(x0) =>
+        assumes(q, x0)
+      case FPIsInfinite(x0) =>
+        assumes(q, x0)
+      case FPIsNaN(x0) =>
+        assumes(q, x0)
+      case FPIsNegative(x0) =>
+        assumes(q, x0)
+      case FPIsPositive(x0) =>
+        assumes(q, x0)
+      case FPIsNormal(x0) =>
+        assumes(q, x0)
+      case FPIsSubnormal(x0) =>
+        assumes(q, x0)
+      case Tuple(x0) =>
+        list_assumes(q, x0)
+      case TupleSelect(x0, _) =>
+        assumes(q, x0)
+      case FiniteSet(x0, _) =>
+        list_assumes(q, x0)
+      case SetAdd(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case ElementOfSet(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case SubsetOf(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case SetIntersection(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case SetUnion(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case SetDifference(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FiniteBag(x0, _) =>
+        pairs_assume(q, x0)
+      case BagAdd(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case MultiplicityInBag(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BagIntersection(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BagUnion(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case BagDifference(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case FiniteMap(x0, x1, _, _) =>
+        (pairs_assume(q, x0) || assumes(q, x1))
+      case MapApply(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case MapUpdated(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case MapMerge(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case PropAnd(x0) =>
+        list_assumes(q, x0)
+      case PropOr(x0) =>
+        list_assumes(q, x0)
+      case PropImplies(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case PropNot(x0) =>
+        assumes(q, x0)
+      case PropEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case PropIf(x0, x1, x2) =>
+        ((assumes(q, x0) || assumes(q, x1)) || assumes(q, x2))
+      case PropAssume(x0, x1) =>
+        (((x0 == q) || assumes(q, x0)) || assumes(q, x1))
+      case ExtEquals(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case ExtElementOfSet(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+      case ExtSubsetOf(x0, x1) =>
+        (assumes(q, x0) || assumes(q, x1))
+    }
+
+    def list_assumes(q: Expr, es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(e, rest) => (assumes(q, e) || list_assumes(q, rest))
+      })
+
+    def pairs_assume(q: Expr, es: List[ExprPair]): Boolean =
+      ((es) match {
+        case Nil() => false
+        case Cons(ExprPair(a, b), rest) => ((assumes(q, a) || assumes(q, b)) || pairs_assume(q, rest))
       })
 
     def pure_expr(ss: List[Sort], e: Expr): Boolean = e match {

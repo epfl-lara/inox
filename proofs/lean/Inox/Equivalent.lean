@@ -2285,6 +2285,18 @@ theorem call_rr (f : Id) {tps1 tps2 : List Ty} {tenv1 tenv2 : List TypeBinding}
       · exact trivial
       · exact trivial
 
+omit hpred in
+/-- The oracle decides the assumptions of equivalent propositions alike. -/
+theorem _root_.Inox.Semantics.Oracle.Respects.guard_ev (hR : O.Respects) (P : Program) {t u : Expr}
+    {e e' : Env} (h : EV (.PropV t e) (.PropV u e')) :
+    O.assumption_holds P e t = O.assumption_holds P e' u ∧
+      O.assumption_fails P e t = O.assumption_fails P e' u := by
+  have := hR.assumption P e t e' u
+  simp only [respects_assumption, h, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    decide_eq_true_eq] at this
+  exact this
+
+set_option linter.unusedSimpArgs false in
 theorem construct_rr (hR : O.Respects) (c : Id) {tps1 tps2 : List Ty} {ta tb : List TypeBinding}
     {rho ps0 : List IdPair} (ht : pair_types ta tb rho tps1 tps2 = some ps0) (v1 v2 : List Binding)
     {vs ws : List Value} (hv : EVs vs ws) :
@@ -2292,7 +2304,7 @@ theorem construct_rr (hR : O.Respects) (c : Id) {tps1 tps2 : List Ty} {ta tb : L
   have hres := resolve_all_eq hR ht
   unfold construct
   cases P with
-  | Program fs cs ss is eq _ =>
+  | Program fs cs ss is eq ft =>
     simp only [env_types, hres]
     split
     · rename_i k _
@@ -2304,9 +2316,25 @@ theorem construct_rr (hR : O.Respects) (c : Id) {tps1 tps2 : List Ty} {ta tb : L
           · exact ev_adt hv
           · rr_step (call_rr hpred _ ht (show EVs [_] [_] by
               simpa [EVs] using ev_adt hv)) with holds hh
+            have hh' := hh
+            revert hh'
             apply eqv_elim _ _ hh
-            case scalar => intro v _; split <;> first | exact ev_adt hv | exact trivial
-            case prop => intros; exact ev_adt hv
+            case scalar =>
+              intro v hs _; split <;> first | exact ev_adt hv | exact trivial | (simp [scalar] at hs)
+            case prop =>
+              intro t ta vars u tb vars2 _ h0 hc _
+              have hev : EV (.PropV t (capture (.Env ta vars) t)) (.PropV u (capture (.Env tb vars2) u)) := by
+                simp only [capture]; exact ev_prop h0 (captures_trim h0 hc)
+              obtain ⟨h1, h2⟩ := hR.guard_ev (Program.Program fs cs ss is eq ft) hev
+              dsimp only
+              rw [h1, h2]
+              by_cases hg : gd = true <;>
+                by_cases ha : O.assumption_holds (Program.Program fs cs ss is eq ft)
+                  (capture (.Env tb vars2) u) u = true <;>
+                by_cases hf : O.assumption_fails (Program.Program fs cs ss is eq ft)
+                  (capture (.Env tb vars2) u) u = true <;>
+                simp only [hg, ha, hf, Bool.false_eq_true, dite_true, dite_false, RR] <;>
+                exact ev_adt hv
             all_goals (intros; exact trivial)
         · exact trivial
         · exact trivial

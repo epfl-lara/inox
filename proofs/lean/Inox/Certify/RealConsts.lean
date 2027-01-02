@@ -99,7 +99,7 @@ theorem ratConsts_ok (hty : LogosTyping) [FunTyping] [FunCodes] {G : Graph} {O :
     split at hc
     · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
       obtain ⟨ht, rfl⟩ := hc
-      obtain ⟨n, hn⟩ := hM.2 _ hst (by simp)
+      obtain ⟨n, hn⟩ := hM.2.1 _ hst (by simp)
       rw [hn, ht]
       exact ratV_real n (by simp)
     · cases hc

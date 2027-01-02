@@ -223,12 +223,12 @@ theorem inKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : L
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program)
     (hLL : LamsListed O R0.program S) (hGw : GenericWith R0.program S)
-    (hcl : closedTC R0.program = true) (hIP : InterpsPure R0.program)
+    (hcl : closedTC R0.program = true) (hW : InterpsWf R0.program)
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs R0.program) t = true)
     (hG : InstsHold R0.program G) (h : inPlainB C R0 G = true) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t =>
       tyOkS (pSs R0.program) (progEqS R0.program) (inOkS C) [] [] (fun _ => true) (inAds C R0.program) t = true ∧ erase t = t) :=
-  ⟨keeps_varOracle_in_cl hO hTA hR hne hLL hGw hcl hIP (tyClosed_in h hG),
+  ⟨keeps_varOracle_in_cl hO hTA hR hne hLL hGw hcl hW (tyClosed_in h hG),
     fun _ _ hf he => ⟨tyOkS_fnsTy hprim h (fun _ _ _ _ hm => hm) hf he, he⟩⟩
 
 end Inox.BagInput

@@ -195,18 +195,25 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 variable (G O P D S) in
 /-- What the rule needs of the equations of the predicates: each is that of a predicate of `S`,
 whose body, with the parameters bound to the arguments, is true or false as its calls hold or
-fail, where the calls of the functions agree. -/
+fail, and makes true the Booleans that it assumes around it (`pcondsE`) where they do, where the calls
+of the functions agree. -/
 def PredEqsOk (eqs : List Equation) : Prop :=
   ∀ e ∈ eqs, (sigOf e).prop = true → sigOf e ∈ S ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
       (tr D S (sigOf e).params (bodyOf e)) ∧
-    ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) →
+    (∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) →
       ∀ vs n b, List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) →
         ptruth G O P n (sigOf e).name [] vs = .Ok b →
         __smtx_model_eval (setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))))
-          (tr D S (sigOf e).params (bodyOf e)) = .Boolean b
+          (tr D S (sigOf e).params (bodyOf e)) = .Boolean b) ∧
+    ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) →
+      ∀ vs n b, List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) →
+        ptruth G O P n (sigOf e).name [] vs = .Ok b →
+        ∀ p ∈ pcondsE (bodyOf e), infer D S (sigOf e).params p = some .bool →
+        __smtx_model_eval (setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))))
+          (tr D S (sigOf e).params p) = .Boolean true
 
 variable (G O P D S) in
 /-- The calls of the predicates of `S` that `tot` marks, to arguments of their types, hold or fail
@@ -263,7 +270,7 @@ theorem callBodies_sound (hty : LogosTyping) (hD : DataOk D) (hFo : FoData D) {e
   simp only [callBodies, List.mem_map, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq,
     List.all_eq_true] at h
   obtain ⟨e, ⟨he, ⟨⟨⟨⟨⟨hp, ht⟩, hhead⟩, hpar⟩, hnv⟩, hva⟩, hqo⟩, rfl⟩ := h
-  obtain ⟨hs, hpe, hterm, hbody⟩ := hPE e he hp
+  obtain ⟨hs, hpe, hterm, hbody, -⟩ := hPE e he hp
   obtain ⟨vs, hvs, hus⟩ := args_vals hty hD hFo hw hV hEnv hbnd _ _ hva
   obtain ⟨n, b, hb⟩ := htot _ hs hp ht vs hvs
   have hrhs : rhsOf e = tr D S (sigOf e).params (bodyOf e) := by simp only [rhsOf, hterm]
@@ -325,6 +332,37 @@ theorem eval_nameQuants {M : SmtModel} {Q : List (Term × Term)}
   | case8 c a b ihc iha ihb => simp only [nameQuants, __smtx_model_eval, ihc, iha, ihb]
   | case9 t => simp only [nameQuants]
 
+/-- A quantifier that a step gives a counterexample has the truth of its instance there, in a model where
+the clauses of the steps hold. -/
+theorem skolemQuants_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M)
+    (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true) :
+    ∀ q ∈ skolemQuants r, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
+      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b := by
+  intro p hp
+  obtain ⟨st, hst, hp⟩ := List.mem_filterMap.mp hp
+  split at hp
+  · next k q ψ =>
+    split at hp
+    · next hc =>
+      cases hp
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨hi, hψ⟩, hq⟩ := hc
+      obtain ⟨bq, hbq⟩ := eval_bool hty hw hq
+      obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψ
+      have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
+      simp only [eo_to_smt_mkImp] at hsk
+      rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
+        __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
+          (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
+      refine ⟨bq, hbq, ?_⟩
+      cases bq
+      · cases bψ
+        · exact hbψ
+        · cases hsk
+      · exact Instantiate.instanceOf_sound hw hi hbq
+    · cases hp
+  · cases hp
+
 /-- **The clauses of `predClauses` hold** in a model where the calls of the functions and of the
 predicates and the variables agree, and where the clauses of the steps hold. -/
 theorem predClauses_hold (hty : LogosTyping) {r : TermSteps} (hD : DataOk (dataOf r))
@@ -338,33 +376,7 @@ theorem predClauses_hold (hty : LogosTyping) {r : TermSteps} (hD : DataOk (dataO
     (hcl : ∀ c ∈ extend r.base r.fresh, __smtx_model_eval M (__eo_to_smt c) = .Boolean true)
     {ts : List SmtTerm} {c : SmtTerm} (h : c ∈ predClauses r tot ts) :
     __smtx_model_eval M c = .Boolean true := by
-  -- a quantifier has the truth of its instance at its counterexample
-  have hQ : ∀ q ∈ skolemQuants r, ∃ b, __smtx_model_eval M (__eo_to_smt q.1) = .Boolean b ∧
-      __smtx_model_eval M (__eo_to_smt q.2) = .Boolean b := by
-    intro p hp
-    obtain ⟨st, hst, hp⟩ := List.mem_filterMap.mp hp
-    split at hp
-    · next k q ψ =>
-      split at hp
-      · next hc =>
-        cases hp
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨⟨hi, hψ⟩, hq⟩ := hc
-        obtain ⟨bq, hbq⟩ := eval_bool hty hw hq
-        obtain ⟨bψ, hbψ⟩ := eval_bool hty hw hψ
-        have hsk := hcl (mkImp ψ q) (clause_mem_extend hst (by simp [Step.clauses]))
-        simp only [eo_to_smt_mkImp] at hsk
-        rw [show __smtx_model_eval M (.imp (__eo_to_smt ψ) (__eo_to_smt q)) =
-          __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt ψ))
-            (__smtx_model_eval M (__eo_to_smt q)) from rfl, hbψ, hbq] at hsk
-        refine ⟨bq, hbq, ?_⟩
-        cases bq
-        · cases bψ
-          · exact hbψ
-          · cases hsk
-        · exact Instantiate.instanceOf_sound hw hi hbq
-      · cases hp
-    · cases hp
+  have hQ := skolemQuants_hold hty hw hcl
   obtain ⟨a, -, h⟩ := List.mem_flatMap.mp h
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
   obtain ⟨v, h1, h2⟩ := callBodies_sound hty hD hFo hPE htot hw hA.1 hA.2.2 hA.2.1 hEnv hbnd hb

@@ -645,14 +645,16 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
     exact .raw h0 h1 h2 hl hl (fields h h4 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
   | map l r h1 _ _ _ _ _ _ _ i1 _ ih3 _ _ ih5l _ ih6 =>
     obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
-    have g : ∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep _ k ∧ R D O P Rep Te _ v v :=
+    have g : ∀ k v, MapEntry.MapEntry k v ∈ ys →
+        (Good O P D.F Rep _ k ∧ KeyTyped P _ k) ∧ R D O P Rep Te _ v v :=
       fun k v m => by
         obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v m
         have := h1 k' v' m
-        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev hR this.2 e1⟩, ih3 k' v' m e2⟩
+        exact ⟨⟨⟨hasS_ev hR hs this.1.1 e1, pos_ev hR this.1.2 e1⟩,
+          this.2.imp id fun t => typed_ev t e1⟩, ih3 k' v' m e2⟩
     exact .map id id (fun k v m => (g k v m).1) (fun k v m => (g k v m).1)
       (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (fun _ => ih5l hd) (ih5l hd) (ih5l hd)
-      (fun k hk => ih6 k hk (mapGetB_ev hR hd h)) ((keyCnt_congr ek).1 i1) ((keyCnt_congr ek).1 i1)
+      (fun k hk => ih6 k hk (mapGetB_ev hR hd h)) ((countIs_congr ek).1 i1) ((countIs_congr ek).1 i1)
   | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
     obtain ⟨qs, c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨p1, p2, e1, e2, rfl⟩ := join_iff.1 hp

@@ -198,21 +198,18 @@ theorem erasedSort_knR {cs : List Constructor} {ss : List ADTSort} {s : Id}
   let ⟨s0, tparams, hl, hF⟩ := knRS_ctor hs hc
   ⟨s0, tparams, hl, fun F hm => knRF_erasedB F (hF F hm).1⟩
 
-/-- The fields of a constructor of a sort of `ErasedSort`, at erased type arguments: Inox types
-them at the types that `ctorTys` gives. -/
-theorem erased_fields {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
-    (hs : ErasedSort cs ss s) (he : erasedBs tps = true) {c c0 s0 : Id} {fs : List Param}
-    {tparams : List Id} {eq : Option Id}
+/-- The fields of data of a sort whose fields are of `erasedB`, at type arguments that are. -/
+theorem erased_fields_of {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
+    (he : erasedBs tps = true) {c c0 s0 : Id} {fs : List Param}
+    {tparams : List Id} {inv eq : Option Id}
     (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs))
-    (hl : lookup_sort ss s = .Ok (.Sort s0 tparams none eq)) (har : tparams.length = tps.length) :
+    (hl : lookup_sort ss s = .Ok (.Sort s0 tparams inv eq)) (har : tparams.length = tps.length)
+    (hF : ∀ F ∈ param_types fs, erasedB F = true) :
     ∃ Fs, ctorTys cs ss s tps c = some Fs ∧
       (∀ F ∈ param_types fs, pair_type (bind_types tparams tps []) (bind_types tparams tps []) [] F F =
         some []) ∧
       erase_all Fs = (param_types fs).map
         (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps []))) := by
-  obtain ⟨s1, tparams1, hl1, hF⟩ := hs hc
-  rw [hl] at hl1
-  cases hl1
   have hσ : ∀ x U, Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps []) x = some U →
       erasedB U = true := by
     intro x U h
@@ -231,6 +228,23 @@ theorem erased_fields {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
     rw [List.map_cons, List.map_cons, erase_all_cons, ih fun F h => hF F (.tail _ h), esubst,
       erase_tsubst_dsubst (fun _ => rfl) F,
       erase_of_erasedB (erasedB_dsubst hσ F (hF F (.head _)))]
+
+/-- The fields of a constructor of a sort of `ErasedSort`, at erased type arguments: Inox types
+them at the types that `ctorTys` gives. -/
+theorem erased_fields {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
+    (hs : ErasedSort cs ss s) (he : erasedBs tps = true) {c c0 s0 : Id} {fs : List Param}
+    {tparams : List Id} {eq : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs))
+    (hl : lookup_sort ss s = .Ok (.Sort s0 tparams none eq)) (har : tparams.length = tps.length) :
+    ∃ Fs, ctorTys cs ss s tps c = some Fs ∧
+      (∀ F ∈ param_types fs, pair_type (bind_types tparams tps []) (bind_types tparams tps []) [] F F =
+        some []) ∧
+      erase_all Fs = (param_types fs).map
+        (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps []))) := by
+  obtain ⟨s1, tparams1, hl1, hF⟩ := hs hc
+  rw [hl] at hl1
+  cases hl1
+  exact erased_fields_of he hc hl har hF
 
 theorem knS_fields {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
     (hs : s ∈ knSorts cs ss) (he : erasedBs tps = true) {c c0 s0 : Id} {fs : List Param}
@@ -1010,7 +1024,7 @@ theorem TypesDetR.det (h : TypesDetR O P) : TypesDet O P :=
   ⟨fun hT ha => h.fn (st := false) (knR_of_kn _ hT) ha⟩
 
 section
-variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hD : TypesDetR O P) (hA : ApplyMono O P)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingFull P) (hD : TypesDetR O P) (hA : ApplyMono O P)
 include hO hTW hD hA
 
 /-- `PerOkN` of the types of `knR` of a depth at most `M`, where `PerOk` holds of those of smaller

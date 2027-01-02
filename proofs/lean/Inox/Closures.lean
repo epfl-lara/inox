@@ -2914,7 +2914,7 @@ theorem fconstruct_ev (hC : Inox.Quotient.CodeOk noGraph O P) {n : Int} {c : Id}
   (Inox.FEquivalent.fconstruct_rl (A1 := asmC noGraph O P) (A2 := asmC noGraph O P) (n := n)
     (fun _ e f rho v1 v2 ta tb hm => (Inox.FEquivalent.feval_respects_k hC.oracle hC.graph
       (Inox.SameValues.asm_code hC) hC.ext _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1)
-    hC.graph hC.oracle c ht v1 v2 hv).ok h
+    hC.graph hC.oracle (Inox.SameValues.asm_code hC) c ht v1 v2 hv).ok h
 
 /-- What `simC` relates has related values, where the variables of `σ` and their expressions
 have related values. -/

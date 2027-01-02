@@ -279,25 +279,60 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
       by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3],
       by rw [feval_listA, feval_listA, hae, h4]⟩
 
-/-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
-an invariant has the value of what `instInv` makes of it, whatever the types. -/
-theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
-    {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
-  cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
-    (split at h <;> try cases h) <;> (split at h <;> try cases h) <;>
-    (split at h <;> cases h) <;> exact ⟨_, rfl⟩
+theorem feval_testShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {x : Expr} {v : Value} (hx : testShaped x = true) (h : fevalA Am G O P f env x = .Ok v) :
+    ∃ b, v = .BoolV b := by
+  cases x <;> simp only [testShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
+    (repeat' (first | (split at h <;> try cases h) | cases h)) <;> exact ⟨_, rfl⟩
 
 theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
-    (hx : cmpShaped x = true) :
+    (hx : testShaped x = true) :
     fevalA Am G O P f env (.Or [.BooleanLiteral false, x]) = fevalA Am G O P f env x := by
   simp only [fevalA, feval_orA, feval_boolA, Bool.false_eq_true, ↓reduceDIte]
   cases h : fevalA Am G O P f env x with
   | Ok v =>
-    obtain ⟨b, rfl⟩ := feval_cmpShaped hx h
+    obtain ⟨b, rfl⟩ := feval_testShaped hx h
     cases b <;> simp
   | Stuck => rfl
   | OutOfFuel => rfl
 
+theorem feval_andA_filter {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
+    ∀ es : List Expr, feval_andA Am G O P f env (es.filter fun e => !isTrueLit e) =
+      feval_andA Am G O P f env es
+  | [] => rfl
+  | e :: es => by
+    have ih := feval_andA_filter (Am := Am) (G := G) (O := O) (P := P) (f := f) (env := env) es
+    rcases hb : isTrueLit e with _ | _
+    · simp only [List.filter_cons, hb, Bool.not_false, ite_true, feval_andA, ih]
+    · have he := isTrueLit_eq hb
+      subst he
+      simp only [List.filter_cons, hb, Bool.not_true, Bool.false_eq_true, ite_false, ih]
+      conv => rhs; simp only [feval_andA, feval_boolA, fevalA, dite_true]
+
+/-- A conjunction has the value of its conjuncts without `true` (`conjOf`). -/
+theorem feval_conjOf {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    (es : List Expr) : fevalA Am G O P f env (conjOf es) = feval_andA Am G O P f env es := by
+  rw [← feval_andA_filter es]
+  unfold conjOf
+  generalize es.filter (fun e => !isTrueLit e) = l
+  match l with
+  | [] => simp only [fevalA]
+  | [x] =>
+    simp only
+    split
+    · next hx =>
+      simp only [feval_andA, feval_boolA]
+      cases h : fevalA Am G O P f env x with
+      | Ok v =>
+        obtain ⟨b, rfl⟩ := feval_testShaped hx h
+        cases b <;> simp
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    · simp only [fevalA]
+  | x :: y :: t => simp only [fevalA]
+
+/-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
+an invariant has the value of what `instInv` makes of it, whatever the types. -/
 theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
@@ -369,15 +404,31 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
         obtain ⟨es', hes, rfl⟩ := h
         simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, fcall_nil_tenv f (env_types env1),
           fcall_nil_tenv f (env_types env2)]
+    case And es =>
+      simp only [instInv, Option.map_eq_some_iff] at h
+      obtain ⟨es', hes, rfl⟩ := h
+      rw [feval_conjOf]
+      simp only [fevalA]
+      exact (eval_lists_eq ih _ _ hes).1
+    case TupleSelect a i =>
+      simp only [instInv] at h
+      split at h
+      · cases h
+      · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
+        simp only [fevalA, ih _ _ h1]
+    case Application g es =>
+      simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨g', hg, es', hes, rfl⟩ := h
+      simp only [fevalA, ih _ _ hg, (eval_lists_eq ih _ _ hes).2.2]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
-      | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])
+      | (obtain ⟨a', h1, b', h2, d', h3, rfl⟩ := h
+         simp only [fevalA, ih _ _ h1, ih _ _ h2, ih _ _ h3])
+      | (obtain ⟨a', h1, b', h2, rfl⟩ := h
+         simp only [fevalA, feval_boolA, feval_setA, ih _ _ h1, ih _ _ h2])
       | (obtain ⟨a', h1, rfl⟩ := h; simp only [fevalA, ih _ _ h1])
       | (cases h; done)
-      | (cases h; simp only [fevalA]; done)
-      | (obtain ⟨es', hes, rfl⟩ := h
-         simp only [fevalA]
-         first | exact (eval_lists_eq ih _ _ hes).1)
+      | (cases h; simp only [fevalA])
     split at h
     · next q =>
       by_cases hq : q = p

@@ -84,7 +84,7 @@ theorem apply_letsFn {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P
 variable {cd : Ty → Value → Int}
 
 /-- Values related to themselves are each of its own class. -/
-theorem relTs_self [ByResults] {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List Ty},
+theorem relTs_self [ByResults] {O : Oracle} {P : Program} [EvalAdmits (.admitted O P) P] : ∀ {xs : List Value} {Ts : List Ty},
     List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts →
       RelTs (CSame O P) (erase_all Ts) xs xs
   | _, _, .nil => trivial

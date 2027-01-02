@@ -491,6 +491,60 @@ end Fo
 
 /-! ## The relation, and congruence -/
 
+theorem same_count_rb {n : Int} {V : Value → Prop} (hE : ∀ v w, V v → V w → (sameR O P n v w ↔ canonD v = canonD w))
+    {v : Value} (hv : V v) {xs ys : List BagEntry} (h : RB (fun x y => canonD x = canonD y) xs ys) :
+    (∀ x k, .BagEntry x k ∈ xs → V x) → (∀ y k, .BagEntry y k ∈ ys → V y) →
+      same_count O P n xs v = same_count O P n ys v := by
+  induction h with
+  | nil => exact fun _ _ => rfl
+  | @cons a b k as bs h t ih =>
+    intro hx hy
+    have e : sameR O P n v a ↔ sameR O P n v b := by
+      rw [hE v a hv (hx _ _ (.head _)), hE v b hv (hy _ _ (.head _)), h]
+    rw [same_count.eq_def, same_count.eq_def O P n (_ :: bs)]
+    simp only [ih (fun x k h => hx x k (.tail _ h)) fun y k h => hy y k (.tail _ h)]
+    simp only [sameR] at e
+    by_cases ha : same_upto O P n v a = true
+    · simp [ha, e.1 ha]
+    · have hb : same_upto O P n v b = false := by simpa using fun h => ha (e.2 h)
+      simp [ha, hb]
+
+theorem same_count_zero {n : Int} {v : Value} : ∀ {xs : List BagEntry}, same_element O P n xs v = false →
+    same_count O P n xs v = 0
+  | [], _ => by rw [same_count.eq_def]
+  | .BagEntry x k :: xs, h => by
+    rw [same_element.eq_def] at h
+    simp only [Bool.or_eq_false_iff] at h
+    rw [same_count.eq_def]
+    simp [h.1, same_count_zero h.2]
+
+theorem same_counts_of {n : Int} {V : Value → Prop} (hr : ∀ v, V v → sameR O P n v v) {ys : List BagEntry} :
+    ∀ {xs seen : List BagEntry}, (∀ x k, .BagEntry x k ∈ xs → V x) →
+      (∀ v, V v → same_count O P n seen v + same_count O P n xs v = same_count O P n ys v) →
+      same_counts O P n seen xs ys = true
+  | [], _, _, _ => by rw [same_counts.eq_def]
+  | .BagEntry x k :: xs, seen, hx, hc => by
+    have step : ∀ (l : List BagEntry) (v : Value), same_count O P n (.BagEntry x k :: l) v =
+        (if same_upto O P n v x = true then k else 0) + same_count O P n l v := fun l v => by
+      rw [same_count.eq_def]
+      by_cases h : same_upto O P n v x = true <;> simp [h]
+    have h0 := hx x k (.head _)
+    rw [same_counts.eq_def]
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+    refine ⟨?_, same_counts_of hr (fun y m h => hx y m (.tail _ h)) fun v hv => ?_⟩
+    · by_cases he : same_element O P n seen x = true
+      · exact .inl he
+      · refine .inr ?_
+        have := hc x h0
+        rw [same_count_zero (by simpa using he), step] at this
+        have hr := hr x h0
+        simp only [sameR] at hr
+        simp only [hr, ite_true] at this
+        omega
+    · have := hc v hv
+      rw [step] at this ⊢
+      omega
+
 theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
   zero hn := same_zero hn _ _
   clo hn := same_clo hn
@@ -500,6 +554,16 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     | none => rfl
     | some f => rw [sortEq_of_ctorTys hF hc] at hs; cases hs)
   set hn := same_set hn
+  bag {n K t t' xs ys} hn hK hKk hx hy h := by
+    have hE : ∀ v w, valTy (pCs P) (pSs P) K v = true → valTy (pCs P) (pSs P) K w = true →
+        (sameR O P n v w ↔ canonD v = canonD w) := fun v w hv hw => same_fo hO hn hK hKk hv hw
+    have hr : ∀ v, valTy (pCs P) (pSs P) K v = true → sameR O P n v v := fun v hv => (hE v v hv hv).2 rfl
+    have z : ∀ v, same_count O P n [] v = 0 := fun v => by rw [same_count.eq_def]
+    have hc := fun v hv => same_count_rb hE (v := v) hv h hx hy
+    rw [sameR, same_upto.eq_def]
+    simp only [not_le.mpr hn, dite_false, Bool.and_eq_true]
+    exact ⟨same_counts_of hr hx fun v hv => by rw [z, Int.zero_add, hc v hv],
+      same_counts_of hr hy fun v hv => by rw [z, Int.zero_add, hc v hv]⟩
   eq {_ s _ c _ _ _ _} hn hs hF := by
     obtain ⟨f, hf⟩ := sort_equality_of_sortEq hF hs
     rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, hf]

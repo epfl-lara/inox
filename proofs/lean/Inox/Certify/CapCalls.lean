@@ -4,6 +4,7 @@ module
 public import Inox.Certify.CapTypes
 public import Inox.Certify.FieldTerms
 public import Inox.Joined.ContractRuns
+public import Inox.Joined.ContractVals
 public import Inox.Joined.LiftLams
 public import Inox.Joined.SideTyping
 public import Inox.Joined.WitLink
@@ -374,10 +375,17 @@ def callValued (R : InputRead) (L : Link) (f : Id) (θ : List Ty) (ks : List LK)
       | _ => false) &&
     lamsPure R.ctors R.sorts (R.stepGt l) [] [] l && lamValuedB R [] {} ps b (erase_all Ts)
 
+/-- The call of `f` of the input, at the type arguments `θ`, has a value at arguments of the kinds `ks` by its contract, where
+functions are total, recursive functions included. -/
+def callContract (R : InputRead) (L : Link) (f : Id) (θ : List Ty) (ks : List LK) : Bool :=
+  R.total && (capDTys R L ks).any fun Ts => !(erase_all Ts).any arrowTy &&
+    (contractVals R fun _ => [θ]).any fun w =>
+      decide (w.1 = .DefinedFun f) && ebeqs w.2.1 θ && ebeqs w.2.2 (erase_all Ts)
+
 /-- Where the call of `f` of the query has a value, that of the input has one: in some readings under partial functions, and where it always
 has one. -/
 def callBack (R : InputRead) (L : Link) (f : Id) (θ : List Ty) (ks : List LK) : Bool :=
-  !R.total && R.keepStuck && !L.looseLets && !R.propAsm || callValued R L f θ ks
+  !R.total && R.keepStuck && !L.looseLets && !R.propAsm || callValued R L f θ ks || callContract R L f θ ks
 
 omit [ByResults] in
 theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ a, o = some a ∧ p a = true := by
@@ -393,7 +401,13 @@ theorem callBack_congr {R : InputRead} {L L' : Link} (h : capDTy R L' = capDTy R
     rw [capDTy_tuple, capDTy_tuple] at this
     exact Option.map_injective (fun _ _ h => by cases h; rfl) this
   funext f θ ks
-  simp only [callBack, callValued, hs, hl]
+  simp only [callBack, callValued, callContract, hs, hl]
+
+theorem callBack_interps (R : InputRead) (is : List Interpretation) : callBack { R with interps := is } = callBack R := by
+  funext L f θ ks
+  unfold callBack callContract
+  rw [contractVals_interps]
+  rfl
 
 theorem callValued_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) {L : Link} [CloOk R L] {f : Id} {θ : List Ty} {ks : List LK}
@@ -418,6 +432,29 @@ theorem callValued_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
   rw [hids, hbs] at hcs
   cases hcs
   exact ⟨k, a, by simpa [trim_vars, sort_bindings, Inox.ClosedEval.append_env_empty] using hk⟩
+
+theorem callContract_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program]
+    [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L : Link} [CloOk R L] {f : Id} {θ : List Ty}
+    {ks : List LK} (h : callContract R L f θ ks = true) {vs : List Value}
+    (hvs : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs)) {bs : List Binding}
+    (hbs : bind_all (argIds ks.length) vs = .Ok bs) :
+    ∃ n a, eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ ((argIds ks.length).map .Variable)) = .Ok a := by
+  obtain ⟨-, h⟩ := Bool.and_eq_true_iff.1 h
+  obtain ⟨Ts, hTs, h⟩ := any_some h
+  obtain ⟨hA, h⟩ := Bool.and_eq_true_iff.1 h
+  obtain ⟨w, hw, h⟩ := List.any_eq_true.1 h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨hf, hθ⟩, hT⟩ := h
+  obtain ⟨vs', he, hty⟩ := (tcv_of_cap hvs).2 ks rfl
+  cases he
+  have hx := hty Ts hTs
+  rw [← ebeqs_sound hT] at hx hA
+  obtain ⟨n, a, ha⟩ := contractVals_ok hO hRsp hTW hit (Rv := TypedV O R.program) (fun _ _ _ h => h) _ w hw vs hx
+    (arrowArgs_none hx (by simpa using hA))
+  rw [hf, ebeqs_sound hθ] at ha
+  refine ⟨max 1 n, a, ?_⟩
+  rw [eval, eval_list_vars (bind_lookups (argIds_nodup _) hbs)]
+  exact ((evalOk_of_sound hO).call _ _ _ (le_max_right _ _) _ _ _ _).ok ha
 
 /-- Where the query calls the function that `f` of the input is lowered to, with values that the arguments are lowered to,
 the call of `f` has a value in the input, which it lowers to: under partial functions (`def_call_back`), and where it
@@ -446,6 +483,12 @@ def callTm (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (f : Id) (�
             some ⟨k, sg.ret, tm, tm :: as.flatMap CapTm.calls⟩ else none
         | none => none
       | none => none
+
+theorem callTm_interps (R : InputRead) (is : List Interpretation) (L : Link) : callTm { R with interps := is } L = callTm R L := by
+  funext D S f θ as
+  unfold callTm
+  simp only [callBack_interps]
+  rfl
 
 /-- `appTm_holds`, for a call of a function of the input. -/
 theorem callTm_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {G : Graph} [G.Reads] {Pl : Program}

@@ -552,12 +552,12 @@ theorem lookRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty}
     obtain ⟨b, h⟩ := h.2.2.2 a0 b0 hm0
     exact ⟨b, hw hb h⟩
 
-theorem tabRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty} {L : List Value}
-    (hL : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty} {L X : List Value}
+    (hL : ∀ a ∈ L, IsPrim a = true) (hX : ∀ a ∈ X, IsPrim a = true)
     (hw : ∀ {v w}, HasV D (retype D B w) B → Rw v w → Rw v (retype D B w))
     {xs xs' : List MapEntry} {d d' : Value} (hd : HasV D (retype D B d') B)
-    (he : HasEs D (retypeEs D A B xs') A B) (h : TabRel Rk Rw L xs d xs' d') :
-    TabRel Rk Rw L xs d (retypeEs D A B xs') (retype D B d') := by
+    (he : HasEs D (retypeEs D A B xs') A B) (h : TabRel Rk Rw L X xs d xs' d') :
+    TabRel Rk Rw L X xs d (retypeEs D A B xs') (retype D B d') := by
   have hg : ∀ a, HasV D (retype D B (mget xs' d' a)) B := fun a => by
     rw [← mget_retypeEs]; exact hasV_mget hd he a
   rw [tabRel_iff hL] at h ⊢
@@ -574,7 +574,7 @@ theorem tabRel_retypeT {Rk Rw : Value → Value → Prop} {A B : Ty} {L : List V
   · rw [entryKeys_retypeEs] at ha
     obtain ⟨a0, ha0, rfl⟩ := List.mem_map.mp ha
     have := h.2.2.1 a0 ha0
-    rwa [retype_prim (hL a0 this)]
+    rwa [retype_prim (this.elim (hL a0) (hX a0))]
 
 theorem mapLooks_retypeT {Rk Rw : Value → Value → Prop} {E : Option Ty} {k : LK} {A B : Ty}
     (hk : ∀ {v w}, HasV D (retype D A w) A → Rk v w → Rk v (retype D A w))
@@ -585,7 +585,7 @@ theorem mapLooks_retypeT {Rk Rw : Value → Value → Prop} {E : Option Ty} {k :
   cases hL : tabAt E k
   · rw [mapLooks_none hL] at h ⊢; exact lookRel_retypeT (Rk := Rk) (Rw := Rw) hk hw hd he h
   · rw [mapLooks_some hL] at h ⊢
-    exact tabRel_retypeT (Rk := Rk) (Rw := Rw) (fun _ => tabAt_prim hL) hw hd he h
+    exact tabRel_retypeT (Rk := Rk) (Rw := Rw) (fun _ => tabAt_prim hL) (fun _ => LK.tabExtra_prim) hw hd he h
 
 theorem vkn_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) = true) :
     ∀ n : Nat, RetypesT K D S (Own.VKn K C CT n)

@@ -449,7 +449,7 @@ theorem qHooksD
       have hbp : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] (bodyCtx [] c ps) b) = true :=
         pure_enc (sub := []) hF.declEnc hKd (fun x u h => by simp [ctx_type] at h) hTy _ _
           (bodyCtx_declared hps hdc) hp
-      obtain ⟨gb, hokb, hfob, htb, hdb, -⟩ := enc_typed_insts (K := K) hF hIF hgt hT (gapFree_body hgf) hbp
+      obtain ⟨gb, hokb, hfob, htb, hdb, -⟩ := enc_typed_insts (K := K) hF hIF hgt hT (gapFree_body hgf) (tysDecl_of_pure hbp)
       refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
         hO hKv hF.declEnc hKd

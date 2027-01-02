@@ -217,9 +217,9 @@ theorem CSig.entry_sound {S : CSig} {l : List (Id × List Nat × List Kind × Ki
       fun hc' => hc.2.resolve_left (by simp [hc'])⟩
   · cases he
 
-/-- Whether a kind is one of those of the results of invariants. -/
+/-- Whether a kind is that of the results of invariants: Booleans. -/
 def truthOf : Kind → Bool
-  | .bool | .prop => true
+  | .bool => true
   | _ => false
 
 /-- Whether the sort `s` has no invariant, or one that `InvCall` describes. -/
@@ -234,9 +234,8 @@ def invCheck (S : CSig) (Te : Types) (cl u : Bool) (s : Id) (tps : List Ty) (k :
       | some ([k'], kb) => kindEq k' k && truthOf kb && (!cl || S.sig.totalAt g tps)
       | _ => false)
 
-theorem truthOf_sound : ∀ {k : Kind}, truthOf k = true → k = .bool ∨ k = .prop
-  | .bool, _ => .inl rfl
-  | .prop, _ => .inr rfl
+theorem truthOf_sound : ∀ {k : Kind}, truthOf k = true → k = .bool
+  | .bool, _ => rfl
 
 theorem invCheck_sound {S : CSig} {Te : Types} {cl u : Bool} {s : Id} {tps : List Ty} {k : Kind}
     (h : invCheck S Te cl u s tps k = true) :

@@ -577,6 +577,83 @@ theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Ex
   · exact call_of_body (tparams := []) (tps := []) hO (hG p hp) ⟨pts', rt', hg⟩
       ⟨B', fun m hm => eval_tuple_inv (hB' m hm)⟩ hbs' h
 
+/-- Where the lowering of the propositions of the input is sound (`PolLow.Ok`), the calls of a
+predicate of the input that it links (`prs`, `predPairOk`), at values that relate to those of the
+arguments of a call of the predicate of the query, hold and fail as that call does. -/
+theorem pair_truth {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool}
+    {sb : List Id → List LK → Expr → Expr} (hO : O.Sound)
+    (hK : (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).Ok Gs G O
+      (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft'))
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U Di) sb Ps Pqs p = true)
+    (hsb : ∀ ps ks b vs bs, Has T Cd (.tuple ks) (.TupleV vs) → bind_all ps vs = .Ok bs →
+      ∀ tys, TruthTo Gs O (.Program Ps cs ss is eqm ft) (.Env tys bs) b (sb ps ks b))
+    (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
+    {p : Id × Id × List LK} (hp : p ∈ prs) {vs vs' : List Value}
+    (hHas : Has T Cd (.tuple p.2.2) (.TupleV vs)) (hvks : VKs K C p.2.2 vs vs' CT)
+    {env' : Env} {args' : List Expr}
+    (hargs : ∃ N : Int, ∀ m, N ≤ m → feval_list G O (.Program Pqs cs' ss' is' eqm' ft') m env' args' = .Ok vs')
+    {n : Int} {tps : List Ty} {tenv : List TypeBinding} {r : Bool}
+    (h : ctruthA (asmC Gs O (.Program Ps cs ss is eqm ft)) Gs O (.Program Ps cs ss is eqm ft) n p.1 tps
+      tenv vs = .Ok r) :
+    EvAt (fun m => ftruth G O (.Program Pqs cs' ss' is' eqm' ft') m env'
+      (.FunctionInvocation p.2.1 [] args')) r := by
+  have hblowEq : ∀ n γ c e e', (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).blow n γ c e e' =
+      (qLowB S prs leaf Gq U Di).blow n γ c e e' := blow_inv_eq (qLowB S prs leaf Gq U Di) _
+  obtain ⟨tparams, ps, pts, rt, body, ps', pts', rt', body', body1, hf, hg, hnd, hl1, hl2, hb1, hlow⟩ :=
+    predPairOk_sound (hpairs p hp)
+  obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvks).2, hl1])
+  obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvks hbs0
+  refine call_of_body (tparams := []) (tps := []) hO (hG p hp) ⟨pts', rt', hg⟩ hargs hbs' ?_
+  refine PolLow.ctruth_soundT hO hK (hGs p hp) ⟨pts, rt, hf⟩ (fun tys bs hbs => ?_)
+    (by rw [hblowEq]; exact hlow r) h
+  rw [hbs0] at hbs
+  cases hbs
+  refine ⟨⟨fun h => (by cases h), 0, envOk_params hl 0⟩, ?_⟩
+  rcases hb1 with rfl | rfl
+  · exact .refl _
+  · exact hsb _ _ _ _ _ hHas hbs0 tys
+
+/-- A call of a predicate of the input that `predCallLow` lowers with any signature `S'` that lowers
+its arguments soundly (`hVal'`), such as one that lowers more than the signature of the lowering
+`qLow`, holds and fails as the call of the query that it is lowered to, where `qLow` is sound. -/
+theorem invPredCall_truth {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool}
+    {sb : List Id → List LK → Expr → Expr} {S' : LSig} (hO : O.Sound)
+    (hK : (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).Ok Gs G O
+      (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft'))
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U Di) sb Ps Pqs p = true)
+    (hsb : ∀ ps ks b vs bs, Has T Cd (.tuple ks) (.TupleV vs) → bind_all ps vs = .Ok bs →
+      ∀ tys, TruthTo Gs O (.Program Ps cs ss is eqm ft) (.Env tys bs) b (sb ps ks b))
+    (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
+    (hVal' : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+      EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B Γ env E' CT →
+      lowersCheck S' 1000 Γ e e' k = true →
+      feval Gs O (.Program Ps cs ss is eqm ft) fuel env e = .Ok v →
+      Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m →
+        feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v')
+    {γ : QCtx} {B : Int} {env env' : Env}
+    (hE : EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B γ.2 env env' CT) {e e' : Expr}
+    (hl : predCallLow S' prs γ e e' = true) {f : Int} {b : Bool}
+    (hf : ftruth Gs O (.Program Ps cs ss is eqm ft) f env e = .Ok b) :
+    EvAt (fun m => ftruth G O (.Program Pqs cs' ss' is' eqm' ft') m env' e') b := by
+  unfold predCallLow at hl
+  split at hl
+  swap
+  · cases hl
+  next fn tps args g args' =>
+  obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hl
+  simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+  obtain ⟨⟨rfl, rfl⟩, hla⟩ := hpe
+  rw [ftruthA_call] at hf
+  split at hf
+  · next vs hvs =>
+    have htup : feval Gs O (.Program Ps cs ss is eqm ft) f env (.Tuple args) = .Ok (.TupleV vs) := by
+      simp only [fevalA, hvs]
+    obtain ⟨hHas, t', rt1, B', hB'⟩ := hVal' env' B γ.2 env _ _ _ f _ hE hla htup
+    obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt1
+    exact pair_truth hO hK hpairs hsb hGs hG hp hHas hvrs ⟨B', fun m hm => eval_tuple_inv (hB' m hm)⟩ hf
+  · cases hf
+  · cases hf
+
 /-- `qLow_okU` with no calls unfolded. -/
 theorem qLow_ok (hO : O.Sound)
     (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq) (fun _ _ b => b) Ps Pqs p = true)

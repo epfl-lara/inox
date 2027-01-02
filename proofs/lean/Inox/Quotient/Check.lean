@@ -33,7 +33,7 @@ def Shape.same : Shape → Shape → Bool
   | .base k, .base l => k == l
   | .tuple ss, .tuple ts => Shape.sameL ss ts
   | .set s, .set t | .bag s, .bag t => Shape.same s t
-  | .map s u, .map t v => Shape.same s t && Shape.same u v
+  | .map a s u, .map b t v => tyBeq a b && Shape.same s t && Shape.same u v
   | .adt s θ, .adt t η => s == t && tysBeq θ η
   | _, _ => false
 def Shape.sameL : List Shape → List Shape → Bool
@@ -49,9 +49,9 @@ theorem Shape.same_eq : ∀ {s t : Shape}, Shape.same s t = true → s = t
     cases t <;> simp only [Shape.same, Bool.false_eq_true] at h; rw [Shape.sameL_eq h]
   | .set s, t, h | .bag s, t, h => by
     cases t <;> simp only [Shape.same, Bool.false_eq_true] at h; rw [Shape.same_eq h]
-  | .map s u, t, h => by
+  | .map a s u, t, h => by
     cases t <;> simp only [Shape.same, Bool.false_eq_true, Bool.and_eq_true] at h
-    rw [Shape.same_eq h.1, Shape.same_eq h.2]
+    rw [tyBeq_eq _ _ h.1.1, Shape.same_eq h.1.2, Shape.same_eq h.2]
   | .adt s θ, t, h => by
     cases t <;> simp only [Shape.same, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at h
     rw [h.1, tysBeq_eq _ _ h.2]
@@ -334,7 +334,7 @@ def bagOf : Option ST → Option Shape
 /-- The types of the keys and the values of a map. -/
 def mapOf : Option ST → Option (Shape × ST)
   | some (.map K V) => some (K, V)
-  | some (.sh (.map K W)) => some (K, .sh W)
+  | some (.sh (.map kt K W)) => if tyBeq kt (keyTy K) then some (K, .sh W) else none
   | _ => none
 
 /-- The types of the components of a tuple. -/
@@ -367,7 +367,7 @@ def mkTup (Ts : List ST) : ST :=
 
 /-- The type of a map. -/
 def mkMap (K : Shape) : ST → ST
-  | .sh W => .sh (.map K W)
+  | .sh W => .sh (.map (keyTy K) K W)
   | V => .map K V
 
 def op1T (f : Kind → Kind) (a : Option ST) : Option ST := (baseOf a).map fun k => .sh (.base (f k))
@@ -713,9 +713,12 @@ variable {e a b c : Expr} {ra rb rc : Option ST} {T : ST}
 
 theorem mapOf_sound (ha : ∀ {T}, ra = some T → Jt Γ a T) {S : Shape} {V : ST}
     (h : mapOf ra = some (S, V)) : Jt Γ a (.map S V) := by
-  unfold mapOf at h; split at h <;> cases h
-  · exact ha rfl
-  · exact .mapU (ha rfl)
+  unfold mapOf at h; split at h
+  · cases h; exact ha rfl
+  · split at h
+    · next e => cases h; rw [tyBeq_eq _ _ e] at ha; exact .mapU (ha rfl)
+    · cases h
+  · cases h
 
 theorem mkMap_sound {S : Shape} {V : ST} (h : Jt Γ a (.map S V)) : Jt Γ a (mkMap S V) := by
   unfold mkMap; split

@@ -45,7 +45,8 @@ def lamConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs 
 `ok` accepts, each with a guard where the calls of the body have values, given that those of `J` have some where
 their guards hold (`lamConds`), where the terms of the arguments are those of values (`argValB`, or
 `argGuards` with the lambdas `qg`), and where none of the conditions holds that `args` gives, in one of
-several ways, for the arguments not to be ones at which the lambda fails exactly where its body does. -/
+several ways, for the arguments not to be ones at which the lambda fails exactly where its body does. Conditions that
+definitions of constants exclude are left out (`Paths.never`). -/
 def lamValues (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ok : Sig → Bool)
     (qg qf : List LamCode) (args : LamCode → List SmtTerm → List (List SmtTerm))
     (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
@@ -55,7 +56,7 @@ def lamValues (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) 
       if lamCodeB D S q && decide (__smtx_typeof q.guard = SmtType.Bool) &&
           (S.all fun s => decide (s.name ≠ (sigOf q.eq).name) || ok s) &&
           paramsB q.eq.params (q.code :: us) && decide (q.lamPars.length = us.length) then
-        let G := lamConds D S J Rs q us ++ (q.lamPars.zip us).flatMap fun a =>
+        let G := (lamConds D S J Rs q us).filter (!p.never ·) ++ (q.lamPars.zip us).flatMap fun a =>
           if argValB p J D S (.Boolean true) q a.1.2 a.2 then []
           else noneC (argGuards D S Γ qg J a.1.2 a.2)
         if G.contains (.Boolean true) then [] else (args q us).filterMap fun B =>
@@ -179,11 +180,14 @@ theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
   obtain ⟨c0, C0, xs, s, hh⟩ := lamHead_of_lamCodeB (dataOk_of_check hD.2) (foData_of_check hD.2) hcode
   obtain rfl : q.lamPars = xs := by rw [LamCode.lamPars, hh.params]; rfl
   have hcond := guardOf_sound hg
+  have hconds : ∀ x ∈ lamConds D S J Rs q us, __smtx_model_eval M x ≠ SmtValue.Boolean true := fun x hx => by
+    by_cases hn : p.never x = true
+    · exact never_eval C.hty hctx hn
+    · exact hcond x (List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.mpr ⟨hx, by simpa using hn⟩)))
   have hgq : __smtx_model_eval M q.guard = SmtValue.Boolean true := by
     by_cases h : q.guard = .Boolean true
     · rw [h]; simp [__smtx_model_eval]
-    · have hn := hcond (.not q.guard) (List.mem_append_left _ (List.mem_append_left _
-        (List.mem_append_left _ (by rw [ite_eq_right h]; simp))))
+    · have hn := hconds (.not q.guard) (List.mem_append_left _ (by rw [ite_eq_right h]; simp))
       obtain ⟨b, hb⟩ := eval_bool C.hty hctx.wf hgb
       cases b with
       | true => exact hb
@@ -198,8 +202,7 @@ theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
   · exact absurd h (hcond x (List.mem_append_right _ hx))
   rcases called_of_lamConds C.hO C.hty C.hS C.hP hctx.wf hctx.calls hJ hR hh (hqf q hq) happ hpar
       (List.forall₂_map_right_iff.mp hws) hQ hus hgq with ⟨x, hx, h⟩ | h
-  · exact absurd h (hcond x (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_right _ hx))))
+  · exact absurd h (hconds x (List.mem_append_right _ hx))
   · exact h
 
 end Sound

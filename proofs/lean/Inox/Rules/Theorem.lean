@@ -108,7 +108,7 @@ theorem repClauses_sound {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M :
     (hI : Intended G O P D S Γ env r M) : ∀ c ∈ repClauses r, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
-  have ho := hI.2 st hst
+  have ho := hI.2.1 st hst
   split at hc
   · next a g rhs =>
     split at hc
@@ -126,7 +126,7 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     ∀ c ∈ onlyClauses r, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   obtain ⟨st, hst, hc⟩ := List.mem_filterMap.mp hc
-  have ho := hI.2 st hst
+  have ho := hI.2.1 st hst
   cases st <;> simp only [reduceCtorEq] at hc
   case enables a bs =>
     split at hc
@@ -213,7 +213,7 @@ theorem holds_enablesI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosT
       subst hc
       exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hcs hnd hM.1
         (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat
-        hM.2
+        hM.2.1
   · cases ht
 
 end Theorem

@@ -357,9 +357,12 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       (sig : fpLookup S (.toBv sg w e s) = some g) (hr : WT S lc Δ r .RoundingModeType)
       (ha : WT S lc Δ a (.FPType e s)) : WT S lc Δ (.FPToBV w sg r a) (.BVType sg w)
 
-/-- The variables are lowered at the kinds of their types. -/
+/-- The variables are lowered at the kinds of their types: what the lowering reads of what a variable
+is lowered to (`bitsOf`) is of the kind of its type. A variable may be lowered at another kind that the
+lowering reads as that one, as the link lowers one of signed bit-vectors to the signed view of the bits
+of a variable of the query (`.bv true w`), which the lowering reads as these bits (`.sbv w`). -/
 def CtxAt (S : LSig) (Δ : Id → Option Ty) (Γ : Id → Option (Expr × LK)) : Prop :=
-  ∀ x T, Δ x = some T → ∃ e' k, Γ x = some (e', k) ∧ S.kindAt T = some k
+  ∀ x T, Δ x = some T → ∃ r e' k, Γ x = some r ∧ bitsOf (some r) = some (e', k) ∧ S.kindAt T = some k
 
 /-- `L`, with enough fuel, gives `e` something of the kind `k`, however the variables of the types
 of `Δ` are lowered. -/
@@ -639,13 +642,35 @@ theorem kindsOfTys_get : ∀ {Ts : List Ty} {ks : List LK}, kindsOfTys S (instTy
     | zero => exact hk
     | succ i => exact hi i (by simpa using h) (by simpa using h')
 
+/-- A lowering at the kind of a type is read at that kind. -/
+theorem bitsOf_kindAt {e' : Expr} {T : Ty} {k : LK} (hk : S.kindAt T = some k) :
+    bitsOf (some (e', k)) = some (e', k) :=
+  bitsOf_self (kindOfTy_tyK hk).2.2
+
+/-- The variables lowered at the kinds of their types themselves are of `CtxAt`. -/
+theorem CtxAt.of_exact (h : ∀ x T, Δ x = some T → ∃ e' k, Γ x = some (e', k) ∧ S.kindAt T = some k) :
+    CtxAt S Δ Γ := by
+  intro x T hx
+  obtain ⟨e', k, he, hk⟩ := h x T hx
+  exact ⟨(e', k), e', k, he, bitsOf_kindAt hk, hk⟩
+
+/-- What the lowering reads at a kind of a type is left as it is by `shaped`. -/
+theorem shaped_of_bitsOf {Γ : Id → Option (Expr × LK)} {e : Expr} {r : Expr × LK} {e' : Expr} {k : LK}
+    (hb : bitsOf (some r) = some (e', k)) (hk : TyK k) : shaped Γ e (some r) = some r := by
+  obtain ⟨a, ka⟩ := r
+  cases ka
+  case prim =>
+    simp only [bitsOf, Option.some.injEq, Prod.mk.injEq] at hb
+    exact absurd hb.2.symm hk.1
+  all_goals rfl
+
 theorem ctxAt_bind (hΓ : CtxAt S Δ Γ) {x : Id} {T : Ty} {e' : Expr} {k : LK}
     (hk : S.kindAt T = some k) : CtxAt S (bindTy Δ x T) (bindCtx Γ x (some (e', k))) := by
   intro z U hU
   unfold bindTy at hU
   unfold bindCtx
   split at hU
-  · cases hU; exact ⟨e', k, by simp_all, hk⟩
+  · cases hU; exact ⟨(e', k), e', k, by simp_all, bitsOf_kindAt hk, hk⟩
   · next hz => simpa [hz] using hΓ z U hU
 
 theorem isTab_weak (k : LK) : k.weak.isTab = k.isTab := by cases k <;> rfl
@@ -946,10 +971,10 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
   | var h =>
     refine .of rfl fun k hk => ?_
     refine .step 0 fun Γ hΓ m _ => ?_
-    obtain ⟨e', k', he, hk'⟩ := hΓ _ _ h
+    obtain ⟨r, e', k', he, hb, hk'⟩ := hΓ _ _ h
     cases hk.symm.trans hk'
     have := kindOfTy_tyK hk
-    exact ⟨e', by simp only [lowerStep, he]; exact out_self _ _ this.1 this.2.2⟩
+    exact ⟨e', by simp only [lowerStep, he]; rw [shaped_of_bitsOf hb this]; exact hb⟩
   | @letE Δ x a b T U hUn _ _ iha ihb =>
     refine .of rfl fun k hk => ?_
     have ht := kindOfTy_tyK hk
@@ -1197,9 +1222,16 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     obtain ⟨as, has⟩ : ∃ as, capArgs S c Γ (S.lamArgs c) = some as := by
       refine mapM_some fun p hp => ?_
       obtain ⟨U, hU, hkU⟩ := sigK p hp
-      obtain ⟨a, k, ha, hk⟩ := hΓ _ _ hU
+      obtain ⟨⟨a, ka⟩, a', k, ha, hb, hk⟩ := hΓ _ _ hU
       cases hkU.symm.trans hk
-      exact ⟨a, by simp [ha, capAt, LK.eqB_refl]⟩
+      refine ⟨a', ?_⟩
+      simp only [ha]
+      rcases bitsOf_inv hb with h | ⟨w, hw, h⟩
+      · cases h; simp [capAt, LK.eqB_refl]
+      · simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        rw [hw]
+        simp [capAt, LK.eqB]
     have hf : freeOk (.Lambda ps b) (S.lamArgs c) = true := List.all_eq_true.mpr hfree
     refine ⟨.FunctionInvocation c [] as, ?_⟩
     simp only [lowerStep, sigC, sig, hf, ite_true, has, Option.map_some]

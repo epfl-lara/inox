@@ -552,10 +552,18 @@ section
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
+/-- The constants of the variables of `Γ` have values of their types. -/
+def ConstsOk (D : List Data) (Γ : List (Id × Ty)) (M : SmtModel) : Prop :=
+  ∀ x T, Γ.lookup x = some T → ∃ v, HasV D v T ∧ __smtx_model_eval M (.UConst (nm x) (trT D T)) = trV D v
+
+theorem constsOk_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
+    (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) : ConstsOk D Γ M :=
+  fun x T h => let ⟨v, hv⟩ := hB x T h
+    ⟨v, hEnv x T h v hv, hV x T h v hv⟩
+
 theorem baseVal_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
-    (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
-    (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
+    {Γ : List (Id × Ty)} {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk G O P D S m M) (hΓ : ConstsOk D Γ M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) : ValsOk D M (baseVal D S Γ J) := by
   intro T u L h
   unfold baseVal at h
@@ -567,8 +575,8 @@ theorem baseVal_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     split at hz
     · next T' hT' =>
       cases tyBeq_eq _ _ hz
-      obtain ⟨v, hv⟩ := hB _ _ hT'
-      exact .inr ⟨v, hEnv _ _ hT' v hv, by rw [hu]; exact hV _ _ hT' v hv⟩
+      obtain ⟨v, hv, he⟩ := hΓ _ _ hT'
+      exact .inr ⟨v, hv, by rw [hu]; exact he⟩
     · cases hz
   obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp h
   have hjm := List.mem_of_find?_eq_some hj
@@ -590,7 +598,19 @@ theorem baseVal_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [hc, eval_spine _ _ _ rfl, hus]
     exact eval_of_sres hC hs hvs hres
 
-/-- The terms of a query have values of the types, unless a condition of `queryVals` holds. -/
+/-- The terms of a query have values of the types, unless a condition of `queryVals` holds, where the constants of
+`Γ` have values of theirs. -/
+theorem queryVals_consts [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ m, CallsOk G O P D S m M) (hΓ : ConstsOk D Γ M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {consts : Id → Option (Ty × Ty)}
+    (hcst : ∀ g K V, consts g = some (K, V) → G g = some (constG K V)) :
+    ValsOk D M (queryVals D S consts Γ J).vals :=
+  valT_ok hty hw hS.data hF rfl (invDatas_ok D)
+    (baseVal_ok hO hty hS hP hw hC hΓ hJ)
+    (fun _ _ _ _ h => constArg_ok hcst (hC 1) h) 64
+
+/-- `queryVals_consts` for the variables of a query. -/
 theorem queryVals_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
@@ -598,9 +618,7 @@ theorem queryVals_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {consts : Id → Option (Ty × Ty)}
     (hcst : ∀ g K V, consts g = some (K, V) → G g = some (constG K V)) :
     ValsOk D M (queryVals D S consts Γ J).vals :=
-  valT_ok hty hw hS.data hF rfl (invDatas_ok D)
-    (baseVal_ok hO hty hS hP hw hC hEnv hV hB hJ)
-    (fun _ _ _ _ h => constArg_ok hcst (hC 1) h) 64
+  queryVals_consts hO hty hS hF hP hw hC (constsOk_of hEnv hV hB) hJ hcst
 
 end
 

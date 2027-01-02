@@ -4,6 +4,8 @@ module
 public import Inox.InstSubst
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.LetVals
+public import Inox.Joined.TcvEquiv
+public import Inox.Joined.LamsMono
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -21,7 +23,8 @@ import all Inox.Semantics
 # The lambdas of functions with type parameters
 
 An expression type checks, with types for its type parameters, at the type at which the expression
-with these types in their place does without any (`tcE_inst`). So a lambda of a function with type
+with these types in their place does without any (`tcE_inst`), with more instances of assumptions: those of the
+proposition that names the type parameters are other ones than those of the proposition with their types. So a lambda of a function with type
 parameters has, in the environments of an instance, function values of the same codes as the lambda
 of the instance has (`let_val_inst`).
 -/
@@ -53,62 +56,6 @@ theorem isError_inst (σ : Id → Option Ty) (e : Expr) :
     isError (Inox.TypeSubst.esubst σ e) = isError e := by
   cases e <;> simp only [Inox.TypeSubst.esubst] <;> rfl
 
-/-- An expression with types without refinements for its type parameters has its free variables. -/
-theorem fvE_all_inst (hσ : ∀ x u, σ.lookup x = some u → erase u = u) (p : Id → Bool) (e : Expr) :
-    (fvE (Inox.TypeSubst.esubst (instS σ) e)).all p = (fvE e).all p := by
-  rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-  have h := fun z => occ_inst (σ := instS σ) hσ z e
-  exact ⟨fun H z hz => H z (fvE_sound _ ((h z).trans (fvE_complete e hz))),
-    fun H z hz => H z (fvE_sound _ ((h z).symm.trans (fvE_complete _ hz)))⟩
-
-theorem tcL_inst {n : Nat} (ih : ∀ e : Expr, sizeOf e < n → ∀ Γ,
-      tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ (Inox.TypeSubst.esubst (instS σ) e)) :
-    ∀ (es : List Expr), sizeOf es < n → ∀ Γ,
-      tcL cs ss GT σ Γ es = tcL cs ss GT [] Γ (esubsts (instS σ) es)
-  | [], _, _ => by simp only [esubsts, tcL]
-  | e :: es, hs, Γ => by
-    simp only [List.cons.sizeOf_spec] at hs
-    simp only [esubsts, tcL, ih e (by omega) Γ, tcL_inst ih es (by omega) Γ]
-
-theorem tcP_inst {n : Nat} (ih : ∀ e : Expr, sizeOf e < n → ∀ Γ,
-      tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ (Inox.TypeSubst.esubst (instS σ) e)) :
-    ∀ (es : List ExprPair), sizeOf es < n → ∀ Γ K V,
-      tcP cs ss GT σ Γ K V es = tcP cs ss GT [] Γ K V (epsubst (instS σ) es)
-  | [], _, _, _, _ => by simp only [epsubst, tcP]
-  | .ExprPair a b :: es, hs, Γ, K, V => by
-    simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hs
-    simp only [epsubst, tcP, ih a (by omega) Γ, ih b (by omega) Γ, tcP_inst ih es (by omega) Γ]
-
-/-- `tcE_inst`, by induction on a bound on the size of the expression. -/
-theorem tcE_inst_s (hσ : ∀ x u, σ.lookup x = some u → erase u = u) : ∀ (n : Nat) (e : Expr),
-    sizeOf e < n → ∀ Γ,
-      tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ (Inox.TypeSubst.esubst (instS σ) e)
-  | 0, _, h, _ => absurd h (by omega)
-  | n + 1, e, hs, Γ => by
-    have hX : ∀ a : Expr, sizeOf a < sizeOf e → ∀ Γ,
-        tcE cs ss GT σ Γ a = tcE cs ss GT [] Γ (Inox.TypeSubst.esubst (instS σ) a) :=
-      fun a ha => tcE_inst_s hσ n a (by omega)
-    have hL : ∀ es : List Expr, sizeOf es < sizeOf e → ∀ Γ,
-        tcL cs ss GT σ Γ es = tcL cs ss GT [] Γ (esubsts (instS σ) es) := fun es he =>
-      tcL_inst (n := n) (tcE_inst_s hσ n) es (by omega)
-    have hP : ∀ es : List ExprPair, sizeOf es < sizeOf e → ∀ Γ K V,
-        tcP cs ss GT σ Γ K V es = tcP cs ss GT [] Γ K V (epsubst (instS σ) es) := fun es he =>
-      tcP_inst (n := n) (tcE_inst_s hσ n) es (by omega)
-    have hC : ctxVars Γ (Inox.TypeSubst.esubst (instS σ) e) = ctxVars Γ e := fvE_all_inst hσ _ e
-    have hV : ∀ a Γ, eqVars cs ss Γ (Inox.TypeSubst.esubst (instS σ) a) = eqVars cs ss Γ a :=
-      fun a _ => fvE_all_inst hσ _ a
-    have hT := esubst_inst (σ := σ)
-    have hTs := esubsts_inst (σ := σ)
-    cases e <;> simp only [Inox.TypeSubst.esubst] at hC ⊢ <;> simp only [tcE] <;>
-      simp (disch := first | (simp; done) | (simp; omega)) only [hX, hL, hP, hC, hT, hTs,
-        param_ids_psubst, param_types_psubst, isError_inst, hV]
-
-/-- An expression type checks, with the types of `σ` for its type parameters, as it does with them
-in their place. -/
-theorem tcE_inst (hσ : ∀ x u, σ.lookup x = some u → erase u = u) (e : Expr) (Γ : List (Id × Ty)) :
-    tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ (Inox.TypeSubst.esubst (instS σ) e) :=
-  tcE_inst_s hσ _ e (Nat.lt_succ_self _) Γ
-
 end
 
 section
@@ -136,21 +83,59 @@ theorem tysE_erased (tys : List TypeBinding) (x : Id) (u : Ty)
   obtain ⟨w, _, rfl⟩ := Option.map_eq_some_iff.mp h
   exact erase_erase w
 
-/-- The types of the parameters of `Θ`, in place of these parameters, are those that the type
-environment binds them to. -/
-theorem esubst_tysE {Θ : List (Id × Ty)} {tys : List TypeBinding}
+/-- An expression matches the one with the types that the type environment binds in the places of its type
+parameters, variable by variable. -/
+theorem pair_inst {Θ : List (Id × Ty)} {tys : List TypeBinding}
     (hr : ∀ a u, Θ.lookup a = some u → Intended.resolveT tys (.TypeParameter a) = u)
     (he : ∀ a u, Θ.lookup a = some u → erase u = u) {e : Expr}
     (hX : Inox.TypeSubst.esubst (outS (domS Θ)) e = e) :
-    Inox.TypeSubst.esubst (instS (tysE tys)) e = Inox.TypeSubst.esubst (instS Θ) e := by
-  refine (congr_all (X := domS Θ) (fun x hx => ?_) _).1 e (Nat.lt_succ_self _) hX
-  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp hx
-  have h := tyAgree_tysE tys x
-  rw [hr x u hu, esubst_tp, he x u hu] at h
-  simp only [instS, hu, Option.getD_some]
-  cases hl : (tysE tys).lookup x with
-  | none => rw [hl] at h; simpa [erase] using h.symm
-  | some w => rw [hl] at h; simpa [tysE_erased tys x w hl] using h.symm
+    ∃ ps, pair_expr tys [] [] e (Inox.TypeSubst.esubst (instS Θ) e) = some ps ∧ Inox.Equivalent.Diag ps := by
+  obtain ⟨ys, hy, dy⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil e
+  exact ⟨ys, by rw [(inst_all (tsubOn_of hr he) _).1 e (Nat.lt_succ_self _) hX, hy], dy⟩
+
+/-- An expression type checks, with the types that the type environment binds for its type parameters, where
+it does with them in their place, with instances that extend the others. -/
+theorem tcE_inst (hO : O.SoundRest) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {Θ : List (Id × Ty)} {tys : List TypeBinding}
+    (hr : ∀ a u, Θ.lookup a = some u → Intended.resolveT tys (.TypeParameter a) = u)
+    (he : ∀ a u, Θ.lookup a = some u → erase u = u) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
+    (hX : Inox.TypeSubst.esubst (outS (domS Θ)) e = e)
+    (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.TypeSubst.esubst (instS Θ) e) = some U) :
+    ∃ GT', GTOk P GT' ∧ InstAgree GT GT' ∧ tcE (pCs P) (pSs P) GT' (tysE tys) Γ e = some U := by
+  obtain ⟨gt, hg, hA, -⟩ := gtOk_merge hGT hGT
+  obtain ⟨ps, hp, hd⟩ := pair_inst hr he hX
+  obtain ⟨gt', hg', hA', H⟩ := exists_variants hg (Inox.QEquiv.subPair_env hO tys []) e
+    (Inox.TypeSubst.esubst (instS Θ) e)
+  have hc : Inox.QEquiv.CRel [] ps (pCtx Γ) (pCtx Γ) := fun x y qs hq hm => by
+    simp only [pair_var, Option.some.injEq] at hq
+    subst hq
+    rw [hd x y (hm _ List.mem_cons_self)]
+  have e1 := H [] ps _ _ hp hc
+  refine ⟨instL gt', gtOk_of_instances_ok hg', instAgree_trans hA hA', ?_⟩
+  have hσ : SubstAgree (ctxL (env_subst O tys)) (tysE tys) := fun T =>
+    (tyAgree_erase (tyAgree_tysE tys) T).symm.trans (tyAgree_erase (tyAgree_env_subst hO tys) T)
+  obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
+  simp only [pCs, pSs] at hT ⊢
+  rw [type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _),
+    type_of_eq fs cs ss is eqs fx gt' _ _ (Nat.lt_succ_self _), ctxL_pCtx,
+    show ctxL (env_subst O []) = [] by simp [env_subst, ctxL], tcE_mono (instAgree_trans hA hA') _ _ _ hT] at e1
+  exact tcE_mono_of (instAgree_refl _) hσ e (ctxAgree_refl _) U e1
+
+/-- `LamsOk.up` for a lambda whose body type checks, whether what it captures is of declared types or not. -/
+theorem LamsOk.up_lambda {A : Ask} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {T : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some T)
+    (h : LamsOk A P GT σ Γ (.Lambda ps b)) : LamsOk A P GT' σ Γ (.Lambda ps b) := by
+  refine ⟨fun Δ ps' b' hm U hU => ?_, fun Δ p hp => h.asms Δ p ?_⟩
+  · cases hm with
+    | lam =>
+      cases (tcE_mono hA _ _ _ hT).symm.trans hU
+      exact h.lams _ _ _ .lam _ hT
+    | kid ha _ => simp [valKids] at ha
+  · cases hp with
+    | lam h => exact .lam (h.back hA hT)
+    | kid ha _ => simp [valKids] at ha
 
 /-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
@@ -170,9 +155,8 @@ theorem let_val_inst [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typ
     SelfT O P (erase U) v ∧ ∃ m v',
       eval O P true m (.Env [] vs2) (Inox.TypeSubst.esubst (instS Θ) e) = .Ok v' ∧
         chainCodeT O P (erase U) v = chainCodeT O P (erase U) v' := by
-  have hT1 : tcE (pCs P) (pSs P) GT (tysE tys) Γ e = some U := by
-    rw [tcE_inst (tysE_erased tys), esubst_tysE hr he hX]; exact hT
-  exact (let_val hO hTW hGT (tyAgree_tysE tys) hT1 hT hL hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
+  obtain ⟨GT', hGT', hA, hT1⟩ := tcE_inst hO.toSoundRest hGT hr he hX hT
+  exact (let_val hO hTW hGT' (tyAgree_tysE tys) hT1 (tcE_mono hA _ _ _ hT) (LamsOk.up_lambda hA (ps := []) hT hL) hl (ev_inst_clo hr he (ps := []) rfl hX vs1)
     (fun x hx => (by simpa only [occurs_free, occ_inst (σ := instS Θ) he] using hx))
     hbd hbd2 h).1 hv
 

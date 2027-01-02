@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ExtTy
 public import Inox.Joined.ExtTypes
 public import Inox.Joined.KnownPartial
+public import Inox.Joined.SelfRes
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -61,21 +62,22 @@ omit hO hTW in
 theorem told_erase {T : Ty} (h : Told P T) : erase T = T := toldTy_erase h
 
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
-are the same as themselves as functions, in every environment. -/
+are the same as themselves as functions, in every environment. A function value that needn't terminate, or data that
+hold some, is the same as itself as a function, at the types of `selfResTy` (`perS_self`). -/
 def ResTold [ByResults] (O : Oracle) (P : Program) : Prop :=
-  ∀ T, toldTy ByResults.looses true true (pCs P) (pSs P) T = true → ∀ E v,
-    O.has_type P (.Env [] E) v T = true ↔ CVal O P T v
+  (∀ T, toldTy ByResults.looses true true (pCs P) (pSs P) T = true → ∀ E v,
+    O.has_type P (.Env [] E) v T = true ↔ CVal O P T v) ∧
+  ∀ T v, selfResTy ByResults.looses (pCs P) (pSs P) true T = true → perTy P T = true → erase T = T →
+    TCV O P T v → PerS O P T v v
 
 /-- The semantics gives the types of `ToldR` exactly the values that the classes speak of. -/
 theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (hT : ToldR P T)
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
-  · refine hR on T ?_ E v
-    have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
-    rcases toldTy_cases hT with ⟨h, hk⟩ | ⟨-, h⟩
-    · simp [toldTy, h, hk, ht]
-    · rw [on] at h
-      simp [toldTy, h, ht]
+  · refine (hR on).1 T ?_ E v
+    have hT : toldTy ByResults.looses (partFns P) true (pCs P) (pSs P) T = true := by
+      simpa only [ToldR, on] using hT
+    simpa only [toldTy, Bool.or_true, Bool.true_or, Bool.true_and] using hT
   · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 

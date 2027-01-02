@@ -1,11 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.Pieces
 public import Inox.Joined.ExtraCalls
 public import Inox.Joined.InvFlat
 public import Inox.Joined.HeldIn
 public import Inox.Joined.CodedCheck
 public import Inox.Joined.QuotModel
+public import Inox.Joined.QuotPart
 public import Inox.Joined.QuotCapSame
 public import Inox.Joined.QuotRefs
 public import Inox.Joined.RepBags
@@ -40,7 +42,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Quotient (allCtors_ok HasE HasQuotients QuotientAssumption SortsCmp cmpT cmpA ctors sorts ctorSort
   fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs inList fieldShapes Stored
-  AnsweredArgsFn CongruentAt CongruentArgsAt CongruentT GoodArg dataT Within cmpRound sortNames)
+  AnsweredArgsFn CongruentT GoodArg Within cmpRound sortNames)
 
 /-! ## The sorts whose values are compared -/
 
@@ -106,13 +108,6 @@ theorem nodup_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPri
     · cases h
   · cases h
 
-/-- The declared types of fields have no refinements, or refinements whose predicates don't assume
-propositions and have Boolean results (`fieldB`), where the invariants of the program don't hang on what is
-assumed (`checkInvs`), with the functions that `autoInvs` finds. -/
-def fieldsFlat (P : Program) (ts : List Ty) : Bool :=
-  simpleA ts || Inox.Quotient.checkInvs P (invSorts P) (autoInvs P) &&
-    ts.all (Inox.Quotient.fieldB (autoInvs P).ho.contains (autoInvs P).bools.contains)
-
 /-- The constructor declares fields without refinements. -/
 def ctorSimple (P : Program) (c : Id) : Bool := ctorPlainB (ctors P) c
 
@@ -125,32 +120,6 @@ refinements. -/
 theorem ctorSimple_builds {R : InputRead} {L : Link} {Q : Quots} (hQL : L.quots = some Q) {c : Id}
     (h : (L.sig R).builds c = true) : ctorSimple R.program c = true := by
   simpa [Link.sig, hQL, ctorSimple, InputRead.program, ctors] using h
-
-/-- The fields of `fieldsFlat` have accepted types (`FieldOk`). -/
-theorem fieldsFlat_ok {O : Oracle} (hO : O.SoundRest) {P : Program} {ts : List Ty}
-    (h : fieldsFlat P ts = true) : ∀ t ∈ ts, Inox.Quotient.FieldOk O P t := by
-  simp only [fieldsFlat, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
-  rcases h with h | ⟨hc, h⟩
-  · exact fun t m => Inox.Quotient.FieldOk.simple (Inox.Quotient.simpleA_mem h t m)
-  · exact fun t m => Inox.Quotient.clean_field hO (Inox.Quotient.checkInvs_ho hc) (Inox.Quotient.checkInvs_un hc)
-      (Inox.Quotient.checkInvs_eqs hc) (fun _ => Inox.Quotient.checkInvs_sub hc) (Inox.Quotient.checkInvs_bools hc)
-      (h t m)
-
-/-- The sort `p.1` at the type arguments `p.2` has constructors whose fields are of flat types, without
-refinements or with refinements of `fieldsFlat`, whose sorts are instances of `W`, and the typing of its equality,
-if any. -/
-def flatInst (P : Program) (W : List (Id × List Ty)) (p : Id × List Ty) : Bool :=
-  eqCovB P (.ADTType p.1 p.2) && allCtors P p.1 fun c =>
-    (match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ _ fs) => fieldsFlat P (param_types fs)
-      | _ => true) &&
-    match fieldTysB P c p.2 with
-      | some ts => detBs (inList W) ts && flatTysB (pSs P) ts
-      | none => true
-
-/-- The instances `W` are flat (`flatInst`), and their sorts have no invariants or simple ones
-(`invsFlat`). -/
-def flatAll (P : Program) (W : List (Id × List Ty)) : Bool := W.all (flatInst P W) && invsFlat P W
 
 /-- The types of the values of the instances `W`. -/
 def InstTy (P : Program) (W : List (Id × List Ty)) (T : Ty) : Prop :=
@@ -230,21 +199,6 @@ section
 variable {P : Program} {W : List (Id × List Ty)} (hW : flatAll P W = true)
 include hW
 
-/-- The constructors of an instance of `W` have fields of `fieldsFlat`, of sorts of `W` and of flat types. -/
-theorem flat_ctor {s c k : Id} {θ : List Ty} {fs : List Param} (hs : inList W s θ = true)
-    (hk : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs)) : fieldsFlat P (param_types fs) = true ∧
-      ∀ ts, fieldTys P c θ = some ts → detBs (inList W) ts = true ∧ flatTysB (pSs P) ts = true := by
-  have hc : ctorSort P c = some s := by
-    cases P; simp only [ctors] at hk; simp only [ctorSort, hk]
-  have h := allCtors_ok (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 _
-    (Inox.Quotient.inList_mem hs))).2 hc
-  simp only [hk, Bool.and_eq_true] at h
-  exact ⟨h.1, fun ts hf => by simpa [Inox.Quotient.fieldTysB_eq, hf] using h.2⟩
-
-theorem detFields_flat {O : Oracle} (hO : O.SoundRest) : Inox.Quotient.DetFields O P (inList W) :=
-  fun _ _ _ _ _ hs hk =>
-  ⟨fieldsFlat_ok hO (flat_ctor hW hs hk).1, fun ts hf => ((flat_ctor hW hs hk).2 ts hf).1⟩
-
 /-- The fields of an instance of `W` are of flat types. -/
 theorem flat_fields {s c : Id} {θ ts : List Ty} (hs : inList W s θ = true)
     (hc : ctorSort P c = some s) (hf : fieldTys P c θ = some ts) :
@@ -253,44 +207,8 @@ theorem flat_fields {s c : Id} {θ ts : List Ty} (hs : inList W s θ = true)
   obtain ⟨hd, h⟩ := (flat_ctor hW hs hk).2 ts hf
   exact fun t ht => ⟨Inox.Quotient.detBs_mem hd t ht, flatTysB_mem h t ht⟩
 
-omit hW in
-mutual
-/-- The instances of sorts that a type over `W` speaks of are of `W`. -/
-theorem adtsOf_inst : ∀ {T : Ty}, detB (inList W) T = true → ∀ q ∈ adtsOf T, q ∈ W
-  | .TupleType Ts, h, q, hq =>
-    adtsOfL_inst (Ts := Ts) (by simpa only [detB] using h) q (by simpa only [adtsOf] using hq)
-  | .SetType T, h, q, hq | .BagType T, h, q, hq =>
-    adtsOf_inst (T := T) (by simpa only [detB] using h) q (by simpa only [adtsOf] using hq)
-  | .MapType _ _, h, q, hq => by
-    simp only [detB, Bool.and_eq_true] at h
-    simp only [adtsOf, List.mem_append] at hq
-    exact hq.elim (adtsOf_inst h.1 q) (adtsOf_inst h.2 q)
-  | .ADTType s tps, h, q, hq => by
-    simp only [detB, Bool.and_eq_true] at h
-    simp only [adtsOf, List.mem_singleton] at hq
-    exact hq ▸ Inox.Quotient.inList_mem h.2
-  | .SigmaType _ _, h, _, _ | .RefinementType _ _ _, h, _, _ => by simp [detB] at h
-  | .UnitType, _, _, hq | .BooleanType, _, _, hq | .IntegerType, _, _, hq | .RealType, _, _, hq
-  | .CharType, _, _, hq | .StringType, _, _, hq | .BVType _ _, _, _, hq | .FPType _ _, _, _, hq
-  | .RoundingModeType, _, _, hq | .FunctionType _ _, _, _, hq | .PiType _ _, _, _, hq
-  | .PropType, _, _, hq | .TypeParameter _, _, _, hq => by simp [adtsOf] at hq
-/-- `adtsOf_inst` for each type. -/
-theorem adtsOfL_inst : ∀ {Ts : List Ty}, detBs (inList W) Ts = true → ∀ q ∈ adtsOfL Ts, q ∈ W
-  | [], _, _, hq => by simp [adtsOfL] at hq
-  | _ :: _, h, q, hq => by
-    simp only [detBs, Bool.and_eq_true] at h
-    simp only [adtsOfL, List.mem_append] at hq
-    exact hq.elim (adtsOf_inst h.1 q) (adtsOfL_inst h.2 q)
-end
-
-/-- The types of the values of `W` have the typing of their equalities. -/
-theorem eqCov_inst {T : Ty} (h : InstTy P W T) : EqCov P T := fun q hq =>
-  eqCovB_ok (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hW).1 _
-    (adtsOf_inst h.1 q hq))).1 q (by simp [adtsOf])
-
 /-- The types of the values of `W` are flat, and hold those of their parts. -/
-theorem flatTys_inst : FlatTys P (InstTy P W) where
-  eqCov := eqCov_inst hW
+theorem flatShape_inst : FlatShape P (InstTy P W) where
   tuple h t ht := by
     obtain ⟨h1, h2⟩ := h
     simp only [detB, flatTyB] at h1 h2
@@ -445,32 +363,67 @@ def plainInsts (P : Program) : Nat → List (Id × List Ty) → List (Id × List
 codes (`InputRead.codedLams`). -/
 def InputRead.hasFns (R : InputRead) : Bool := R.takesFns || !R.codedLams.isEmpty
 
+/-- `Link.lcTyped`, but for a dispatcher of total functions whose function values Inox types (`Link.totalDisp`). -/
+def Link.lcOnly (L : Link) (R : InputRead) (g : Id) : Bool := L.lcTyped R g && !(R.total && L.clTyped R g)
+
+theorem lcOnly_false {L : Link} {R : InputRead} {g : Id} (h : L.lcTyped R g = false) : L.lcOnly R g = false := by
+  rw [Link.lcOnly, h]; rfl
+
+theorem lcOnly_typed {L : Link} {R : InputRead} {g : Id} (h : L.lcOnly R g = true) : L.lcTyped R g = true := by
+  rw [Link.lcOnly, Bool.and_eq_true] at h; exact h.1
+
+theorem lcOnly_total {L : Link} {R : InputRead} {g : Id} (hP : R.total = true) (h : L.clTyped R g = true) :
+    L.lcOnly R g = false := by
+  rw [Link.lcOnly, hP, h]; exact Bool.and_false _
+
 /-- A dispatcher of the codes of function values in the results of a dispatcher of classes: a dispatcher
-of the link of a function type, whose function values Inox types where functions are partial, at the type
-of the dispatcher and at the type of their results (`Link.lcTyped`). Unless the input has variables of
+of the link of a function type, where functions are partial, whose function values Inox types at the type of their
+results (`Link.lcTyped`), and at the type of the dispatcher where the link reads them so (`Link.clTyped`), unless `ty` says
+that it types the results. Unless the input has variables of
 functions, the lambdas in the bodies of the functions and of the lambdas that the query may name by codes
 are such lambdas too (`InputRead.codedClosedB`), and the input has no uninterpreted functions, so that the results of the applications of these hold closures of such lambdas
 only. -/
-def resCodeOk (R : InputRead) (L : Link) (g : Id) : Bool :=
-  ((L.sig R).apps g).isSome && (L.appTy R g).any isArrow && L.lcTyped R g &&
-    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.takesFns || R.codedClosedB && R.unintsFoB)
+def resCodeOk (R : InputRead) (L : Link) (ty : Bool) (g : Id) : Bool :=
+  !R.total && ((L.sig R).apps g).isSome && (L.appTy R g).any isArrow && L.lcTyped R g &&
+    (ty || !L.clTyped R g || typedPart R.ctors R.sorts (erase (L.dTy R g))) && (R.takesFns || R.codedClosedB && R.unintsFoB)
+
+/-- Inox types the results of the function values of the dispatcher `g` of the arguments `ks`, which are function values
+(`k`): the link reads the function values as typed (`Link.clTyped`), and the arguments are scalars, or function values
+that Inox types. -/
+def fnResTyped (R : InputRead) (L : Link) (g : Id) (ks : List LK) (k : LK) : Bool :=
+  (k matches .code _) && L.clTyped R g && L.typedArgs R ks
+
+/-- A function value has no parts but itself. -/
+theorem valPart_fn {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) {ts : List Ty} {u : Ty} {r x : Value}
+    (h : O.has_type P (.Env [] []) r (.FunctionType ts u) = true) (hx : ValPart r x) : x = r := by
+  have hA := hTW.toAnswered
+  rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at h
+  cases r <;> simp only [Bool.and_eq_true, reduceCtorEq] at h
+  induction hx with
+  | refl => rfl
+  | comp _ _ ih | field _ _ ih => cases ih
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
-`W`, or of functions, as Inox types them where functions are partial, unless their graphs answer nothing
-(`Link.deadDisp`). Their results hold no collection, or are of flat types of these instances, but those of a
-dispatcher of classes (`Link.clsDisp`), whose function values Inox types where functions are partial, may
-be function values of dispatchers of `resCodeOk`. -/
+`W`, or of functions, as Inox types them where functions are partial, or of datatypes whose values the program doesn't
+compare, where the function values have results of their types (`Link.lcOnly`), unless their graphs answer nothing
+(`Link.deadDisp`). The values that the program compares in the latter are of such flat types too (`Link.holdAll`). Their results hold no
+collection, or are of flat types of these instances, but those of a dispatcher of classes (`Link.clsDisp`), whose function
+values have results of their types (`Link.lcOnly`), may be or hold function values of dispatchers of `resCodeOk`
+(`Link.resCodes`). -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
-  W0.all (plainInst R.program W0) && L.disps.all fun g => match erase (L.dTy R g) with
-    | .FunctionType ts u => (L.deadDisp R g || ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t ||
-          !dataT t && (L.lcTyped R g || !R.total && typedPart R.ctors R.sorts t) ||
-          L.clsDisp R g && L.lcTyped R g && !Inox.Quotient.adtsCmpT R.program t)) &&
-        (if L.clsDisp R g then L.lcTyped R g && match (L.sig R).apps g with
-            | some (_, k) => (codesIn (L.clsCodes R) k).all (resCodeOk R L)
+  W0.all (plainInst R.program W0) && ((L.holdAll R).all fun k =>
+      let t := Inox.Lowered.kindTy L.srt (L.instTargs R) k
+      detB (inList W) t && flatTyB (pSs R.program) t && eqCovB R.program t) && L.disps.all fun g => match erase (L.dTy R g) with
+    | .FunctionType ts u => (L.deadDisp R g || ts.all (fun t => detB (inList W) t && Inox.Quotient.adtsCmpT R.program t &&
+            (flatTyB (pSs R.program) t && eqCovB R.program t) ||
+          !Inox.Quotient.fnFreeT t && (L.lcOnly R g || !R.total && typedPart R.ctors R.sorts t) ||
+          L.lcOnly R g && !Inox.Quotient.adtsCmpT R.program t)) &&
+        (if L.clsDisp R g then L.lcOnly R g && match (L.sig R).apps g with
+            | some (ks, k) => (L.resCodes R k).all (resCodeOk R L (fnResTyped R L g ks k))
             | none => true
           else Inox.Quotient.simpleT u &&
-            (plainTyB W0 u || detB (inList W) u && flatTyB (pSs R.program) u))
+            (plainTyB W0 u || detB (inList W) u && (flatTyB (pSs R.program) u && eqCovB R.program u)))
     | _ => false
 
 /-- The type without refinements of the uninterpreted function `f` that the input calls at the type arguments
@@ -593,15 +546,14 @@ theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h 
       split at h <;> cases h
     | cons => rfl
 
-/-- The function values of the values `v` of the input are congruent, where it has variables of
+/-- The function values of the values `v` of the input are congruent (`linkI`), where it has variables of
 functions. -/
 def InputRead.Congruent (O : Oracle) (R : InputRead) (v : Value) : Prop :=
-  Within (fun f => R.hasFns = true →
-    CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f) v
+  Within (linkI (cmpSorts R.program) O R) v
 
 /-- The values of an input without variables of functions are any. -/
 theorem InputRead.congruent_of_none {O : Oracle} {R : InputRead} (h : R.hasFns = false) (v : Value) :
-    R.Congruent O v := fun _ _ h' => by rw [h] at h'; cases h'
+    R.Congruent O v := fun _ _ h' => by cases h.symm.trans (show R.hasFns = true from h')
 
 /-- The functions that the constraints of the input `R` call, and those that these call. -/
 def InputRead.reached (R : InputRead) : List Id :=
@@ -622,19 +574,19 @@ def InputRead.instsReached (R : InputRead) : List (Id × List Ty) :=
 /-- `B` is a function that the constraints of `R` reach, with results that are compared, whose body reads
 the representations of some expressions over its parameters, such as parameters, fields of these or
 applications of function parameters, each once, and has no other reads, in these expressions too: `B.body`
-is its body, or its body after the steps of `SameBody.norm`, with variables for these reads; its type arguments
-resolve to an instance that the constraints reach (`InputRead.instsReached`). -/
-def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) : Prop :=
-  B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body1 rs,
+is its body, or its body after the steps of `SameBody.norm`, with variables for these reads, or, for `pc`, a piece of
+one of these where the results are of a datatype (`PieceOf`); its type arguments resolve to an instance that the constraints reach (`InputRead.instsReached`). -/
+def InputRead.BuiltForm (O : Oracle) (R : InputRead) (pc : Bool) (B : Inox.Quotient.Built) : Prop :=
+  B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body0 body1 rs,
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
       tparams.length = B.targs.length ∧
       cmpT (cmpSorts R.program) false (O.resolve (bind_types tparams B.targs B.tenv) ret) = true ∧
       rs.map (·.1) = B.reads ∧ readNamed R.program rs B.body = some body1 ∧
-      Inox.SameBody.sameBody params body body1 = true ∧ readsApart rs = true ∧
+      Inox.SameBody.sameBody params body body0 = true ∧ readsApart rs = true ∧
       (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ g ∈ callIds r.1.2.1,
         Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
       (∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
-      (body1 = body ∨ body1 = Inox.SameBody.norm 1000 params body) ∧
+      (body0 = body ∨ body0 = Inox.SameBody.norm 1000 params body) ∧ PieceOf pc ret body0 body1 ∧
       (B.fn, O.resolve_all B.tenv B.targs) ∈ R.instsReached
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` values of the
@@ -651,9 +603,11 @@ def InputRead.LamEnv (O : Oracle) (R : InputRead) (Γ : List (Id × Ty)) (ps : L
           FnTyped O R.program ts u w ∧ R.Answers O w)
 
 /-- What the solver assumes of the quotients of the input `R`. The closures of its lambdas are congruent where
-these satisfy `C`, in the types of the variables that they capture and the types of their parameters and results. -/
+these satisfy `C`, in the types of the variables that they capture and the types of their parameters and results. For
+`pc`, also the branches of the bodies of functions can't tell the members of the classes apart (`BuiltForm`): the checker
+proves this of the quotients that it encodes bags by, and nothing assumes it of those of an input. -/
 structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
-    (C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop) : Prop where
+    (C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop) (pc : Bool := false) : Prop where
   /-- `QuotientAssumption`, of the representations that are compared (`cmpSorts`), for the program of `R`
   and the constraints on its variables that are lowered. Where the input has variables of functions,
   these are congruent, and the solver answers their applications by the results. The equivalences that
@@ -664,8 +618,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
       (LinkRep (cmpSorts R.program) O R.program) ch ∧
     QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
       (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
-      (fun f => R.hasFns = true →
-        CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
+      (linkI (cmpSorts R.program) O R)
       (fun f => R.props.contains f = true) ch
   /-- The semantics decides the propositions that the equivalences that the reader reads as predicates
   give on representations. -/
@@ -714,12 +667,11 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead)
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
-  builts : ∀ B, R.BuiltForm O B →
+  builts : ∀ B, R.BuiltForm O pc B →
     Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O R.program v w true) O R.program
       (LinkRep (cmpSorts R.program) O R.program) (linkCh (cmpSorts R.program) O R (R.Answers O))
       (fun _ => none) [B] (R.Answers O)
-      (fun f => R.hasFns = true →
-        CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
+      (linkI (cmpSorts R.program) O R)
   /-- The invariants of the sorts that call functions on the quotients in a value can't tell the members of a class
   apart, as the constraints can't: they hold of the same values where the chosen members of the classes are read.
   This says nothing of the invariants that read no representation (`heldSet`). -/
@@ -749,26 +701,38 @@ theorem mem_erase_fixed : ∀ {ts : List Ty}, erase_all ts = ts → ∀ {t : Ty}
     · exact mem_erase_fixed h.2 hm
 
 omit [FunTyping] [ByResults] in
+/-- What `resFnTy` checks of the type of the results, as `fnTyped_of_tcv` asks it. -/
+theorem resTy_of {R : InputRead} {u : Ty} (h : R.total = false ∧ (typedTy R.ctors R.sorts u = true ∨
+      (Inox.Quotient.fnFreeT u && Inox.Quotient.adtsCmpT R.program u) = false) ∨ totalTy R.ctors R.sorts u = true)
+    (hf : Inox.Quotient.fnFreeT u = true) (hc : Inox.Quotient.adtsCmpT R.program u = true) :
+    Inox.Typing.PartialFns R.program ∧ typedTy (pCs R.program) (pSs R.program) u = true ∨
+      totalTy (pCs R.program) (pSs R.program) u = true :=
+  h.imp_left fun h => ⟨by simp [InputRead.program, Inox.Typing.PartialFns, h.1],
+    h.2.resolve_right (by rw [hf, hc]; decide)⟩
+
+omit [FunTyping] [ByResults] in
 /-- The closure of a type-checked lambda of parameters of `tcvTy` types, or of types whose data types have
-the typing of their equalities, and a result of a `typedTy` type, where functions are partial, has results of the type of the result on values of the erased
+the typing of their equalities, and a result of a `typedTy` type, where functions are partial, or of `totalTy`, has results of the type of the result on values of the erased
 types of its parameters, whether or not Inox gives the closure its type. -/
-theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
+theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingFull P)
     {ts : List Ty} {u : Ty}
-    (hts : ∀ t ∈ ts, dataT t = true → Inox.Quotient.adtsCmpT P t = true → ∀ v, ArgTyped O P t v →
+    (hts : ∀ t ∈ ts, Inox.Quotient.fnFreeT t = true → Inox.Quotient.adtsCmpT P t = true → ∀ v, ArgTyped O P t v →
       O.has_type P (.Env [] []) v t = true)
     (hT : ∀ t ∈ ts, tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) t = true ∨
       HasTyFields P ∧ HasTyOk (pSs P) t = true ∧ EqCov P t) (hE1 : erase_all ts = ts)
-    (hu : Inox.Typing.PartialFns P ∧ typedTy (pCs P) (pSs P) u = true ∨ totalTy (pCs P) (pSs P) u = true)
+    (hu : Inox.Quotient.fnFreeT u = true → Inox.Quotient.adtsCmpT P u = true →
+      Inox.Typing.PartialFns P ∧ typedTy (pCs P) (pSs P) u = true ∨ totalTy (pCs P) (pSs P) u = true)
     (hE2 : erase u = u) {w : Value}
     (hw : TCV O P (.FunctionType ts u) w) : FnTyped O P ts u w := by
-  intro vs hl hvs n r hr
+  intro hff hfc vs hl hvs n r hr
+  replace hu := hu hff hfc
   have hx : TCVL O P ts vs := tcvl_of_zip hl fun p m => by
     have ht := (List.of_mem_zip (a := p.1) m).2
-    cases hd : dataT p.2 with
-    | false => exact (hvs p m).2.2 (.inl hd)
+    cases hd : Inox.Quotient.fnFreeT p.2 with
+    | false => exact (hvs p m).2 (.inl hd)
     | true =>
       cases hac : Inox.Quotient.adtsCmpT P p.2 with
-      | false => exact (hvs p m).2.2 (.inr hac)
+      | false => exact (hvs p m).2 (.inr hac)
       | true =>
       have hE : erase p.2 = p.2 := mem_erase_fixed hE1 ht
       rcases hT _ ht with h | ⟨hF, hk, hq⟩
@@ -781,15 +745,15 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.So
   have hrt : TCV O P u r := apply_tcv hO hw hx (Inox.Truth.fapply_sound_guarded hO hTW hr)
   have ht : O.has_type P (.Env [] []) r u = true :=
     hTW.detC _ _ (typed_of_tcv hO hTW u hu hE2 [] hrt)
-  have h := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
-  have hs := Inox.Quotient.stored_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
+  have h := Inox.Quotient.hasE_of_type hTW.toTypingWF hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
+  have hs := Inox.Quotient.stored_of_type hTW.toTypingWF hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
   rw [show env_types (.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil, hE2] at h hs
   exact ⟨h, hs⟩
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
+theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingFull R.program)
+    (hTQ : O.TypingFull (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
     (hEC : O.ExtCoherent)
@@ -797,7 +761,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : HasQuotients R.program → R.QuotientsOk O C)
+    {pc : Bool} (hA : HasQuotients R.program → R.QuotientsOk O C pc)
     (hC : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) → ∀ ps b,
       (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr → ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         C (L.inCtx R c) ps b ts u)
@@ -834,11 +798,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' := by
+  have hTF := hTW
+  replace hTW := hTW.toTypingWF
   have hHQ := hasQuotients_of_check hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, tV, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, ⟨⟨t9, tU⟩, tR, tRd⟩, tC⟩ := hty
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
-  obtain ⟨t10, t8⟩ := t8
+  obtain ⟨⟨t10, tH⟩, t8⟩ := t8
   have hLams := (hA hHQ).lams
   have hReads := (hA hHQ).lamReads
   have hCaps := (hA hHQ).lamCaps
@@ -858,7 +824,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   have hFO : L.firstOrder = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     exact hchk.1.1.1.1.1.1.2
-  have hN := flatTys_inst t1
+  have hN := flatShape_inst t1
   obtain ⟨hheld, hri⟩ : heldOk R.funs R.ctors R.sorts = true ∧ readInvsOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
@@ -886,12 +852,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hdd : L.deadDisp R g = false := deadDisp_false (.inr ⟨ps, b, _, hcd, hcodes⟩)
     simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8'
     -- the values of the types of the parameters that are no functions are typed at them
-    have hdat : ∀ t ∈ ts, dataT t = true → Inox.Quotient.adtsCmpT R.program t = true →
+    have hdat : ∀ t ∈ ts, Inox.Quotient.fnFreeT t = true → Inox.Quotient.adtsCmpT R.program t = true →
         ∀ v, ArgTyped O R.program t v →
         O.has_type R.program (.Env [] []) v t = true := fun t ht hd hac v hv => by
       have h := h8'.1 t ht
       simp only [hd, hac, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
-      exact argTyped_det hO hTW hD hDi h.1 hv
+      exact argTyped_det hO hTW hD hDi h.1.1 hac hv
     have hE1 : erase_all ts = ts ∧ erase u = u := by
       have h := congrArg erase he
       rw [erase_erase, he] at h
@@ -901,14 +867,14 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     rw [hdT] at he
     rw [he] at htcv
-    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv (noOpaque_of_typingWF hTW) (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
+    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv hTF.noOpaque (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
     cases hlcT : L.lcTyped R g with
     | true =>
       -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial
-      simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
-      obtain ⟨hPt, hu, hts⟩ := hlcT
-      refine fnTyped_of_tcv hO hTW hdat
-        (fun t ht => ?_) hE1.1 (.inl ⟨by simp [InputRead.program, Inox.Typing.PartialFns, hPt], hu⟩) hE1.2 htcv
+      simp only [Link.lcTyped, resFnTy, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
+      obtain ⟨hu, hts⟩ := hlcT
+      refine fnTyped_of_tcv hO hTF hdat
+        (fun t ht => ?_) hE1.1 (resTy_of hu) hE1.2 htcv
       have h := List.all_eq_true.mp hts t ht
       simp only [Bool.or_eq_true, Bool.and_eq_true] at h
       exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩
@@ -920,21 +886,21 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         cases hcg : L.clsDisp R g
         · simp only [hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
           exact h.1
-        · simp [hcg, hlcT] at h
+        · simp [hcg, lcOnly_false hlcT] at h
       refine fnTyped_of_type hO hTW hTW (fun t hm v hv => ?_) hsu ht
-      cases hd : dataT t with
+      cases hd : Inox.Quotient.fnFreeT t with
       | true =>
         have h := h8'.1 t hm
-        simp only [hlcT, hd, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
-        exact argTyped_det hO hTW hD hDi h.1 hv
+        simp only [lcOnly_false hlcT, hd, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
+        exact argTyped_det hO hTW hD hDi h.1.1 h.1.2 hv
       | false =>
         have h := h8'.1 t hm
-        simp only [hlcT, hd, Bool.not_false, Bool.true_and, Bool.false_or, Bool.false_and, Bool.and_false,
+        simp only [lcOnly_false hlcT, hd, Bool.not_false, Bool.true_and, Bool.false_or, Bool.false_and,
           Bool.or_false, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
         rcases h with h | ⟨hP, h⟩
-        · exact argTyped_det hO hTW hD hDi h.1 hv
+        · exact argTyped_det hO hTW hD hDi h.1.1 h.1.2 hv
         · exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP]) h
-            (mem_erase_fixed hE1.1 hm) [] (hv.2.2 (.inl hd))
+            (mem_erase_fixed hE1.1 hm) [] (hv.2 (.inl hd))
   -- the captured values of these lambdas are of the types of the captured variables
   have envOk : ∀ {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {vs : List Binding},
       CapturesOk (cmpSorts R.program) O R L (R.Answers O) Γ ps b vs → R.LamEnv O Γ ps b vs := by
@@ -951,12 +917,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     intro g ts u hdisp he hdd hlcT v htcv
     have h8 := t8 _ hdisp
     simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
-    have hdat : ∀ t ∈ ts, dataT t = true → Inox.Quotient.adtsCmpT R.program t = true →
+    have hdat : ∀ t ∈ ts, Inox.Quotient.fnFreeT t = true → Inox.Quotient.adtsCmpT R.program t = true →
         ∀ v, ArgTyped O R.program t v →
         O.has_type R.program (.Env [] []) v t = true := fun t ht hd hac v hv => by
       have h := h8.1 t ht
       simp only [hd, hac, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
-      exact argTyped_det hO hTW hD hDi h.1 hv
+      exact argTyped_det hO hTW hD hDi h.1.1 hac hv
     have hE1 : erase_all ts = ts ∧ erase u = u := by
       have h := congrArg erase he
       rw [erase_erase, he] at h
@@ -968,10 +934,10 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       | none => simp [Link.lcTyped, h] at hlcT
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     rw [hdT] at he
-    simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
-    obtain ⟨hPt, hu, hts⟩ := hlcT
-    refine fnTyped_of_tcv hO hTW hdat
-      (fun t ht => ?_) hE1.1 (.inl ⟨by simp [InputRead.program, Inox.Typing.PartialFns, hPt], hu⟩) hE1.2 htcv
+    simp only [Link.lcTyped, resFnTy, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
+    obtain ⟨hu, hts⟩ := hlcT
+    refine fnTyped_of_tcv hO hTF hdat
+      (fun t ht => ?_) hE1.1 (resTy_of hu) hE1.2 htcv
     have h := List.all_eq_true.mp hts t ht
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩
@@ -983,13 +949,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases he; rw [hc] at h; cases h
   have hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false := fun g htd => by
     simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at htd
-    obtain ⟨⟨hPt, p, hg⟩, -⟩ := htd
+    obtain ⟨⟨hPt, p, hg⟩, hcl⟩ := htd
     have h8 := t8 _ (Link.apps_disp hFO hg)
     cases hcg : L.clsDisp R g with
     | false => rfl
     | true =>
       split at h8
-      · simp [hcg, Link.lcTyped, hPt] at h8
+      · simp [hcg, lcOnly_total hPt hcl] at h8
       · cases h8
   -- the applications of the function values of a dispatcher of total functions have results
   have hTot : ∀ g ts u, L.totalDisp R g = true → erase (L.dTy R g) = .FunctionType ts u →
@@ -1005,7 +971,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       | false => rfl
       | true => exact (deadDisp_spec hFc0 hFn0 h hw.1 hw.2.1).elim
     simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
-    have hlcT : L.lcTyped R g = false := by simp [Link.lcTyped, hPt]
+    have hlcT : L.lcOnly R g = false := lcOnly_total hPt hcl
     obtain ⟨T, hT, -, hty, -⟩ := hw.1
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     have ht := hty hcl []
@@ -1014,8 +980,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     refine terminates_apply hO hTW.toAnswered (by simp [TotalFns, InputRead.program, hPt]) hfr
       (hTW.detC _ _ (Inox.Quotient.det_types hTW hl fun p m => hTW.toAnswered.det hO ?_))
     have h := h8.1 _ (List.of_mem_zip (a := p.1) m).2
-    simp only [hlcT, hPt, hcg, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
-    exact argTyped_det hO hTW hD hDi h.1 (hz p m)
+    simp only [hlcT, hPt, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
+    exact argTyped_det hO hTW hD hDi h.1.1 h.1.2 (hz p m)
   have hRT : RepsTyped O R.program (L.μ.map fun p => (unRich p.1, p.2))
       (chosenRep O R.program (Inox.Quotient.fieldShapes R.program) (LinkRep (cmpSorts R.program) O R.program)) := by
     refine repsTyped_chosenB hO hTW hA.laws (sortsCmp_cmpSorts t2) (fun h h' => hK.inj h h') hD hDi ?_
@@ -1041,8 +1007,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (by
       simp only [quotLinkCheck, Bool.and_eq_true] at hq
       exact kindTys_of_check hTab (fun s h => List.contains_iff_mem.mp h) hq.1.1.1.1.1.1.1.1.1.1.2.2)
-    hD hDi hN (fun ts u h => by simp [InstTy, detB] at h) (fun _ h1 h2 => ⟨h1, h2⟩)
-  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
+    hD hDi hN.cov (fun ts u h => by simp [InstTy, detB] at h) (fun _ h1 h2 h3 => ⟨⟨h1, h2⟩, h3⟩)
+  refine quot_model off hful hO hRsp hL hTF hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
     (fun s hs => t3 s (List.contains_iff_mem.mp hs))
     (fun x hx T hT => by
       obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
@@ -1051,11 +1017,11 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
     hRT hA hRd hdec
     hFc0 hFn0 hRI
-    (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
+    (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN.cov ?_ ?_ ?_ ?_
     (constructsTyped_flat (B := fun c => (L.sig R).builds c = true ∨ ∃ f, sort_equality R.program c = some f)
-      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
+      t1 hTW hO hheld hri hHG hRI ?_) hTc hTot hSol hI ?_ ?_ ?_ ?_ tRd ?_ ?_ hqc ?_ ?_ hOwnS hdflt hInvS
     (fun H => refsHold_of_reps hO hTW (by rw [linkCodes_of_eq hHQ]; exact hRT) hSol H) hUp
-  · intro g ks k hg hdd hcg i hi hdt
+  · intro g ks k hg hdd hcg i hi hdt hac
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
@@ -1065,8 +1031,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     rw [hts hdd] at h5
     simp only [h5, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
     have h := h8.1 _ (List.mem_map_of_mem hi)
-    simp only [hdt, hcg, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
-    exact h
+    simp only [hdt, hac, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
+    exact ⟨⟨h.1.1, h.2.1⟩, eqCovB_ok h.2.2⟩
+  · -- the compared values next to function values
+    intro k hk
+    have h := tH k hk
+    exact ⟨⟨⟨h.1.1, h.1.2⟩, eqCovB_ok h.2⟩, fun v hv => contains_function_of_noFn
+      (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (hD _ _ _ _ _ h h').2) hv h.1.1)⟩
   · intro g ks k hg hcg
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
@@ -1077,7 +1048,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [h5, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true] at h8
     exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h =>
       ⟨fun v hv => contains_function_of_noFn
-        (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (hD _ _ _ _ _ h h').2) hv h.1), h⟩
+        (Inox.Quotient.noFn_hasE (fun _ _ _ _ _ h h' => (hD _ _ _ _ _ h h').2) hv h.1), ⟨h.1, h.2.1⟩, eqCovB_ok h.2.2⟩
   · -- the function values in the results of dispatchers of classes are function values of their dispatchers
     intro g ks k hg hcg g' hg' x htx hcx ⟨j, w, vs, m, r, hj, hvs, hr, hx⟩
     have hx8 := t8 _ (Link.apps_disp hFO hg)
@@ -1087,22 +1058,21 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases hx8
     simp only [he0, hcg, ite_true, hg, Bool.and_eq_true, List.all_eq_true] at hx8
     have hrc := hx8.2.2 g' hg'
-    simp only [resCodeOk, Bool.and_eq_true, Option.isSome_iff_exists, Option.any_eq_true] at hrc
-    obtain ⟨⟨⟨⟨⟨p', hap'⟩, T, hT, harr⟩, hlc'⟩, htp⟩, hgate⟩ := hrc
+    simp only [resCodeOk, Bool.and_eq_true, Option.isSome_iff_exists, Option.any_eq_true,
+      Bool.or_eq_true (_ || !L.clTyped R g')] at hrc
+    obtain ⟨⟨⟨⟨⟨hPt, p', hap'⟩, T, hT, harr⟩, hlc'⟩, htp⟩, hgate⟩ := hrc
     have hdT : L.dTy R g' = T := by simp only [Link.dTy, hT, Option.getD_some]
     obtain ⟨ts', u', he'⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
       have h := hlc'
-      simp only [Link.lcTyped, Bool.and_eq_true, hT, Option.any_some, ← hdT] at h
+      simp only [Link.lcTyped, resFnTy, hT, Option.any_some, ← hdT] at h
       split at h
       · next h' => exact ⟨_, _, h'⟩
       · simp at h
     obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, x = .ClosureV ps b e := by
       have h := htx
       rw [he'] at h
-      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv (noOpaque_of_typingWF hTW) he' h)
-    have hPt : R.total = false := by
-      simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true'] at hlc'
-      exact hlc'.1
+      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv hTF.noOpaque he' h)
+    have hPt : R.total = false := by simpa using hPt
     have hF : R.Answers O (.ClosureV ps b e) := by
       refine ⟨?_, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts', u', hcx ts' u' he'⟩⟩
       cases hfv : R.takesFns with
@@ -1142,7 +1112,32 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         | field _ hy ih => exact ih.trans (.adt hy (.refl _))
       have hx' := hd.part (hpart hx)
       exact .inr ⟨ps, b, e, rfl, hx' ps b e (.refl _), hx'⟩
-    have hcd : CodeTy O R L g' (.ClosureV ps b e) := ⟨T, hT, ⟨harr, hdT ▸ htx⟩, fun _ E => by
+    have hcd : CodeTy O R L g' (.ClosureV ps b e) := ⟨T, hT, ⟨harr, hdT ▸ htx⟩, fun hcl E => by
+        rcases htp with hty | htp
+        · -- the function value is the result of a typed one
+          simp only [hcl, Bool.not_true, Bool.or_false, fnResTyped, Bool.and_eq_true] at hty
+          obtain ⟨⟨hk, hclg⟩, hksT⟩ := hty
+          split at hk
+          swap
+          · cases hk
+          next g1 =>
+          obtain rfl : g' = g1 := by simpa [Link.resCodes, Link.mixRes, codesIn, clsLK] using hg'
+          simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
+          have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
+          simp only [hg, dispAt, hcg, ite_true, Bool.and_eq_true] at h
+          have hTg := clsTyB_spec h.2.1.1.2
+          obtain ⟨Tg, hTg', -, hwt, -⟩ := hj.1.1
+          have hwt := hwt hclg []
+          rw [show erase Tg = erase (L.dTy R g) by simp only [Link.dTy, hTg', Option.getD_some], hTg] at hwt
+          obtain ⟨hl, hat⟩ := typedArgs_typed
+            (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O)) hO hTW (fun g v hv => hv.1) hksT hvs
+          have hrt := app_typed hO hTW hTW hwt hl hat hr
+          have hrT : O.has_type R.program (.Env [] []) r (erase (L.dTy R g')) = true := hrt
+          obtain rfl : Value.ClosureV ps b e = r := by
+            rw [he'] at hrT
+            exact valPart_fn hO hTW hrT hx
+          rw [← hdT]
+          exact (Inox.Encoded.has_type_vars hO hTW.toAnswered (erase_erase _) _ E [] _).trans hrT
         rw [← hdT]
         exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hPt]) htp
           (erase_erase _) E htx,
@@ -1170,7 +1165,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   · intro x T g v hx hf hg hv hfp ht hlo hcd
     have hnv : R.takesFns = true := by
       simp only [InputRead.takesFns, Bool.or_eq_true]
-      exact .inl (List.any_eq_true.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, hf⟩)
+      exact .inl (List.any_eq_true.mpr ⟨_, Inox.Lowered.mem_of_lookup hx, by simp [hf]⟩)
     have hn : R.hasFns = true := by simp [InputRead.hasFns, hnv]
     obtain ⟨bs, hbs, -⟩ := hSol.2
     obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
@@ -1186,55 +1181,90 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       -- the closure is of the erased type of the dispatcher, whether or not it needn't have results outside the
       -- refinements of its parameters
       have htcv : TCV O R.program (.FunctionType ts u) (.ClosureV ps b e) := he ▸ hfp.2
-      obtain ⟨c1, c2⟩ : (∀ t ∈ ts, dataT t = true) ∧
-          CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) := by
-        obtain ⟨c1, c3, c2⟩ := hc _ _ _ he (admitted_of_tcv (noOpaque_of_typingWF hTW) he htcv)
-        have c0 := (Inox.Quotient.cmpArgs_of_cmpA c1).2
-        exact ⟨fun t ht => (c0 t ht).1, (Inox.Quotient.congruentT_iff
-          (fun t ht => ⟨(c0 t ht).1, Inox.Quotient.adtCmp_of_cmpT (c0 t ht).2⟩)
-          (Inox.Quotient.fnFree_of_cmpT c3) (Inox.Quotient.adtCmp_of_cmpT c3)).2 c2⟩
-      cases hcg : L.clsDisp R g
-      case true =>
-        have h := h8.2
-        simp only [hcg, ite_true, Bool.and_eq_true] at h
-        exact ⟨c2, fnT g ts u (Link.mem_disps (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg)))) he hdd
-          h.1 _ (he ▸ (codeTy_val hcd).1)⟩
-      have hdat : ∀ t ∈ ts, ∀ v, ArgTyped O R.program t v → O.has_type R.program (.Env [] []) v t = true :=
-        fun t hm v hv => by
+      have c2 : CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) :=
+        (hc.1 _ _ _ he (admitted_of_tcv hTF.noOpaque he htcv)).2.2
+      have hd := Link.mem_disps (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg)))
+      cases hlcT : L.lcTyped R g with
+      | true => exact ⟨c2, fnT g ts u hd he hdd hlcT _ (he ▸ (codeTy_val hcd).1)⟩
+      | false =>
+      have hdat : ∀ t ∈ ts, Inox.Quotient.fnFreeT t = true → Inox.Quotient.adtsCmpT R.program t = true →
+          ∀ v, ArgTyped O R.program t v → O.has_type R.program (.Env [] []) v t = true :=
+        fun t hm hd hac v hv => by
           have h := h8.1 t hm
-          simp only [c1 t hm, hcg, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
-          exact argTyped_det hO hTW hD hDi h.1 hv
+          simp only [hd, hac, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true,
+            and_true] at h
+          exact argTyped_det hO hTW hD hDi h.1 hac hv
       cases hl : R.loose T with
       | true =>
         -- a function value that needn't have results outside the refinements of its parameters: its closure is
         -- type-checked, and has results of the erased type of the result on all values of the erased types of the
         -- parameters
         have hlt := hlo hl
-        simp only [looseFnTy, he, Bool.and_eq_true, List.all_eq_true] at hlt
+        simp only [resFnTy, he, Bool.and_eq_true, Bool.or_eq_true (_ && _), Bool.or_eq_true (typedTy _ _ _), Bool.not_eq_true',
+          List.all_eq_true] at hlt
         obtain ⟨hu, hts⟩ := hlt
         have hE1 : erase_all ts = ts ∧ erase u = u := by
           have h := congrArg erase he
           rw [erase_erase, he] at h
           simp only [erase, Ty.FunctionType.injEq] at h
           exact ⟨h.1.symm, h.2.symm⟩
-        refine ⟨c2, fnTyped_of_tcv hO hTW (fun t hm _ _ v hv => hdat t hm v hv) (fun t ht => ?_) hE1.1 (.inr hu)
-          hE1.2 htcv⟩
+        refine ⟨c2, fnTyped_of_tcv hO hTF hdat (fun t ht => ?_) hE1.1
+          (resTy_of hu) hE1.2 htcv⟩
         have h := hts t ht
         simp only [Bool.or_eq_true, Bool.and_eq_true] at h
         exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩
       | false =>
       have ht := ht hl []
       rw [he] at ht
+      have hE1 : erase_all ts = ts := by
+        have h := congrArg erase he
+        rw [erase_erase, he] at h
+        simp only [erase, Ty.FunctionType.injEq] at h
+        exact h.1.symm
       have hsu : Inox.Quotient.simpleT u = true := by
         have h := h8.2
-        simp only [hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
-        exact h.1
-      exact ⟨c2, fnTyped_of_type hO hTW hTW hdat hsu ht⟩
+        cases hcg : L.clsDisp R g
+        · simp only [hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
+          exact h.1
+        · simp [hcg, lcOnly_false hlcT] at h
+      refine ⟨c2, fnTyped_of_type hO hTW hTW (fun t hm v hv => ?_) hsu ht⟩
+      have h := h8.1 t hm
+      cases hd : Inox.Quotient.fnFreeT t with
+      | true =>
+        simp only [lcOnly_false hlcT, hd, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
+        exact hdat t hm hd h.1.2 v hv
+      | false =>
+        simp only [lcOnly_false hlcT, hd, Bool.not_false, Bool.true_and, Bool.false_or, Bool.false_and,
+          Bool.or_false, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+        rcases h with h | ⟨hP, h⟩
+        · exact argTyped_det hO hTW hD hDi h.1.1 h.1.2 hv
+        · exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP]) h
+            (mem_erase_fixed hE1 hm) [] (hv.2 (.inl hd))
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
       · next h => exact ⟨_, _, h⟩
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
+  · -- the function values that the values of other variables hold
+    intro v hv g w hq hnv hdisp hlc hcd
+    have hn : R.hasFns = true := by simp [InputRead.hasFns, hnv]
+    obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
+    have hc := hI _ hv _ hq hn
+    have h8 := t8 _ hdisp
+    obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
+      split at h8
+      · next h => exact ⟨_, _, h⟩
+      · cases h8
+    have hdd : L.deadDisp R g = false := by
+      have h : L.ψ.isEmpty = false := by simpa [hnv] using t9
+      simp only [Link.deadDisp, h, Bool.false_and]
+    have htcv : TCV O R.program (.FunctionType ts u) (.ClosureV ps b e) := he ▸ (codeTy_val hcd).1
+    have c2 : CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) :=
+      (hc.1 _ _ _ he (admitted_of_tcv hTF.noOpaque he htcv)).2.2
+    refine ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, c2⟩⟩, fun ts' u' he' => ?_⟩
+    rw [he] at he'
+    cases he'
+    exact ⟨c2, fnT g ts u hdisp he hdd hlc _ htcv⟩
   · -- the interpretations of the uninterpreted functions
     intro p hp
     have h := tU p hp
@@ -1262,15 +1292,17 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       case true =>
         have h := h8.2
         simp only [hcg, ite_true, Bool.and_eq_true] at h
-        exact fnT g ts u hx he hdd h.1 _ (he ▸ (codeTy_val hcd).1)
+        exact fnT g ts u hx he hdd (lcOnly_typed h.1) _ (he ▸ (codeTy_val hcd).1)
       have hsu : Inox.Quotient.simpleT u = true := by
         have h := h8.2
         simp only [hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
         exact h.1
       refine fnTyped_of_type hO hTW hTW (fun t hm v hv => ?_) hsu (he ▸ ht [])
       have h := h8.1 t hm
-      simp only [(c0 t hm).1, hcg, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
-      exact argTyped_det hO hTW hD hDi h.1 hv
+      have hac := Inox.Quotient.adtCmp_of_cmpT (c0 t hm).2
+      simp only [(c0 t hm).1, show Inox.Quotient.adtsCmpT R.program t = true from hac, Bool.not_true, Bool.false_and,
+        Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
+      exact argTyped_det hO hTW hD hDi h.1.1 hac hv
     have hAns : ∀ w', (∃ ps b e, w' = .ClosureV ps b e) → (∀ n vs, fapply noGraph O R.program n (interpClo i) vs =
         fapply noGraph O R.program n w' vs) → R.Answers O w' := fun w' hc hw' =>
       ⟨.inl hnv, hHQ, hc, _, .refl _, .inr ⟨ts, u, hcT w' hw'⟩⟩
@@ -1282,6 +1314,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     exact ⟨hcT w hw, hft⟩
   · -- the refinements of the results of the uninterpreted functions
     intro m xs y pred hm n c g ts u hυ hg hfm hθ hdT hF he hcg hdd us hus hl hz k v hv
+    have hdTE := hdT
     refine uref_holds hO hRsp hTW InterpsOk.typed hheld hHG hRR tR hm hfm hθ (fun {ps U} hT => ?_) hF hv
     rw [interpTy_at hT, he, erase] at hdT
     simp only [Ty.FunctionType.injEq, erase_params_eq_all] at hdT
@@ -1294,8 +1327,15 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
     have hp2 := (List.of_mem_zip (a := p.1) hp).2
     have h := h8.1 _ hp2
-    simp only [(hpar _ hp2).2, hcg, Bool.not_true, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h
-    exact argTyped_det hO hTW hD hDi h.1 (hz p hp)
+    obtain ⟨hfr, hac⟩ : Inox.Quotient.fnFreeT p.2 = true ∧ Inox.Quotient.adtsCmpT R.program p.2 = true := by
+      obtain ⟨⟨ts', u'⟩, hs⟩ := Option.isSome_iff_exists.mp (tU _ hυ).1.1
+      obtain ⟨-, -, -, -, hE, c1, -⟩ := InputRead.uintSig_spec hs
+      rw [hdTE, he] at hE
+      cases hE
+      have h := (Inox.Quotient.cmpArgs_of_cmpA c1).2 _ hp2
+      exact ⟨h.1, Inox.Quotient.adtCmp_of_cmpT h.2⟩
+    simp only [hfr, hac, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
+    exact argTyped_det hO hTW hD hDi h.1.1 hac (hz p hp)
   · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
     -- or function values of the input
     intro c ps0 b0 g hl ps b hcodes tys ⟨ps1, b1, hn, hi⟩ vs hprim hcd

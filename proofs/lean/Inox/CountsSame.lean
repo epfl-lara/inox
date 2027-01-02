@@ -512,9 +512,9 @@ mutual
 theorem inS_of_finKey (S : Id → Bool) : ∀ (t : Ty), KeyCount.finKey t = true → inS S t = true
   | .TupleType ts, h => by
     simp only [KeyCount.finKey, inS] at h ⊢; exact inSs_of_finKeys S ts h
-  | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RoundingModeType, _ | .BVType _ _, _ => by
-    simp only [inS]
-  | .IntegerType, h | .RealType, h | .StringType, h | .FPType _ _, h | .TypeParameter _, h
+  | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RoundingModeType, _ | .BVType _ _, _
+  | .FPType _ _, _ => by simp only [inS]
+  | .IntegerType, h | .RealType, h | .StringType, h | .TypeParameter _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [KeyCount.finKey] at h

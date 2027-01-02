@@ -3,6 +3,7 @@ module
 
 public import Inox.NameLams
 public import Inox.Joined.Domains
+public import Inox.Joined.ExtInput
 public import Inox.Joined.InlineCalls
 public import Inox.Joined.PartsInput
 public import Inox.Joined.LamHasType
@@ -64,13 +65,6 @@ def InputRead.nameLam (R : InputRead) (d : NamedLam) : InputRead :=
 /-- `nameLam` of each of `ds`, one after the other. -/
 def InputRead.nameLams (R : InputRead) (ds : List NamedLam) : InputRead := ds.foldl InputRead.nameLam R
 
-/-- The closures of the lambda of `d`, of the variables of `R`, are ones that the typings need
-(`Oracle.AdmitNeed`) also where functions are total: the body assumes nothing, and the variables are of
-types whose values are type-checked closures or hold none. -/
-def namedNeed (R : InputRead) (d : NamedLam) : Bool :=
-  (fvE (.Lambda d.ps d.b)).all (fun x => ((inTys R).lookup x).any fun T =>
-    tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)) && noAsm R.safe d.b
-
 /-- The body of the lambda of `d` always has a value (`lamValuedB`), where functions are total. -/
 def namedTotal (R : InputRead) (d : NamedLam) : Bool :=
   lamValuedB R (sideCtx R (.Lambda d.ps d.b)) { funs := sideFuns R (.Lambda d.ps d.b) } d.ps d.b d.Ts
@@ -86,14 +80,14 @@ def namedHead (R : InputRead) (d : NamedLam) : Bool :=
 
 /-- Inox gives the closures of the lambda of `d`, of the variables of `R`, the type of `d`: its
 parameters and its results are of types without refinements whose values evaluation tells apart, and
-where functions are total, its body always has a value and `namedNeed` holds, or `namedHead` does. -/
+where functions are total, its body always has a value, or `namedHead` does. -/
 def namedTyOk (R : InputRead) (d : NamedLam) : Bool :=
   @sideTy ⟨false, [], []⟩ R noCond (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
   Inox.Lowered.tyEq 1000 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   if R.total then
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) d.Ts && congTys R.ctors R.sorts d.Ts &&
       congTy R.ctors R.sorts d.U && totalTy R.ctors R.sorts d.U &&
-      namedTotal R d && namedNeed R d || namedHead R d
+      namedTotal R d || namedHead R d
   else typedPart R.ctors R.sorts (.FunctionType d.Ts d.U)
 
 /-- The variable of `d` is fresh for `R`, and names a lambda of the type of `d`. -/
@@ -159,34 +153,9 @@ theorem named_total_with (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [Kee
   simp only [apply_with, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]
   exact hr
 
-/-- The closure of a lambda of `namedNeed` in a solution is one that the typings need. -/
-theorem named_need (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
-    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : NamedLam} (hd : namedNeed R d = true)
-    {v : Value} {n : Int} (hv : feval noGraph O R.program n (.Env [] bs) (.Lambda d.ps d.b) = .Ok v) :
-    O.AdmitNeed R.program v := by
-  by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
-  · exact hN.elim .inl fun h => .inr (.inl h)
-  simp only [namedNeed, Bool.and_eq_true, List.all_eq_true] at hd
-  obtain ⟨hc, hb⟩ := hd
-  simp only [fevalA, Result.Ok.injEq] at hv
-  subst hv
-  refine .inr (.inr (lambda_noAsmV (noAsm_mono (safe_le hO hTW hN) hb) _ fun x w hx hw => ?_))
-  obtain ⟨T, hT, hF⟩ : ∃ T, (inTys R).lookup x = some T ∧
-      tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true := by
-    have := hc x (fvE_sound _ hx)
-    cases hl : (inTys R).lookup x with
-    | none => rw [hl] at this; cases this
-    | some T => rw [hl] at this; exact ⟨T, rfl, this⟩
-  obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hT
-  rw [show lookup_var bs x = .Ok w from hw] at hw'; cases hw'
-  exact admitNeed_or (admitNeed_of_typed hO hTW w [] T bs
-    (by rw [Inox.QEquiv.resolveT_nil]; exact hF)
-    (open_type hTW (openAns_true hTW (by simp [Question.IsExt]) ht))) hN
-
 /-- The closure of a lambda of `namedHead` in a solution is of its type as Inox types it. -/
 theorem named_head (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
-    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hTW : O.TypingFull R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : NamedLam} (hd : namedHead R d = true) {T : Ty}
     (hs : sideVars R (.Lambda d.ps d.b) = true)
     (hT : tcE R.ctors R.sorts (R.stepGt (.Lambda d.ps d.b)) [] (sideCtx R (.Lambda d.ps d.b))
@@ -198,7 +167,7 @@ theorem named_head (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmi
   simp only [namedHead, Bool.and_eq_true, List.all_eq_true, Option.any_eq_true] at hd
   obtain ⟨hc, hl⟩ := hd
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
-  have hGT := stepGt_sub hO hTW (.Lambda d.ps d.b)
+  have hGT := stepGt_sub hO hTW.toTypingWF (.Lambda d.ps d.b)
   have hU : erase T = T := by
     simp only [lamHead, hT, Bool.and_eq_true] at hl
     exact ebeq_sound hl.1.1.1
@@ -218,7 +187,7 @@ theorem named_head (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmi
 
 /-- The lambda of a definition of `namedTyOk` has a closure in every solution of `R`, which Inox gives
 the type of the definition. -/
-theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : NamedLam} (hd : namedTyOk R d = true) :
     ∃ v, (∀ n, feval noGraph O R.program n (.Env [] bs) (.Lambda d.ps d.b) = .Ok v) ∧
@@ -250,15 +219,15 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
       rw [hT'] at hv'
       exact hTW.detC _ _ hv'
     simp only [Bool.and_eq_true] at hd
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h6⟩, h7⟩ := hd
+    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h6⟩ := hd
     have hE' := hE
     simp only [erase, Ty.FunctionType.injEq] at hE'
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
-    refine typed_lam_of hO hTW ht (named_need hO hTW h hbs h7 (hv 0)) h1 hE'.1 hE'.2 h2 h3 (.inr h4)
+    refine typed_lam_of hO hTW hTW.noOpaque ht h1 hE'.1 hE'.2 h2 h3 (.inr h4)
       (fun qa hqa ys hyt => ?_) E
     exact named_total_with hO hRsp hTW htot h hbs (sideTy_vars hs) h6 hT hT' hs'.2 (hv 0) hyt hqa
   · next hpart =>
-    exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
+    exact typed_of_typedPart hO hTW.toTypingWF (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
 theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
@@ -270,15 +239,7 @@ theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R
   rw [bindsOf_eq hbs] at hvs
   obtain ⟨n, hn⟩ := hsol q hq
   have hr : Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.varFacts q
-      (R.partialOf q) := by
-    unfold InputRead.partialOf
-    split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW hRsp rfl
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW)
-        (stepEv_refines hO hEC hRsp R hTW (stepGt_sub hO hTW)) R.ctx R.varFacts _ q
-    · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
+      (R.partialOf q) := partialOf_refines hO hEC hRsp hTW InterpsOk.noOpaque InterpsOk.consts (stepGt_sub hO hTW) q
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
     (ctx_hold (E := fun _ => bs) hO hTW hvs hbs) hn
   exact inlineCalls_truth hO hRsp hTW _
@@ -287,7 +248,7 @@ theorem stepped_hold (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R
 /-- Every solution of `R` extends to one of the input where a variable names a lambda of
 `namedCheck`: the variable has the closure of the lambda. -/
 theorem inputSolution_nameLam (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLam}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) {vs : List Value} (h : InputSolution O R vs) {d : NamedLam}
     (hd : namedCheck R d = true) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     ∃ v cs, InputSolution O (R.nameLam d) (vs ++ [v]) ∧
       bind_all ((R.nameLam d).vars.map Prod.fst) (vs ++ [v]) = .Ok (bs ++ cs) := by
@@ -365,7 +326,7 @@ theorem nameLams_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (
 /-- `R` has no solution, whatever the interpretations of its uninterpreted functions, where the input
 with variables in the place of the lambdas of `namedsCheck` has none. The function values of the first `n`
 variables of `R` are of `CallsTyped`. -/
-theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat}
+theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingFull P) {n : Nat}
     {Qv : List Interpretation → Prop} :
     ∀ (ds : List NamedLam) {R : InputRead}, namedsCheck R ds = true → n ≤ R.vars.length →
       (∀ (is : List Interpretation), InterpsOk O { R.nameLams ds with interps := is } →
@@ -386,7 +347,7 @@ theorem no_solution_nameLams (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Resp
       (d := d) (by rw [namedCheck_interps]; exact hd.1) hbs
     have hvars : (R.nameLam d).vars = R.vars ++ [(d.x, .FunctionType d.Ts d.U)] := rfl
     refine no_solution_nameLams hO hEC hRsp hTW ds (R := R.nameLam d) hd.2
-      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit⟩ hKA hq _ ?_ hv
+      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit, hit.noOpaque, hit.lams, hit.consts⟩ hKA hq _ ?_ hv
     rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     rw [show InputRead.bindsOf { R.nameLam d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
     refine callsTyped_vars (R := { R with interps := is }) rfl rfl rfl rfl rfl ?_ hbs hcalls

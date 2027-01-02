@@ -89,6 +89,34 @@ theorem ftruth_head {es : List Expr} {b : Bool}
       · cases h
       · cases h
 
+/-- A quantifier fails where its negation holds. -/
+theorem of_propNot {e : Expr} (h : ftruthA A noGraph O P f env (.PropNot e) = .Ok true) :
+    ftruthA A noGraph O P f env e = .Ok false := by
+  rw [ftruthA] at h
+  split at h
+  · next c hc =>
+    cases c
+    · exact hc
+    · cases h
+  · cases h
+  · cases h
+
+/-- A disjunction whose first proposition fails and whose last is `false` holds by the second. -/
+theorem or_second {e p : Expr} (he : ftruthA A noGraph O P f env e = .Ok false)
+    (h : ftruthA A noGraph O P f env (.PropOr [e, p, .BooleanLiteral false]) = .Ok true) :
+    ftruthA A noGraph O P f env p = .Ok true := by
+  have hb : ftruthA A noGraph O P f env (.BooleanLiteral false) = .Ok false := ftruth_of_bool (by rw [fevalA])
+  rw [ftruthA, ftruth_anyA, he] at h
+  simp only [Bool.false_eq_true, dite_false] at h
+  rw [ftruth_anyA] at h
+  split at h
+  · next c hc =>
+    cases c
+    · simp [ftruth_anyA, hb] at h
+    · exact hc
+  · cases h
+  · cases h
+
 /-- Where a proposition holds or fails (`b`), as `p` says it does, each quantifier of `dets` holds
 or fails. -/
 theorem dets_spec (hO : O.Sound) (hAL : Inox.FLocal.ALocal A) :

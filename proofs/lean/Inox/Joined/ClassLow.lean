@@ -590,7 +590,8 @@ theorem lowEq_of_ev
 /-! ## Values related with the oracles of a class -/
 
 variable (hF : ∀ T a b, isArrow T = true → G T → CStep O P (erase T) a b → cd T a = cd T b)
-include hF
+  (hFit : Fits (World O P) (.admitted O P) P)
+include hF hFit
 
 /-- `lowEq_fn` of related function values. -/
 theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} {a b : Value}
@@ -600,7 +601,7 @@ theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} 
     (h : TRq Ws P l (.FunctionType Ts' U') a b) (ha : SelfT O P (.FunctionType Ts' U') a)
     (hb : SelfT O P (.FunctionType Ts' U') b) : LowEq P cd Kc τ τs M T a b := by
   subst hW
-  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl (.tr l hl h (hl.symm world_self _ _ _ h))⟩
+  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl (.tr l hl h (hl.symm world_self hFit _ _ _ h))⟩
 
 mutual
 /-- Values of one step of a class are lowered to values of one normal form, where they are related
@@ -641,14 +642,14 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
   | _, _, _, _, _, .comp (hs := hy) h hL hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.comp (hs := hy) h hL hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.comp (hs := hy) h hL hf hg) ha hb
   | _, _, _, _, _, .sem (hs := hy) h hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
+    lowEq_fnq hG hF hFit hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
   | _, _, _, _, _, h@(.clo (hsd := _) ..), hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
-  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ => by
+    lowEq_fnq hG hF hFit hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
+  | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ | _, _, _, _, _, .any, _, _, _, hT, he, _, _ => by
     obtain ⟨U, hU, he', hne, -⟩ := lowEq_bare hG hT
     rw [he] at he'
     cases U with
@@ -779,7 +780,7 @@ theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' 
   | _, _, _, _, _, _, _, _, .right _ _ h, hl, hW, _, hV, he, _, h1, h2 => lowEq_of_trq h hl hW hV he h1 h2
 end
 
-omit hG hF in
+omit hG hF hFit in
 /-- Where the classes go by results, values that are the same as functions are one step of a class. -/
 theorem cstep_of_per (on : ByResults.on) {T : Ty} {a b : Value} (h : ∀ W, World O P W → PerS W P T a b) :
     CStep O P T a b :=
@@ -915,8 +916,8 @@ theorem lowEq_of_csame {T : Ty} (hT : G T) {a b : Value} (h : CSame O P (erase T
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h
     · cases h with
-      | tr l hl h _ => exact lowEq_of_trq hG hF h hl rfl hT rfl h1 h2
-      | per on h => exact lowEq_of_per hG hF on _ (Nat.lt_succ_self _) hT h
+      | tr l hl h _ => exact lowEq_of_trq hG hF hFit h hl rfl hT rfl h1 h2
+      | per on h => exact lowEq_of_per hG hF hFit on _ (Nat.lt_succ_self _) hT h
     · exact lowEq_of_ev hG hF _ (Nat.lt_succ_self _) hT h1 h2 h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2

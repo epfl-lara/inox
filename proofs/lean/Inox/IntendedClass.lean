@@ -37,8 +37,7 @@ theorem Oracle.intended_admits (P : Program) : Oracle.intended.AdmitsAll P := fu
 
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
-theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
-  admits_iff := Oracle.admits_iff_of_all (Oracle.intended_admits P)
+theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingFull P := (Oracle.intended_admits P).typingFull {
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]
@@ -52,7 +51,7 @@ theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P wher
     unfold Oracle.detCAnswer at h
     split at h
     · next he => exact h ▸ he.choose_spec
-    · cases h
+    · cases h }
 
 /-- The oracle of the semantics answers as the semantics defines. -/
 theorem Oracle.intended_sound : Oracle.intended.Sound :=
@@ -84,7 +83,7 @@ theorem Oracle.intended_respects : Oracle.intended.Respects :=
 /-- An oracle has the three properties that the theorems take of theirs. -/
 theorem Oracle.exists_sound_respects :
     ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
+  ⟨_, Oracle.intended_sound, Oracle.intended_respects, fun P => (Oracle.intended_typingWF P).toTypingWF⟩
 
 /-- A sound oracle that admits the closures that the oracle of the semantics admits, and lists the
 same lambdas of programs, gives each well-founded question the answer of the oracle of the semantics. -/

@@ -58,15 +58,15 @@ theorem refTruthSound_or {rf rf' : (Id → Option (Expr × LK)) → List Param �
 
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
 guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
-that isn't determined not to be of the type `T` of the parameter of the input, and that is of `T`
-where this isn't a type of function values. -/
+that isn't determined not to be of the type `T` of the parameter of the input, and that is of `T`,
+or, where this is a type of function values, of `T` without its refinements. -/
 def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
     (O.has_type P E' w T' = true → ∃ bb, GuardVal G O P g w bb ∧
       (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
         Has S.kinds Cd k u ∧ VK S.cmap C k u w CT ∧
-        (isFnTy T = false → O.has_type Ps E u T = true)))
+        (O.has_type Ps E u T = true ∨ isFnTy T = true ∧ O.has_type Ps E u (erase T) = true)))
 
 /-- `GuardUp` of each parameter. -/
 def GuardPs (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
@@ -159,7 +159,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', ⟨hk', hv, hvs⟩, fun hn => by
         obtain ⟨tys, vars⟩ := E
         cases hE
-        exact ⟨vars, ht hn⟩, hts⟩
+        exact ⟨vars, ht.resolve_right fun h => by rw [hn] at h; cases h.1⟩, hts⟩
 
 theorem guardPs_len :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
@@ -273,7 +273,8 @@ theorem guarded_upD (hO : O.Sound) (hTW : O.TypingWF Ps) {E0 : List Binding} {Q 
               (isFnTy T = false → O.has_type Ps E u T = true))) := by
       rcases hT with hT | ⟨hQT, hT⟩
       · exact fun E' w => ⟨(hT E' w).1, fun hw => ((hT E' w).2 hw).imp fun _ ⟨hg, hu⟩ =>
-          ⟨hg, fun hb E hE _ => hu hb E hE⟩⟩
+          ⟨hg, fun hb E hE _ => (hu hb E hE).imp fun _ ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3,
+            fun hn => h4.resolve_right fun h => by rw [hn] at h; cases h.1⟩⟩⟩
       · exact fun E' w => ⟨(hT E' w).1, fun hw => ((hT E' w).2 hw).imp fun _ ⟨hg, hu⟩ =>
           ⟨hg, fun hb E hE hA => hu hb E hE fun z hz =>
             hA z (hQ x T List.mem_cons_self hQT z hz)⟩⟩
@@ -326,7 +327,7 @@ symbols of these types, holds, in an environment `E0` of the input where those o
 mention variables are of `GuardUpD`. -/
 theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -338,10 +339,7 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -451,7 +449,7 @@ over the sorts that the types of its parameters are lowered to, guarded by the c
 symbols of these types, holds. -/
 theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -463,10 +461,7 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)

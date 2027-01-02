@@ -33,9 +33,11 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridg
 open Inox.Rules (LamCode)
 
 /-- The lambda of `code`, with its body where the variables `zs` stand for the representations of the
-arguments that it reads: those at the places where `reads` has the quotient of the parameter. -/
+arguments and of the values of the captured variables `capd` that it reads: those at the places where `reads`,
+which has the parameters before `capd`, has a quotient. -/
 structure LamReads where
   code : LamCode
+  capd : List (Id × Ty)
   zs : List (Id × Ty)
   reads : List (Option ClassSig)
   body : Expr
@@ -59,8 +61,11 @@ def at_ (b : LamReads) (its : List SmtTerm) : LamCode :=
     ctx := b.zs ++ b.code.ctx
     caps := (b.zs.zip its).map (fun p => (p.1.1, p.1.2, p.2)) ++ b.code.caps }
 
+/-- The terms of the captured variables whose representations the lambda of `b` reads. -/
+def capTms (D : List Data) (b : LamReads) : List SmtTerm := b.capd.map fun p => b.code.term D p.1 p.2
+
 /-- Where the application of the lambda has a value, its body has this value, with any representations of the
-classes of the arguments that it reads. -/
+classes of the arguments and of the captured values that it reads. -/
 def Runs [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (b : LamReads) (M : SmtModel) : Prop :=
   __smtx_model_eval M b.code.guard = SmtValue.Boolean true →
@@ -68,7 +73,8 @@ def Runs [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List
       s.name = (sigOf b.code.eq).name → s.params.map Prod.snd = C :: xs.map Prod.snd →
       s.ret = (sigOf b.code.eq).ret → ∀ f ws n a, HasV D f C →
       trV D f = __smtx_model_eval M b.code.code → List.Forall₂ (fun u p => HasV D u p.2) ws xs →
-      SRes G O P n s (f :: ws) a → ∀ ms, RawArgs G O P D b.reads ws ms →
+      SRes G O P n s (f :: ws) a → ∀ cs, List.Forall₂ (fun p v => lookup_var vars p.1 = .Ok v) b.capd cs →
+      ∀ ms, RawArgs G O P D b.reads (ws ++ cs) ms →
       List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) → ∀ bz bs, bind_all (b.zs.map Prod.fst) ms = .Ok bz →
       bind_all (xs.map Prod.fst) ws = .Ok bs →
       ∃ m a', feval G O P m (.Env tys (append_env bz (append_env bs vars))) b.body = .Ok a' ∧
@@ -90,8 +96,9 @@ structure Head (D : List Data) (S : List Sig) (b : LamReads) (c : Id) (C : Ty) (
   self : ∀ C', b.code.ctx.lookup c = some C' → C' = C ∧ b.code.term D c C = b.code.code
   binds : ∀ z T, (z, T) ∈ b.code.binds → b.code.ctx.lookup z = some T
   terms : paramsB (ptys D b.code.binds) b.code.capTerms = true
-  reads : (xs.map Prod.snd).length = b.reads.length ∧
-    ∀ p ∈ (xs.map Prod.snd).zip b.reads, ∀ q, p.2 = some q → p.1 = .ADTType q.d []
+  capd : ∀ p ∈ b.capd, b.code.ctx.lookup p.1 = some p.2
+  reads : ((xs ++ b.capd).map Prod.snd).length = b.reads.length ∧
+    ∀ p ∈ ((xs ++ b.capd).map Prod.snd).zip b.reads, ∀ q, p.2 = some q → p.1 = .ADTType q.d []
   shapes : b.zs.length = (b.reads.filterMap id).length ∧
     ∀ p ∈ (b.reads.filterMap id).zip b.zs, ∃ k, classShape D S p.1 = some k ∧ k.T = p.2.2
 
@@ -113,7 +120,11 @@ def headB (D : List Data) (S : List Sig) (b : LamReads) : Bool :=
       | some T => tyEqB D T p.2
       | none => false) &&
     paramsB (ptys D b.code.binds) b.code.capTerms &&
-    (decide ((xs.map Prod.snd).length = b.reads.length) && ((xs.map Prod.snd).zip b.reads).all fun p =>
+    (b.capd.all fun p => match b.code.ctx.lookup p.1 with
+      | some T => tyEqB D T p.2
+      | none => false) &&
+    (decide (((xs ++ b.capd).map Prod.snd).length = b.reads.length) &&
+      (((xs ++ b.capd).map Prod.snd).zip b.reads).all fun p =>
       p.2.all fun q => tyBeq p.1 (.ADTType q.d [])) &&
     (decide (b.zs.length = (b.reads.filterMap id).length) && ((b.reads.filterMap id).zip b.zs).all fun p =>
       (classShape D S p.1).any fun k => tyBeq k.T p.2.2)
@@ -126,12 +137,12 @@ theorem head_of_headB {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List 
   · next c C xs hps =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, List.all_eq_true,
       bne_iff_ne] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hself, s, hs, ⟨hn, hp⟩, hr⟩, hnd⟩, hfr⟩, hk⟩, hi⟩, hpe⟩, hb⟩, ht⟩, hrd⟩, hsh⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hself, s, hs, ⟨hn, hp⟩, hr⟩, hnd⟩, hfr⟩, hk⟩, hi⟩, hpe⟩, hb⟩, ht⟩, hcd⟩, hrd⟩, hsh⟩ := h
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
     rw [hk] at hi
     have hty := infer_sound hD hF S (xs ++ (b.zs ++ b.code.ctx)) _ k hi
     rw [← kind_spec hk] at hty
-    refine ⟨c, C, xs, s, hps, hs, hn, tysEqB_eq hp, tyEqB_eq hr, hnd, hfr, hty, hpe, ?_, ?_, ht,
+    refine ⟨c, C, xs, s, hps, hs, hn, tysEqB_eq hp, tyEqB_eq hr, hnd, hfr, hty, hpe, ?_, ?_, ht, ?_,
       ⟨hrd.1, fun p hp q hq => ?_⟩, ⟨hsh.1, fun p hp => ?_⟩⟩
     · intro C' hC'
       rw [hC'] at hself
@@ -140,6 +151,11 @@ theorem head_of_headB {D : List Data} (hD : DataOk D) (hF : FoData D) {S : List 
     · intro z T hz
       have := hb _ hz
       dsimp only at this
+      split at this
+      · next T' hT' => rw [hT', tyEqB_eq this]
+      · cases this
+    · intro p hp
+      have := hcd p hp
       split at this
       · next T' hT' => rw [hT', tyEqB_eq this]
       · cases this
@@ -166,7 +182,7 @@ def lamReadsClause (D : List Data) (b : LamReads) (t g c : SmtTerm) (its : List 
   match smtArgs c with
   | u :: us =>
     let q := b.at_ (its.map Prod.snd)
-    let hs := g :: b.code.guard :: .eq b.code.code u :: rawHyps b.reads us its
+    let hs := g :: b.code.guard :: .eq b.code.code u :: rawHyps b.reads (us ++ b.capTms D) its
     let e := SmtTerm.eq c (substSmt (q.subst D us) t)
     if paramsB (ptys D q.binds) q.capTerms && paramsB b.code.eq.params (b.code.code :: us) &&
         (e :: hs).all fun t => decide (__smtx_typeof t = .Bool) then
@@ -461,7 +477,7 @@ theorem lamReads_run [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     (hargs : smtArgs c = u :: us) (hu : __smtx_model_eval M (.eq b.code.code u) = .Boolean true)
     (hgv : Called G O P D S M c) {its : List (SmtTerm × SmtTerm)}
     (hits : List.Forall₂ (fun q it => ItemOk G O P D q M it) (b.reads.filterMap id) its)
-    (hh1 : ∀ h ∈ rawHyps b.reads us its, __smtx_model_eval M h = .Boolean true)
+    (hh1 : ∀ h ∈ rawHyps b.reads (us ++ b.capTms D) its, __smtx_model_eval M h = .Boolean true)
     (hcap : paramsB (ptys D (b.at_ (its.map Prod.snd)).binds) (b.at_ (its.map Prod.snd)).capTerms = true)
     (hpar : paramsB b.code.eq.params (b.code.code :: us) = true)
     (hnb : noBinder (tr D S (xs ++ (b.zs ++ b.code.ctx)) b.body) = true) :
@@ -484,12 +500,27 @@ theorem lamReads_run [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   have hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs := List.forall₂_map_right_iff.mp hws
   have hfc : trV D f = __smtx_model_eval M b.code.code := by
     rw [← hfe]; exact (eval_eq_true_eq hu (by rw [hfe]; exact trV_ne_regLanV D f)).symm
-  obtain ⟨ms, hms, hmT, hraw⟩ := rawArgs_of_hyps hus hws hh.reads.1 hh.reads.2 hh.shapes.1 hh.shapes.2 hits hh1
+  obtain ⟨cs, hcs, hcT, hce⟩ : ∃ cs, List.Forall₂ (fun p v => lookup_var vars p.1 = .Ok v) b.capd cs ∧
+      List.Forall₂ (HasV D) cs (b.capd.map Prod.snd) ∧
+      (b.capTms D).map (__smtx_model_eval M) = cs.map (trV D) := by
+    have hcd := hh.capd
+    unfold LamReads.capTms
+    generalize b.capd = l at hcd
+    induction l with
+    | nil => exact ⟨[], .nil, .nil, rfl⟩
+    | cons p l ih =>
+      obtain ⟨cs, h1, h2, h3⟩ := ih fun q hq => hcd q (.tail _ hq)
+      obtain ⟨v, hv, he⟩ := hE.val _ _ (hcd p (.head _))
+      exact ⟨v :: cs, .cons hv h1, .cons (hE.ty _ _ (hcd p (.head _)) v hv) h2, by simp only [List.map_cons, he, h3]⟩
+  obtain ⟨ms, hms, hmT, hraw⟩ := rawArgs_of_hyps (us := us ++ b.capTms D) (ws := ws ++ cs)
+    (Ts := (xs ++ b.capd).map Prod.snd) (by rw [List.map_append, List.map_append, hus, hce])
+    (by rw [List.map_append]; exact List.rel_append hws hcT) hh.reads.1 hh.reads.2 hh.shapes.1 hh.shapes.2 hits hh1
   obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok (ids := b.zs.map Prod.fst) (vs := ms) (by
     simpa using hmT.length_eq.symm)
   obtain ⟨bs, hbs⟩ := Inox.Bridge.bind_all_ok (ids := xs.map Prod.fst) (vs := ws) (by
     simpa using hxs.length_eq.symm)
-  obtain ⟨m, a', ha', hta⟩ := hrun c0 C xs s' hh.params hh.mem hh.name hh.tys hh.ret f ws n a hf hfc hxs hres ms
+  obtain ⟨m, a', ha', hta⟩ := hrun c0 C xs s' hh.params hh.mem hh.name hh.tys hh.ret f ws n a hf hfc hxs hres cs
+    hcs ms
     hraw hmT bz bs hbz hbs
   have hil : b.zs.length = (its.map Prod.snd).length := by
     rw [hh.shapes.1, hits.length_eq, List.length_map]

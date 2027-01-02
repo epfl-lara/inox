@@ -281,7 +281,7 @@ theorem pos_all {n d : Int} (h : 0 < d) : InvAll O P N.pair [] [.IntV n, .IntV d
   ⟨_, _, _, _, _, _, _, T.pair, T.fraction, fun i hi tps tys _ => by
     cases hi
     exact ⟨1, _, by rw [fcall_noGraph]; exact inv_with T _ _ (by omega) _ _ _ _ _,
-      .inl (by rw [decide_eq_true h])⟩⟩
+      by rw [decide_eq_true h]⟩⟩
 
 theorem wrap_all {xs : List Value} : InvAll O P N.wrap [] xs :=
   ⟨_, _, _, _, _, _, _, T.wrap, T.real, nofun⟩

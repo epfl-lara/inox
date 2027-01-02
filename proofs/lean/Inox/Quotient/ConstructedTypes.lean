@@ -31,9 +31,11 @@ sets of `HasE` need not (`hasE_closed`).
 
 Limits:
 
-- an invariant whose result is a proposition says nothing of the values that are constructed, as the
-  construction takes any proposition to hold, whether it does or not (`Untyped.constructed` and
-  `Untyped.not_typed` of `ConstructedUntyped.lean`), so that it has to be assumed to hold;
+- an invariant whose result is a proposition is decided by the assumptions of the construction,
+  which read the chosen members: what they say of it isn't known to be what the program says, so that
+  it has to be assumed to hold in the program (`Untyped.constructed` and `Untyped.not_typed` of
+  `ConstructedUntyped.lean`: a value that is constructed where the assumptions say that its invariant
+  holds, and that has no type);
 - a function value in a field has to be known to have the declared type (`constructed_type`), as
   `HasE` only says that it is admitted at some type of the same erasure, which may be refined;
 - a function is answered at one instance of its type parameters, so that the values of a sort whose
@@ -92,7 +94,8 @@ theorem inv_graph (hO : O.Sound) {F : Value → Prop} {X : Asm} (hX : X.Le (asmC
       have e : v = .ADTV c (tag O tys tps) xs ∧ (r = .BoolV true ∨ ∃ t e, r = .PropV t e) := by
         split at hv
         · cases hv; exact ⟨rfl, .inl rfl⟩
-        · cases hv; exact ⟨rfl, .inr ⟨_, _, rfl⟩⟩
+        · split at hv <;> cases hv
+          exact ⟨rfl, .inr ⟨_, _, rfl⟩⟩
         · cases hv
       refine ⟨e.1, fun h1 h2 => ?_⟩
       rw [hc] at h1; cases h1

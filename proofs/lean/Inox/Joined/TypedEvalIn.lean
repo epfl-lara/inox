@@ -361,9 +361,9 @@ theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs 
         split at hv
         · rename_i w hw
           simp only [env_bind] at hv
-          have hw' := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+          have hw' := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU hL.letA hR hE
               (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw
-          exact ih b (by omega) σ _ T tys _ Γ0 vs0 hok (fun Δ ps b hm => hL Δ ps b (.letV hU hm))
+          exact ih b (by omega) σ _ T tys _ Γ0 vs0 hok (hL.letV hU)
             (hR.cons y U w) (ctxV_cons hE y hw')
             (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag v hv
         all_goals cases hv
@@ -480,7 +480,7 @@ theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs 
         · cases hok
       · cases hok
     case Lambda ps b =>
-      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
+      obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some hok)
       rw [eval] at hv; cases hv
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))

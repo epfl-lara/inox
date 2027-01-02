@@ -816,7 +816,8 @@ theorem valuedWith_ok {A : Asm} {qa : Question → Bool} (hm : AnsAsm O P A qa) 
   rw [valuedWith, show progFuns P = pFs P by cases P; rfl] at h
   have hK : KnownV (.none O) (O.withAnswers qa) P tys
       { vals := if keep then [] else strictSubs 1000 t } vs := by
-    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h, fun _ _ _ _ _ h => by simp at h⟩
+    refine ⟨fun _ _ _ hf => by simp at hf, fun a ha => ?_, fun _ h => by simp at h, fun _ _ _ _ _ _ h => by simp at h, valuedCalls_nil,
+      fun _ h => by simp at h⟩
     rcases ht with rfl | ⟨m, v, hv⟩
     · simp at ha
     · cases keep
@@ -1371,7 +1372,7 @@ theorem ctxH_keep {A : Asm} {qa : Question → Bool} (hm : AnsAsm O P A qa) {Γ 
 include hO in
 /-- The term after the step has the value of the term, up to the bodies of function values, of its
 type, and with `keep` it gets stuck where the term does. -/
-theorem stepAt_runs {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem stepAt_runs [AsmsSim P] {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {s : Step} {keep : Bool} {Γ : List (Id × Ty)} {Fs : List Fact} {p : List Nat}
     {e e1 : Expr} {T : Ty}
     (h : stepAt (pCs P) (pSs P) gt (progFuns P) s keep Γ Fs p e = some (e1, T)) {env : Env}
@@ -1414,7 +1415,7 @@ theorem stepAt_runs {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (h
     exact ⟨N, by rw [ha _ hi']; exact hN N (Int.le_refl _)⟩
 
 include hO in
-theorem stepArg_follows {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem stepArg_follows [AsmsSim P] {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {s : Step} {keep : Bool} {Γ : List (Id × Ty)} {Fs : List Fact} {p : List Nat}
     {e e' : Expr} (h : stepArg (pCs P) (pSs P) gt (progFuns P) s keep Γ Fs p e = some e') {env : Env}
     (hH : CtxH O P Γ env) {fuel : Int} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) :
@@ -1650,7 +1651,7 @@ decreasing_by (subst_vars; exact Nat.lt_succ_self _)
 
 include hO in
 /-- The step holds and fails where the constraint does. -/
-theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepK_refines [AsmsSim P] (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact) (p : List Nat) (e e' : Expr)
@@ -1711,7 +1712,7 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
 
 include hO in
 /-- The step holds and fails where the constraint does. -/
-theorem stepC_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
+theorem stepC_refines [AsmsSim P] (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     {ev : List (Id × Ty) → Step → Expr → Option Expr} (hEv : ∀ Γ s e e', ev Γ s e = some e' → ∀ Fs, RefinesH O P (CtxH O P Γ) Fs e e')
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) (e' : Expr)
@@ -1746,13 +1747,14 @@ def stepsXC1 (cs : List Constructor) (ss : List ADTSort)
   | s :: steps, e => (stepXC1 cs ss gt ev fns fe tot Γ Fs e s).bind (stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps)
 
 /-- `stepXC1`, where the step holds as it is or with the names of `e` for the parameters of its
-lambdas (`ownStep`), where it only renames bound variables (`stepAlpha`), or where the steps in between
+lambdas (`ownStep`), and its own for those of its quantifiers afterwards if they only rename these, where it only renames bound variables (`stepAlpha`), or where the steps in between
 hold (`CallSteps.callSteps`). -/
 def stepXC2 (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   (((stepXC1 cs ss gt ev fns fe tot Γ Fs e s0).or
-    ((ownStep e s0).bind (stepXC1 cs ss gt ev fns fe tot Γ Fs e))).or (stepAlpha e s0)).or
+    ((ownStep e s0).bind fun s => (stepXC1 cs ss gt ev fns fe tot Γ Fs e s).map fun e1 =>
+      if (stepNames s.result s0.result).isEmpty then e1 else (stepAlpha e1 s0).getD e1)).or (stepAlpha e s0)).or
     (match CallSteps.callSteps fns e s0 with
       | [] => none
       | steps => stepsXC1 cs ss gt ev fns fe tot Γ Fs s0 steps e)
@@ -1792,7 +1794,7 @@ def stepsPartialXC (cs : List Constructor) (ss : List ADTSort)
   stepsLeaveXC cs ss gt ev fns fe tot Γ Fs {} steps e
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects) [hAs : AsmsSim P]
   {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
   {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
   (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)
@@ -1824,7 +1826,16 @@ theorem stepXC2_refines (e : Expr) (s0 : Step) (e1 : Expr)
     · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
       · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
       · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
-        exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e1 h
+        obtain ⟨e2, h2, rfl⟩ := Option.map_eq_some_iff.mp h
+        have h2 := stepXC1_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s e2 h2
+        split
+        · exact h2
+        · cases ha : stepAlpha e2 s0 with
+          | none => exact h2
+          | some e3 =>
+            have h3 : RefinesH O P (CtxH O P Γ) Fs e2 e3 :=
+              stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) ha
+            exact refinesH_trans hO h2 h3
     · exact stepAlpha_refines hO hR hTW.toAnswered (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
   · split at h
     · cases h

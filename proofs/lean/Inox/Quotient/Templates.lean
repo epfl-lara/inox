@@ -530,13 +530,13 @@ theorem Inst.tag {O O' : Oracle} {C : Id → List Ty → Prop} {tys tys' : List 
 section
 variable (O : Oracle) (P : Program)
 
-/-- The constructor `c` is one of the program, and the invariant of its sort, if it has one, holds
-of the value that holds `xs`, whatever type arguments of the types `θ` it is called at. -/
+/-- The constructor `c` is one of the program, and the invariant of its sort, if it has one, is
+true of the value that holds `xs`, whatever type arguments of the types `θ` it is called at. -/
 def InvAll (c : Id) (θ : List Ty) (xs : List Value) : Prop :=
   ∃ k s fs n tparams inv eq, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) ∧
     lookup_sort (sorts P) s = .Ok (.Sort n tparams inv eq) ∧ ∀ i, inv = some i →
       ∀ tps tys, Quotient.tag O tys tps = θ → ∃ m r,
-        fcall noGraph O P m i tps tys [.ADTV c θ xs] = .Ok r ∧ (r = .BoolV true ∨ ∃ t e, r = .PropV t e)
+        fcall noGraph O P m i tps tys [.ADTV c θ xs] = .Ok r ∧ r = .BoolV true
 
 open Classical in
 /-- The equality of values, where it has an answer. -/

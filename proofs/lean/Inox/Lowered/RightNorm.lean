@@ -317,11 +317,11 @@ theorem nrm_prim {v : Value} (h : IsPrim v = true) : nrm v = v := by
   cases v <;> simp_all [IsPrim, nrm]
 
 theorem tab_rightN {Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hw : RightN Qw Rw)
-    {A B A' B' : Ty} {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
-    {xs as bs : List MapEntry} {d da db : Value} (h : TabRel Rk Rw L xs d as da)
+    {A B A' B' : Ty} {L X : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+    (hX : ∀ a ∈ X, IsPrim a = true) {xs as bs : List MapEntry} {d da db : Value} (h : TabRel Rk Rw L X xs d as da)
     (he : canonD (.MapV A B as da) = canonD (.MapV A' B' bs db))
     (qe : ∀ a b, MapEntry.MapEntry a b ∈ bs → Qw b) (qd : Qw db) :
-    TabRel Rk Rw L xs d (nrmEs (nrmE bs) (nrm db)) (nrm db) := by
+    TabRel Rk Rw L X xs d (nrmEs (nrmE bs) (nrm db)) (nrm db) := by
   have hK := canonD_nrmK bs
   have qm : ∀ a, Qw (mget bs db a) := fun a => by
     rcases mget_mem bs db a with h | ⟨k, h, hb⟩
@@ -369,10 +369,10 @@ theorem tab_rightN {Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hw 
       exact hn (by
         rw [h1, canonD_nrm, canonD_nrm]
         rw [mget_congr (canonD_nrm k), ← h2, hd])
-    have hcL := h.2.2.1 c hc
-    have hk : k = c := prim_of_canonD (hL c hcL) (by rw [← e, canonD_prim (hL c hcL)])
+    have hcp : IsPrim c = true := (h.2.2.1 c hc).elim (hL c) (hX c)
+    have hk : k = c := prim_of_canonD hcp (by rw [← e, canonD_prim hcp])
     subst hk
-    rwa [nrm_prim (hL _ hcL)]
+    rw [nrm_prim hcp]; exact h.2.2.1 _ hc
 
 theorem mapLooks_rightN {Qk Qw : Value → Prop} {Rk Rw : Value → Value → Prop} (hk : RightN Qk Rk)
     (hw : RightN Qw Rw) {A B A' B' : Ty} {T : Option Ty} {k : LK} {xs as bs : List MapEntry}
@@ -383,7 +383,7 @@ theorem mapLooks_rightN {Qk Qw : Value → Prop} {Rk Rw : Value → Value → Pr
   cases hL : tabAt T k
   · rw [mapLooks_none hL] at h ⊢; exact map_rightN hk hw h he qe qd
   · rw [mapLooks_some hL] at h ⊢
-    exact tab_rightN hw (fun _ => tabAt_prim hL) h he (fun a b hm => (qe a b hm).2) qd
+    exact tab_rightN hw (fun _ => tabAt_prim hL) (fun _ => LK.tabExtra_prim) h he (fun a b hm => (qe a b hm).2) qd
 
 variable {K : CMap} {C : Codes} {CT : DCodes}
 

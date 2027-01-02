@@ -1,8 +1,7 @@
 ; Steps of the simplifier that no other file takes: a quantified variable that the body doesn't
-; mention is dropped where its type is not one that certificates know to have values
-; (`drop-variables`), the assumption of a caller becomes one of its application (`lift`), and an
-; assumption is lifted out of a quantifier (`lift-assumptions`), and an equality of literals
-; that are not integers is its value (`fold`)
+; mention is dropped (`unused`), the assumption of a caller becomes one of its application
+; (`lift`), and an assumption is lifted out of a quantifier (`lift-assumptions`), and an equality
+; of literals that are not integers is its value (`fold`)
 (set-option :assume-checked false)
 (declare-const x Int)
 (declare-const r Real)

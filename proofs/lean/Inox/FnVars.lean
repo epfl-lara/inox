@@ -114,16 +114,29 @@ theorem _root_.Inox.FnTyping.ApplyAlike.needs (hO : O.Sound) (hT : O.Answered)
     obtain ⟨m, r, e, h1⟩ := h.back vs vs' hv.1 qa hqa n r' e'
     exact ⟨m, r, e, h1, needs_result hT hO hT.hopeful_consistentC e hv.2⟩
 
-/-- The results of functions that correspond, where the results of the second have the property `TR`. -/
+/-- The results of functions that correspond, where the results of the second have the property `TR` at arguments of
+`Ar`. -/
 theorem _root_.Inox.FnTyping.ApplyAlike.res {RA : List Value → List Value → Prop} {RR : Value → Value → Prop}
-    {f f' : Value} (h : FnTyping.ApplyAlike O Ps P RA RR f f') {TR : Value → Prop}
-    (ht : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f' vs = .Ok r → TR r) :
-    FnTyping.ApplyAlike O Ps P RA (fun r r' => RR r r' ∧ TR r') f f' := by
+    {f f' : Value} (h : FnTyping.ApplyAlike O Ps P RA RR f f') {TR : Value → Prop} {Ar : List Value → Prop}
+    (ht : ∀ qa, O.ConsistentC qa → ∀ vs n r, Ar vs → apply_with O qa P true n f' vs = .Ok r → TR r) :
+    FnTyping.ApplyAlike O Ps P (fun vs vs' => RA vs vs' ∧ Ar vs') (fun r r' => RR r r' ∧ TR r') f f' := by
   refine ⟨fun vs vs' hr n r e qa hqa => ?_, fun vs vs' hr qa hqa n r' e => ?_⟩
-  · obtain ⟨m, r', e', h'⟩ := h.fwd vs vs' hr n r e qa hqa
-    exact ⟨m, r', e', h', ht qa hqa vs' m r' e'⟩
-  · obtain ⟨m, r, e', h'⟩ := h.back vs vs' hr qa hqa n r' e
-    exact ⟨m, r, e', h', ht qa hqa vs' n r' e⟩
+  · obtain ⟨m, r', e', h'⟩ := h.fwd vs vs' hr.1 n r e qa hqa
+    exact ⟨m, r', e', h', ht qa hqa vs' m r' hr.2 e'⟩
+  · obtain ⟨m, r, e', h'⟩ := h.back vs vs' hr.1 qa hqa n r' e
+    exact ⟨m, r, e', h', ht qa hqa vs' n r' hr.2 e⟩
+
+/-- Arguments that relate by `R` and that the encoded program types are of `Ar` where the typed ones are. -/
+theorem _root_.Inox.FnTyping.BackAlike.withArgs {R : List Value → List Value → Prop} {env env' : Env}
+    {ts ts' : List Ty} (h : FnTyping.BackAlike O Ps P R env env' ts ts') {Ar : List Value → Prop}
+    (ha : ∀ vs', O.have_types P env' vs' ts' = true → Ar vs') :
+    FnTyping.BackAlike O Ps P (fun vs vs' => R vs vs' ∧ Ar vs') env env' ts ts' :=
+  ⟨h.wf, fun vs' hv => (h.back vs' hv).imp fun _ h' => ⟨h'.1, h'.2, ha vs' hv⟩⟩
+
+/-- Arguments of the encodings of types without refinements are of `TArgs`. -/
+theorem tArgs_of {ts : List Ty} (hets : erase_all ts = ts) {vars : List Binding}
+    {vs : List Value} (h : O.have_types P (.Env [] vars) vs (encTys N ts) = true) : TArgs O P N ts vs :=
+  ⟨vars, .inl ⟨encTys N ts, by rw [erase_all_enc, hets], h⟩⟩
 
 /-- A function that relates to one of a type whose arguments correspond (`ArgAlike`) is of the encoded type,
 where this holds of the values of the function that have the property `TR`, which those of the second function
@@ -143,7 +156,7 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       O.has_type Ps (.Env [] vars) v u = true → O.has_type P (.Env [] vars') v' (encTy N u) = true)
     {f f' : Value} (hz : ∀ {r}, Needs O (.has_type Ps (.Env [] vars) f (.FunctionType ts u)) r → Z r)
     (hr : RelA O P N R E T0 S (.FunctionType ts u) (.fn ks k) f f')
-    (htr : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f' vs = .Ok r → TR r)
+    (htr : ∀ qa, O.ConsistentC qa → ∀ vs n r, TArgs O P N ts vs → apply_with O qa P true n f' vs = .Ok r → TR r)
     (hf : O.has_type Ps (.Env [] vars) f (.FunctionType ts u) = true) :
     O.has_type P (.Env [] vars') f' (encTy N (.FunctionType ts u)) = true := by
   have hO := hB.sound
@@ -159,17 +172,18 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     intro Q env vs ts h
     rw [(hT.so hO).has_type _ _ _ _ h]
   have args : FnTyping.BackAlike O Ps P
-      (fun vs vs' => RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
-          O.have_types Ps (.Env [] vars) vs ts = true)
+      (fun vs vs' => (RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+          TArgs O P N ts vs') ∧ O.have_types Ps (.Env [] vars) vs ts = true)
       (.Env [] vars) (.Env [] vars') ts (encTys N ts) := by
     have h := hts vars vars'
     rw [encTy] at h
     refine ⟨fun vs' => tup _ _ _ _ (h.wf _), fun vs' hv => ?_⟩
+    have hta := tArgs_of hets hv
     rw [← tupA _ _ _ _ (h.wf _)] at hv
     obtain ⟨v, hv, hr⟩ := h.back _ hv
     obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.1.choose_spec.1 rfl
     rw [tupA _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
-    exact ⟨vs, hv, hr.1, hv⟩
+    exact ⟨vs, hv, ⟨hr.1, hta⟩, hv⟩
   have res : FnTyping.PairAlike O Ps P (fun v v' => (RelA O P N R E T0 S u k v v' ∧ TR v') ∧
       Needs O (.function_has_type Ps (.Env [] vars) f ts u) (.has_type Ps (.Env [] vars) v u))
       (.Env [] vars) (.Env [] vars') u (encTy N u) :=
@@ -179,8 +193,8 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   have e2 : erase_all (O.resolve_all [] (encTys N ts)) = encTys N ts := by
     rw [Inox.Bridge.resolve_all_empty hO, erase_all_enc, hets]
   have hF : FnTyping.FnTys O Ps P
-      (fun vs vs' => RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
-          O.have_types Ps (.Env [] vars) vs ts = true)
+      (fun vs vs' => (RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+          TArgs O P N ts vs') ∧ O.have_types Ps (.Env [] vars) vs ts = true)
       (fun v v' => (RelA O P N R E T0 S u k v v' ∧ TR v') ∧
         Needs O (.function_has_type Ps (.Env [] vars) f ts u) (.has_type Ps (.Env [] vars) v u))
       (.Env [] vars) (.Env [] vars') ts (encTys N ts) u (encTy N u) := by

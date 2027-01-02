@@ -90,11 +90,13 @@ theorem queryQ_of_predsCheck {ok : List Param → Bool} {r : TermSteps}
   simp only [predsCheck, Bool.and_eq_true, List.all_eq_true] at h
   exact h.1.2
 
+export Inox.Joined (qchain)
+
 /-- The expression `q` of the query is a proposition of the fragment that may call predicates
 (`PTy`), whose quantifiers and those of the propositions that it assumes around it (`pcondsE`) have
 parameters that `ok` accepts. -/
 def propQueryB (ok : List Param → Bool) (r : TermSteps) (q : Expr) : Bool :=
-  Inox.Joined.pchain q && pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
+  qchain q && pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
     quantsB ok q && (pcondsE q).all (quantsB ok) &&
     !qhOnly (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
 
@@ -158,7 +160,7 @@ theorem queryQ_of_fnEq {ok : List Param → Bool} {r : TermSteps} (h : predsChec
 omit [FunTyping] [FunCodes] in
 /-- An expression of the query that is not a proposition under assumptions is of `QTy`. -/
 theorem queryQ_of_chain {ok : List Param → Bool} {r : TermSteps} (h : predsCheckP ok r = true)
-    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query) (hc : Inox.Joined.pchain q = false) :
+    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query) (hc : qchain q = false) :
     (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       q).isSome = true :=
   ((predsCheckP_parts h).2.1 q hq).resolve_right fun h' => by
@@ -255,6 +257,29 @@ theorem pcall_eval_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
   exact pev_of hO hty hS hP.data (fun m => call_ty' hO hty hS hP m) hq (hPB s hs hpr body hb)
     (hPQ s hs hpr body hb) n _ b hE hBd nofun ht _ hwf' (fun m => hcallsT m (hc m)) (fun h => by cases h)
     (hVgen bs hbs)
+
+/-- A call of a predicate that holds or fails makes true the conditions that its body assumes around
+it (`pcondsE`) that are Booleans of the fragment, in the models where the calls of the functions agree
+and the parameters are set to the arguments: the body only has a truth where its assumptions hold. -/
+theorem pcall_conds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S)
+    {body : Expr} (hb : HasBody G P s body) {vs : List Value} {n : Int} {b : Bool}
+    (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
+    (h : ptruth G O P n s.name [] vs = .Ok b) {p : Expr} (hp : p ∈ pcondsE body)
+    (hpt : HasTy D S s.params p .BooleanType) :
+    __smtx_model_eval (setConsts M (bindValues (ptys D s.params) (vs.map (trV D))))
+      (tr D S s.params p) = .Boolean true := by
+  obtain ⟨hwf', hcallsT, hVgen⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
+  obtain ⟨bs, hbs, ht⟩ := ptruth_body hO hb h
+  have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
+    intro x T hx w hw
+    obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+    rw [lookup_var_det hw hu]; exact huT
+  obtain ⟨m, hm⟩ := pcondsE_hold hO ht p hp
+  have hev := ev hO hty hS hP.data (call_ty' hO hty hS hP m) hpt
+  have hbv := Inox.FMono.ftruth_bool hm (bool_of_ev hev hE)
+  exact (hev _ _ hE hbv).2 _ hwf' (hcallsT m (hc m)) (hVgen bs hbs)
 
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates,

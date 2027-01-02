@@ -84,12 +84,14 @@ def guardInsts (R : InputRead) (p : Expr) : List Inst :=
   (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] p)).map fun
     | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
     | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+    | (.Assumption p σ Γ, _, _, _) =>
+      .Assumption p (σ.map fun q => .Param q.1 q.2) (Γ.map fun q => .Param q.1 q.2)
 
 /-- Whether `p` is a pure predicate of the program of `R` on the variable `y` of the type `U` and the
 variables `xs` of the types `ts`, with instances of defined functions only. -/
 def guardTyped (R : InputRead) (y : Id) (U : Ty) (xs : List Id) (ts : List Ty) (p : Expr) : Bool :=
   pure_expr R.sorts p && (guardInsts R p).all isInstance &&
-    instances_ok R.program (guardInsts R p) (guardInsts R p) &&
+    TypeCheck.instancesOkC R.program (guardInsts R p) (guardInsts R p) &&
     optTyIs (type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p) .BooleanType
 
 /-- Whether the interpretations of an uninterpreted function of the type `T` in the input and `T'` in the
@@ -104,7 +106,10 @@ def guardCheckCore (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
     isArrow T && isArrow T' && y == y' && refParams T' == refParams T &&
       (refParams T).length == (paramTysOf T).length &&
       argTyOk R0.ctors R0.sorts B && argTyOk Re.ctors Re.sorts B' &&
-      (match erase B with | .BagType _ => false | _ => true) &&
+      (match erase B with
+        | .BagType _ => false
+        | .TupleType us => !Inox.Bags.dropTuple C.names C.sig.sig.dropTys us
+        | _ => true) &&
       (fvE p).all (fun z => z == y || (refParams T).contains z) &&
       (fvE p').all (fun z => z == y || (refParams T).contains z) &&
       !anyE isQ (fun _ => false) p && !anyE Encoded.isLam (fun _ => false) p &&
@@ -437,7 +442,7 @@ theorem guardTyped_spec {R : InputRead} {y : Id} {U : Ty} {xs : List Id} {ts : L
       instances_ok R.program (guardInsts R p) (guardInsts R p) = true ∧
       type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p = some .BooleanType := by
   simp only [guardTyped, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, optTyIs_eq h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h.1.1.2) ▸ h.1.2, optTyIs_eq h.2⟩
 
 /-- What `guardCheckAt` says of the types of an uninterpreted function. -/
 theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :
@@ -446,7 +451,7 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
       pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
       refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
-      (∀ t, erase B ≠ .BagType t) ∧
+      (∀ t, erase B ≠ .BagType t) ∧ (∀ us, erase B = .TupleType us → Inox.Bags.dropTuple C.names C.sig.sig.dropTys us = false) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
       anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
@@ -464,15 +469,29 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
   simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true,
     List.contains_iff_mem, and_assoc] at h
   obtain ⟨hA, hA', rfl, hxs, hl, hB, hB', hnb, hf, hf', hq, hla, he, hd, h0, h1⟩ := h
-  refine ⟨y, B, B', p, p', ks, k, hr, hr', hk, hA, hA', hxs, hl, hB, hB', fun t e => ?_,
+  refine ⟨y, B, B', p, p', ks, k, hr, hr', hk, hA, hA', hxs, hl, hB, hB', fun t e => ?_, fun us e => ?_,
     fun z hz => ?_, fun z hz => ?_, hq, hla, he, hd, h0, h1⟩
   · rw [e] at hnb; cases hnb
+  · rw [e] at hnb; simpa using hnb
   · rcases hf z hz with e | e
     · exact .inl e
     · exact .inr e
   · rcases hf' z hz with e | e
     · exact .inl e
     · exact .inr e
+
+/-- The fact of `guardCheckAt_spec` that the base of the result isn't a tuple that the encoder rebuilds, as the
+encoder of lambda bodies asks it (`encLamBody_guardWrap`). -/
+theorem guard_noTuple {C : Coverage} {B : Ty}
+    (hnt : ∀ us, erase B = .TupleType us → dropTuple C.names C.sig.sig.dropTys us = false) :
+    ∀ us, erase B = .TupleType us → dropTuple C.names (K_of C).dropTys (us.map (K_of C).elemTy) = false := by
+  intro us h
+  have he : us.map erase = us := by
+    have := erase_erase B
+    rw [h] at this
+    simp only [erase, Ty.TupleType.injEq] at this
+    rw [← erase_all_eq_map_erase, this]
+  exact (congrArg (dropTuple C.names C.sig.sig.dropTys) he).trans (hnt us h)
 
 /-- Where `guardCheckAt` holds, the parameters and the base of the result of the type of the input hold no
 functions. -/
@@ -511,7 +530,7 @@ theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCh
       pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
       refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
       argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
-      (∀ t, erase B ≠ .BagType t) ∧
+      (∀ t, erase B ≠ .BagType t) ∧ (∀ us, erase B = .TupleType us → Inox.Bags.dropTuple C.names C.sig.sig.dropTys us = false) ∧
       (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
       anyE isQ (fun _ => false) p = false ∧ anyE Encoded.isLam (fun _ => false) p = false ∧
       encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
@@ -564,7 +583,7 @@ theorem pure_guardedBody {C : Coverage} {R0 Re : InputRead} {f : Id} {qs : List 
   split
   · next T' hT' =>
     refine pure_guardedBodyAt (fun y B' p' hr' hg => ?_) hb
-    obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, -, hT1', -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+    obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, -, hT1', -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
       hgt⟩ := guardCheck_spec hg
     rw [hT'] at hT1'; cases hT1'
     rw [hr'] at hr1'; cases hr1'
@@ -582,7 +601,7 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
     obtain ⟨-, -, -, xs1, T1, xs1', T1', hT1, hT1', -, -, hat⟩ := guardCheckG_spec hg
     rw [hT] at hT1; cases hT1
     rw [hT'] at hT1'; cases hT1'
-    obtain ⟨y1, B1, B1', p1, p1', -, -, -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt⟩ :=
+    obtain ⟨y1, B1, B1', p1, p1', -, -, -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hgt⟩ :=
       guardCheckAt_spec hat
     rw [hr'] at hr1'; cases hr1'
     exact (guardTyped_spec hgt).1
@@ -591,11 +610,6 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
 /-- `guardCheck` holds of no uninterpreted function of the input. -/
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
   R0.unintTys.all fun p => !guardCheck C R0 Re p.1
-
-/-- The encoded input `Re` that says of the uninterpreted functions whose interpretations check the refinements
-of their results (`guardCheck`) that their results are refined at all arguments (`InputRead.refined`). -/
-def refinedIn (C : Coverage) (R0 Re : InputRead) : InputRead :=
-  { Re with refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re) }
 
 /-- The interpretations `is` of the uninterpreted functions that `guardCheck` accepts have results of the type of
 their results, refinements included, at all arguments of the types of their parameters without refinements

@@ -745,11 +745,11 @@ theorem em_rel {A : Ask} {K V : Ty} (hK : perFo P K = true) : ∀ {xs ys : List 
 /-- Values related by the typed relation both ways, each related to itself as a function, are
 related as functions, if that relation is symmetric: an element of a set may be matched with
 different ones in each direction. -/
-theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l)
-    (hsy : ∀ T a b, TRq (· = O) P l T a b → TRq (· = O) P l T b a)
+theorem steps_both (hO : Runs O P) {A : Ask} (hq : AskOf A O P) {L : LeafRel} [Takes A P (some L)] [LeafSym P L] (hl : LeafOk (· = O) P (some L))
+    (hsy : ∀ T a b, TRq (· = O) P (some L) T a b → TRq (· = O) P (some L) T b a)
     (hx : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
-      TRLq (· = O) P l Ts xs xs ∧ List.Forall₂ (leafAsks l) Ts xs) :
-    Steps S fun T a b => TRq (· = O) P l T a b ∧ TRq (· = O) P l T b a where
+      TRLq (· = O) P (some L) Ts xs xs ∧ List.Forall₂ (leafAsks (some L)) Ts xs) :
+    Steps S fun T a b => TRq (· = O) P (some L) T a b ∧ TRq (· = O) P (some L) T b a where
   symm h := ⟨h.2, h.1⟩
   tuple {Ts xs ys} h := by
     obtain ⟨h1, h2⟩ := h
@@ -783,17 +783,17 @@ theorem steps_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l)
   fo hT _ _ h := tr_fo h.1 hT.1 hT.2
   app {Ts U f g xs n r} h tx hr := by
     obtain ⟨tx, ax⟩ := hx tx
-    obtain ⟨m, s, hs, h1⟩ := tr_apply_allR (Ws := (· = O)) rfl hO hl h.1 tx ax ax hr
-    obtain ⟨n', r', hr', h2⟩ := tr_apply_allR (Ws := (· = O)) rfl hO hl h.2 tx ax ax hs
+    obtain ⟨m, s, hs, h1⟩ := tr_apply_allR (A := A) (Ws := (· = O)) rfl hO hl hq h.1 tx ax ax hr
+    obtain ⟨n', r', hr', h2⟩ := tr_apply_allR (A := A) (Ws := (· = O)) rfl hO hl hq h.2 tx ax ax hs
     cases hO.uniq hr hr'
     exact ⟨m, s, hs, h1, h2⟩
 
-theorem per_of_both (hO : Runs O P) {l : Leaf} (hl : LeafOk (· = O) P l)
-    (hsy : ∀ T a b, TRq (· = O) P l T a b → TRq (· = O) P l T b a)
+theorem per_of_both (hO : Runs O P) {A : Ask} (hq : AskOf A O P) {L : LeafRel} [Takes A P (some L)] [LeafSym P L] (hl : LeafOk (· = O) P (some L))
+    (hsy : ∀ T a b, TRq (· = O) P (some L) T a b → TRq (· = O) P (some L) T b a)
     (hx : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
-      TRLq (· = O) P l Ts xs xs ∧ List.Forall₂ (leafAsks l) Ts xs) {T : Ty} {a b : Value}
-    (ha : PerT S T a a) (hb : PerT S T b b) (h1 : TRq (· = O) P l T a b) (h2 : TRq (· = O) P l T b a) :
-    PerT S T a b := per_of_steps hO.rest (steps_both hO hl hsy hx) T a b ha hb ⟨h1, h2⟩
+      TRLq (· = O) P (some L) Ts xs xs ∧ List.Forall₂ (leafAsks (some L)) Ts xs) {T : Ty} {a b : Value}
+    (ha : PerT S T a a) (hb : PerT S T b b) (h1 : TRq (· = O) P (some L) T a b) (h2 : TRq (· = O) P (some L) T b a) :
+    PerT S T a b := per_of_steps hO.rest (steps_both (A := A) hO hq hl hsy hx) T a b ha hb ⟨h1, h2⟩
 
 /-- Equivalent values, each related to itself as a function, are related as functions. -/
 theorem per_of_ev (hO : Runs O P) {T : Ty} {a b : Value} (ha : PerT S T a a) (hb : PerT S T b b)

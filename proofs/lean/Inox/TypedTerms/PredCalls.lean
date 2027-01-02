@@ -26,7 +26,7 @@ applications (`Inox.Rules.calledClauses`).
 
 `predCalls` gives these calls, as `predTr` gives the translations of the parts of the predicate: each
 with the conditions under which the evaluation of the predicate may not go through it, those of the
-branches that it is in (`operandsUnder`). `predCalls_eval` is the one theorem about it (`PredCallsOk`),
+branches that it is in (`operandsUnder`). `predCalls_ev` is the one theorem about it (`PredCallsEv`),
 `leafCalls` follows it from the typings of the terms of the query, and `linkPredCalls` is that of an input
 that is linked to its query.
 -/
@@ -126,6 +126,12 @@ def PredCallsOk [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Progra
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ q ∈ pr tenv ctx p, Cl q
 
+/-- The calls that `pr` gives of the predicates that evaluate to true have values. -/
+def PredCallsEv [FunTyping] [FunCodes] (D : List Data) (Gs : Graph) (O : Oracle) (Ps : Program) (K : CMap)
+    (C : Codes) (CT : DCodes) (M : SmtModel) (Cl : List SmtTerm × SmtTerm → Prop) (pr : CallTr) : Prop :=
+  ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs →
+    (∃ n, ftruth Gs O Ps n (.Env tenv bs) p = .Ok true) → ∀ q ∈ pr tenv ctx p, Cl q
+
 theorem propParts_true {G : Graph} {O : Oracle} {P : Program} : ∀ (n : Nat) {e : Expr} {m : Int}
     {env : Env}, ftruth G O P m env e = .Ok true → ∀ e' ∈ propParts n e, ftruth G O P m env e' = .Ok true
   | 0, e, m, env, h, e', he => by
@@ -146,17 +152,17 @@ variable [FunTyping] [FunCodes]
 variable {c : PredSig} {Gs G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Vals}
   {CT : DCodes} {M : SmtModel}
 
-/-- What `predCalls` gives of a predicate that holds has values, in the models where the calls of the
+/-- What `predCalls` gives of a predicate that evaluates to true has values, in the models where the calls of the
 functions and of the predicates agree with their evaluation. -/
-theorem predCalls_eval [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem predCalls_ev [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hP : ProgTy G O c.data c.sigs P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)
     (hL : LowerTruth Gs G O Ps P C Cd c.low CT)
-    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR) (hH : HoldsEval Gs O Ps)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P c.data c.sigs m M)
     (hp : ∀ m, PCallsOk G O P c.data c.sigs m M) :
-    PredCallsOk c.data O Ps c.low.cmap C CT M (CalledUnder G O P c.data c.sigs M) (predCalls c) := by
-  intro tenv ctx bs p hctx hold q hq
+    PredCallsEv c.data Gs O Ps c.low.cmap C CT M (CalledUnder G O P c.data c.sigs M) (predCalls c) := by
+  intro tenv ctx bs p hctx ⟨n, hn⟩ q hq
   simp only [predCalls] at hq
   split at hq
   swap
@@ -186,7 +192,6 @@ theorem predCalls_eval [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
   cases ha
   simp only [Bool.and_eq_true] at hr
   obtain ⟨bs', hv⟩ := ctxVals_of (M := M) hO hTW hA hnd (by simp) hctx
-  obtain ⟨n, hn⟩ := hH _ _ hold
   obtain ⟨m, hm⟩ := lowPreds_true hO hL (envOk_ctx hv) (tyOk_tenv hO tenv bs) hn p' hp'
   obtain ⟨hw', hc', hpc', hV'⟩ := ctxModel (G := G) (O := O) (P := P) hS hv
     (fun q hq s hs => (hqs q hq).2 s hs) hw hc hp
@@ -290,8 +295,31 @@ theorem leafCalls_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : 
 
 end Sound
 
-/-- What `linkPredCalls` gives of the predicates of the input that hold has values, in the models that
-agree with the evaluation. -/
+/-- What `linkPredCalls` gives of the predicates of the input that evaluate to true has values, in the
+models that agree with the evaluation. -/
+theorem linkPredCalls_ev [FunTyping] [ByResults] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
+    {R : InputRead} {r : TermSteps} {L : Link}
+    [PerLink O R L] [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M) :
+    PredCallsEv (dataOf r) noGraph O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M
+      (CalledUnder G O (linkProgram R r L) (dataOf r) (sigsR r) M) (linkPredCalls R r L) := by
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
+  have hc : (L.sig R).cmap = ((L.accepted R r).sig R).cmap := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> rfl
+  rw [hc]
+  exact predCalls_ev (c := linkPred R r (L.accepted R r)) hO hTW hty hS hFo hP
+    (fun m => call_ty' hO hty hS hP m) hL.truth
+    (atomsOk_link hO hTW (fun _ _ _ _ _ _ _ => trivial) (fun _ h => h) (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) fun _ T _ hT hf ht => codeTy_of_typed (by
+      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht)
+    hw hM.1 hM.2.2
+
+/-- `linkPredCalls_ev`, of the predicates that hold. -/
 theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link}
     [PerLink O R L] [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
@@ -301,17 +329,8 @@ theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} [G.Reads] {O : Orac
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M) :
     PredCallsOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M
-      (CalledUnder G O (linkProgram R r L) (dataOf r) (sigsR r) M) (linkPredCalls R r L) := by
-  have hFo := foData_of_source hsrc
-  simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
-  have hc : (L.sig R).cmap = ((L.accepted R r).sig R).cmap := by
-    rcases accepted_cases L R r with h | h <;> rw [h] <;> rfl
-  rw [hc]
-  exact predCalls_eval (c := linkPred R r (L.accepted R r)) hO hTW hty hS hFo hP
-    (fun m => call_ty' hO hty hS hP m) hL.truth
-    (atomsOk_link hO hTW (fun _ _ _ _ _ _ _ => trivial) (fun _ h => h) (fun _ _ _ _ _ _ _ => by rw [codesT_plain]) fun _ T _ hT hf ht => codeTy_of_typed (by
-      rcases accepted_cases L R r with h | h <;> rw [h] at hT <;> exact hT) hf ht)
-    (holdsEval_program hO hRsp hTW) hw hM.1 hM.2.2
+      (CalledUnder G O (linkProgram R r L) (dataOf r) (sigsR r) M) (linkPredCalls R r L) :=
+  fun tenv ctx bs p hc h => linkPredCalls_ev hO hTW hty hsrc hP hL hM hw tenv ctx bs p hc
+    (holdsEval_program hO hRsp hTW _ _ h)
 
 end Inox.TypedTerms

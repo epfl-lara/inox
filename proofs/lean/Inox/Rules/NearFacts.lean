@@ -4,6 +4,7 @@ module
 public import Inox.OneObject
 public import Inox.Rules.FailLevels
 public import Inox.Uniq
+public import Inox.Rules.Coverage.Units
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -137,11 +138,13 @@ def NearTab.belowConclusion (T : NearTab) (t : SmtTerm) : List SmtTerm :=
   T.at (T.below 24 as (Std.HashSet.ofList as) as []).2.2.eraseDups
 
 /-- Whether the fact `t` follows from a clause that it or one of its literals is, or from the clauses near it, or
-from the definitions below its conclusion, where these are not many. -/
+from the definitions below its conclusion, where these are not many, by the entailment or, where it fails, by unit
+propagation alone (`Coverage.unitFact`). -/
 def NearTab.follows (T : NearTab) (t : SmtTerm) : Bool :=
   let S := T.same t
-  (!S.isEmpty && entailedBy [] S [] t) ||
-    [T.near t, T.belowConclusion t].any fun C => decide (C.length ≤ 400) && entailedBy [] C [] t
+  ((!S.isEmpty && entailedBy [] S [] t) ||
+    [T.near t, T.belowConclusion t].any fun C => decide (C.length ≤ 400) && entailedBy [] C [] t) ||
+    [T.near t, T.belowConclusion t].any fun C => decide (C.length ≤ 400) && Coverage.unitFact C t
 
 theorem NearTab.mem_add {T : NearTab} {t c : SmtTerm} (h : c ∈ (T.add t).clauses) : c ∈ T.clauses ∨ c = t := by
   have : (T.add t).clauses = T.clauses.push t := by
@@ -177,6 +180,9 @@ theorem NearTab.follows_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf 
   have key : ∀ is, entailedBy [] ((nearTab C).at is) [] t = true → __smtx_model_eval M t = .Boolean true :=
     fun is h => entailedBy_sound hty (fun _ h => absurd h List.not_mem_nil) hw
       (fun c hc => hC c (mem_nearTab (NearTab.mem_at hc))) (fun _ h => absurd h List.not_mem_nil) h
-  exact h.elim (fun h => key _ h.2) fun h => h.elim (fun h => key _ h.2) fun h => key _ h.2
+  have ukey : ∀ is, Coverage.unitFact ((nearTab C).at is) t = true → __smtx_model_eval M t = .Boolean true :=
+    fun is h => Coverage.unitFact_sound hty hw (fun c hc => hC c (mem_nearTab (NearTab.mem_at hc))) h
+  exact h.elim (fun h => h.elim (fun h => key _ h.2) fun h => h.elim (fun h => key _ h.2) fun h => key _ h.2)
+    fun h => h.elim (fun h => ukey _ h.2) fun h => ukey _ h.2
 
 end Inox.Rules

@@ -57,18 +57,22 @@ theorem noAsmOracle_typingDet : noAsmOracle.Answered := admitting_typingDet noAs
 
 /-- The oracle admits the closures that the proofs of typings take as admitted, in every
 program. -/
-theorem noAsmOracle_typingWF (P : Program) : noAsmOracle.TypingWF P :=
-  { noAsmOracle_typingDet with
-    admits_iff := fun t v => by
-      show noAsmA P t v = true ↔ _
-      constructor
-      · intro h
-        simp only [noAsmA, Bool.or_eq_true] at h
-        exact .inr h
-      · rintro (h | h | h)
-        · exact h t v
-        · simp [noAsmA, h]
-        · simp [noAsmA, h] }
+theorem noAsmOracle_typingWF (P : Program) : noAsmOracle.TypingFull P := by
+  have hN : noAsmOracle.NoOpaque P := fun _ _ f ⟨h1, h2⟩ => by
+    rw [noAsmOracle_admits] at h1 h2
+    simp only [noAsmA] at h1 h2
+    rw [h1] at h2; cases h2
+  refine .of_admits noAsmOracle_typingDet fun t v => ?_
+  show noAsmA P t v = true ↔ _
+  constructor
+  · intro h
+    simp only [noAsmA, Bool.or_eq_true] at h
+    exact .inr h
+  · rintro ((h | h) | h | h)
+    · exact h t v
+    · exact absurd hN h
+    · simp [noAsmA, h]
+    · simp [noAsmA, h]
 
 theorem noAsmOracle_sound : noAsmOracle.Sound := admitting_sound noAsmA_ev
 

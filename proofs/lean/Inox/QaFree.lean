@@ -3,6 +3,7 @@ module
 
 public import Inox.Bridge.AnswerMono
 public import Inox.FEq
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -158,7 +159,8 @@ functions of `F`. -/
 def QaProg (F : Id → Bool) : Program → Prop
   | .Program fs _ ss _ _ _ =>
     (∀ f g tps ps pts r b, F f = true → lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → qaFree F b = true) ∧
-    (∀ s s' tps i eq, lookup_sort ss s = .Ok (.Sort s' tps (some i) eq) → F i = true)
+    (∀ s s' tps i eq, lookup_sort ss s = .Ok (.Sort s' tps (some i) eq) →
+      F i = true ∧ Inox.Joined.boolInv fs i = true)
 
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
@@ -208,8 +210,11 @@ theorem le_construct_qf (hP : QaProg F P)
         | none => exact Le.refl _
         | some i =>
           dsimp only
-          le_step (hcall i (hP.2 s s' tps' i eq' hs) _ _ _)
-          exact Le.refl _
+          have hi := hP.2 s s' tps' i eq' hs
+          le_step (hcall i hi.1 _ _ _)
+          rename_i holds hh
+          obtain ⟨b, rfl⟩ := Inox.Joined.boolInv_call_with hi.2 hh
+          cases b <;> exact Le.refl _
       · exact Le.refl _
       · exact Le.refl _
     · exact Le.refl _

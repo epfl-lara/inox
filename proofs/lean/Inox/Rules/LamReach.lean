@@ -236,6 +236,18 @@ def calledBody (e : Equation) : SmtTerm := match __eo_to_smt e.term with
   | .eq _ b => b
   | t => t
 
+/-- The calls on the right of the clause `t`, with its guard, where it says under it what an application of
+one of the lambdas `qs` gives. -/
+def bodyCallsOf (D : List Data) (qs : List LamCode) : SmtTerm → List (SmtTerm × SmtTerm)
+  | .imp g (.eq lhs rhs) | .imp g (.imp _ (.eq lhs rhs)) =>
+    if qs.any fun q => decide (smtHead lhs = q.head D) then (appTerms rhs).map (g, ·) else []
+  | _ => []
+
+/-- The candidates of `lamCalls`: those of `callCands`, and the calls in what the clauses say that applications
+of the lambdas `qs` give. Where their function is a value that the query has, no clause defines these. -/
+def lamCands (r : TermSteps) (D : List Data) (qs : List LamCode) : List (SmtTerm × SmtTerm) :=
+  callCands r ++ (r.facts.map __eo_to_smt).flatMap (bodyCallsOf D qs)
+
 /-- The functions that evaluation may call: those that the base clauses, the quantifiers and the bodies of
 the functions of `p`, the bodies of the lambdas `qs` and the calls `J` call. The calls that literals make the
 same (`eqAlts`) are of the same function, so evaluation goes through no call of another. -/
@@ -257,7 +269,7 @@ def lamCalls (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs : Li
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if qs.isEmpty || !dataCheck D then J
   else
-    let gs := ofHeads (callHeads p D S qs J) (byGuard (callCands r))
+    let gs := ofHeads (callHeads p D S qs J) (byGuard (lamCands r D qs))
     lamIter p D S (((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)) (appliedValues p D qs
       ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)) gs
       gs.length (J ++ J.map fun j => (j.1, p.normCall j.2))

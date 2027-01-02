@@ -234,8 +234,8 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
       J tys Γ (.MapUpdated a b c) (.map K V)
   | mapMerge {Γ a b c K V} : J tys Γ a (.sh (.set K)) → J tys Γ b (.map K V) →
       J tys Γ c (.map K V) → J tys Γ (.MapMerge a b c) (.map K V)
-  | mapS {Γ e K W} : J tys Γ e (.map K (.sh W)) → J tys Γ e (.sh (.map K W))
-  | mapU {Γ e K W} : J tys Γ e (.sh (.map K W)) → J tys Γ e (.map K (.sh W))
+  | mapS {Γ e K W} : J tys Γ e (.map K (.sh W)) → J tys Γ e (.sh (.map (keyTy K) K W))
+  | mapU {Γ e K W} : J tys Γ e (.sh (.map (keyTy K) K W)) → J tys Γ e (.map K (.sh W))
   -- propositions
   | all {Γ es} (T : Expr → ST) : Captures D Γ (.PropAnd es) → (∀ e ∈ es, (T e).Truthy) → (∀ e ∈ es, J tys Γ e (T e)) →
       J tys Γ (.PropAnd es) .prop
@@ -275,13 +275,15 @@ inductive R : ST → Value → Value → Prop where
       (∀ (i : Nat) T a b, Ts[i]? = some T → xs[i]? = some a → ys[i]? = some b → R T a b) →
       R (.raw s θ) (.ADTV c θ xs) (.ADTV c θ ys)
   | map {K V t u t' u' xs ys d d'} (l r : Value → Value) :
-      (∀ k v, MapEntry.MapEntry k v ∈ xs → Good O P D.F Rep K k) →
-      (∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep K k) →
+      (∀ k v, MapEntry.MapEntry k v ∈ xs → Good O P D.F Rep K k ∧ KeyTyped P (keyTy K) k) →
+      (∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep K k ∧ KeyTyped P (keyTy K) k) →
       (∀ k v, MapEntry.MapEntry k v ∈ xs → R V v (l v)) →
       (∀ k v, MapEntry.MapEntry k v ∈ ys → R V (r v) v) →
-      (¬ Cov (eqB O P) (keyN K) xs ys → R V d d') → R V d (l d) → R V (r d') d' →
-      (∀ k, HasS O P D.F Rep K k → R V (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)) →
-      KeyCnt P K t → KeyCnt P K t' → R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
+      (¬ Cov (eqB O P) (progKeyN P (keyTy K)) xs ys → R V d d') → R V d (l d) → R V (r d') d' →
+      (∀ k, KeyH O P D.F Rep (keyTy K) K k →
+        R V (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)) →
+      CountIs P t (progKeyN P (keyTy K)) → CountIs P t' (progKeyN P (keyTy K)) →
+      R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
   | clo {ps b tys tys' vs vs' Ts U} (Γ : List (Id × ST)) (τ : Nat → ST) :
       Ts.length = ps.length → J D O P tys ((param_ids ps).zip Ts ++ Γ) b U → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →

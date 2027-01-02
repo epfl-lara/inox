@@ -153,7 +153,7 @@ bodies of the input assume no propositions or its functions are total. This is t
 functions without refinements; `EncAlike` and `SameTy` at the parts of the instance are those of the values of the
 first-order types. -/
 theorem covPair_arrowInst (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -209,7 +209,7 @@ theorem covPair_arrowInst (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (h
     rw [eI]; simp only [erase, hts', hu', Encoded.kindOf]
   rw [eK, eI, eE]
   exact arrow_pair hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap hts' hu' hA hAs hR' hRs
-    (hasm.imp id totalProg_sound) fun _ _ _ _ hr hc => varOracle_adm_nil hO1 (hTWF _) hx hr hc
+    (hasm.imp id totalProg_sound) fun _ _ _ _ hr hc => varOracle_adm_nil hO1 (hTWF _) hng hx hr hc
 
 /-- The uninterpreted functions of the input with type parameters are declared at types of functions without
 refinements whose parameters and result pass `dfo`. -/
@@ -248,7 +248,7 @@ def FoInst (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (fo : Ty → Prop) (
 of functions without refinements (`pastArrowCheck`), under `varOracle` where the encoder has no exact types of
 functions, from the encodings of the first-order values (`FoInst`). -/
 theorem genPastEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -278,7 +278,7 @@ theorem genPastEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
   have hl : xs.length = (is.map (elemsAt C)).length := by rw [List.length_map, hp.2.2.1]
   obtain ⟨hA, hAs⟩ := hfo xs (is.map (elemsAt C)) _ hl eA hdA hfe
   obtain ⟨hR', hRs⟩ := hfo xs (is.map (elemsAt C)) _ hl hu hdu hfe
-  exact covPair_arrowInst hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hes hts hu hA hAs hR' hRs
+  exact covPair_arrowInst hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hk hx hasm hes hts hu hA hAs hR' hRs
 
 section FirstOrder
 variable {C : Coverage} {Re : InputRead}
@@ -373,7 +373,7 @@ of functions, the bodies assume no propositions or the input is total, and the e
 are paired (`quantPaired`). That the elements past `top C` of each instance are first order is the named hypothesis
 `GenPastFo`, as `GenPastDecl`, which is to come from restricting `polyUnint`. -/
 theorem genPastEnc_fo (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hbl : belowCheck C = true) {n : Nat}
@@ -382,7 +382,7 @@ theorem genPastEnc_fo (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
     (hpa : pastArrowCheck (foEncIn C Re) R0 = true) (hgf : GenPastFo (fun e => foEncIn C Re [] e = true) C R0) :
     GenPastEnc (varOracle O C R0 Re Ls) C R0 Re :=
-  genPastEnc_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hpa hgf
+  genPastEnc_of hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hk hx hasm hpa hgf
     (foInst_of hO hTW hR hok h hi hc hU hne hsc hbl hel hqp hk.keeps)
 
 end Inox.BagInput

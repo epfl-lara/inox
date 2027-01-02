@@ -41,12 +41,16 @@ namespace Inox.TypedTerms
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowered Inox.Joined
 
 /-- The values of the type of the function values of a dispatcher are of its kind, and so are those of the
-types of function values that are this type up to the refinements in them. -/
+types of function values that are this type up to the refinements in them, where the type parameters are
+the types of `tenv`: a field `(-> Int T)` of a record at a refined type argument holds function values of refined
+results. -/
 def linkFnH (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) : Bool :=
   match k with
   | .code g | .fn g _ => match L.appTy R g with
     | some (.FunctionType Ts U) => sameClosed tenv T (erase (.FunctionType Ts U)) ||
-        tenv.isEmpty && isFnTy T && R.fnOk T && Inox.Lowered.tyEq 100 (erase T) (erase (.FunctionType Ts U))
+        let T' := Intended.resolveT tenv T
+        (tenv.isEmpty && Inox.Lowered.tyEq 100 T' T || sameClosed tenv T T') && isFnTy T' && R.fnOk T' &&
+          Inox.Lowered.tyEq 100 (erase T') (erase (.FunctionType Ts U))
     | _ => false
   | _ => false
 
@@ -79,6 +83,7 @@ def linkPred (R : InputRead) (r : TermSteps) (L : Link) : PredSig where
     | _ => []
   plain := (L.refinements R).isEmpty
   plainNs := plainNames (L.refinements R) (dataOf r)
+  alts e := [Inox.Joined.retypeE (Inox.Joined.lowTy L.τs L.μ) 1000 e]
 
 /-- The program of the query, whose constructors have the refinements of the fields of the input,
 has the datatypes that the quantifiers of `linkPred` range over without refinements. -/
@@ -152,16 +157,26 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   has tenv T k h bs v hv := by
     refine dataH_sound (Cd := Cd) hO hTW hCd hcl (fun tenv T k h bs v hv => ?_) h bs v hv
     have hfn : ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) →
-        (sameClosed tenv T (erase (.FunctionType Ts U)) || tenv.isEmpty && isFnTy T && R.fnOk T &&
-          Inox.Lowered.tyEq 100 (erase T) (erase (.FunctionType Ts U))) = true → Cd g v := by
+        (sameClosed tenv T (erase (.FunctionType Ts U)) ||
+          (tenv.isEmpty && Inox.Lowered.tyEq 100 (Intended.resolveT tenv T) T ||
+            sameClosed tenv T (Intended.resolveT tenv T)) &&
+          isFnTy (Intended.resolveT tenv T) && R.fnOk (Intended.resolveT tenv T) &&
+          Inox.Lowered.tyEq 100 (erase (Intended.resolveT tenv T)) (erase (.FunctionType Ts U))) = true → Cd g v := by
       intro g Ts U hg hs
       rcases Bool.or_eq_true_iff.mp hs with hs | hs
       swap
-      · simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
-        obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := hs
+      · simp only [Bool.and_eq_true] at hs
+        obtain ⟨⟨⟨hsame, hT⟩, htot⟩, he⟩ := hs
+        replace hv : O.has_type R.program (.Env [] bs) v (Intended.resolveT tenv T) = true := by
+          rcases Bool.or_eq_true_iff.mp hsame with h | h
+          · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+            obtain ⟨rfl, h⟩ := h
+            rw [Inox.Lowered.tyEq_eq _ _ _ h]
+            exact hv
+          · exact (has_type_sameClosed hTW h bs bs v).symm.trans hv
         have he := (Inox.Lowered.tyEq_eq _ _ _ he).symm
         refine hC g _ v hg (funPlain_at hO hTW (isArrow_of (fnShape_baseTy hT))
-          (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy T))) fun hlo E => ?_
+          (has_type_base hO hTW _ hv) rfl (he.trans (erase_baseTy _))) fun hlo E => ?_
         rw [he]
         exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
       have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true :=

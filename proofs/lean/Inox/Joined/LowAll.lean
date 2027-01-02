@@ -87,11 +87,11 @@ theorem lookRel_rightD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (lk :
         rwa [mget_congr e1, mget_congr ((hk _ _ _ _ fa fa (lk _ _ _ r2 e1) r1).mp rfl)] at r3
 
 /-- `lookRel_rightD` at tables. -/
-theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L : List Value}
+theorem tab_rightD {Rk Rw : Value → Value → Prop} (rw' : RightD Rw) {L X : List Value}
     (hLp : ∀ a ∈ L, IsPrim a = true) {A B A' B' : Ty}
-    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : TabRel Rk Rw L xs d xs' d')
-    (hy : TabRel Rk Rw L ys e ys' e')
-    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) : TabRel Rk Rw L xs d ys' e' := by
+    {xs xs' ys ys' : List MapEntry} {d d' e e' : Value} (hx : TabRel Rk Rw L X xs d xs' d')
+    (hy : TabRel Rk Rw L X ys e ys' e')
+    (he : canonD (.MapV A B xs' d') = canonD (.MapV A' B' ys' e')) : TabRel Rk Rw L X xs d ys' e' := by
   have hg := mget_canonD he
   rw [tabRel_iff hLp] at hx hy ⊢
   have hR : ∀ a', ∃ b, Rw b (mget ys' e' a') := fun a' => by
@@ -269,9 +269,9 @@ theorem lookRel_dedup {Rk Rw : Value → Value → Prop} {es es' : List MapEntry
     obtain ⟨a, r0, r1, r2⟩ := h3 a' ha'
     exact ⟨a, r0, r1, by rwa [mget_dedupE]⟩
 
-theorem tabRel_dedup {Rk Rw : Value → Value → Prop} {L : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_dedup {Rk Rw : Value → Value → Prop} {L X : List Value} (hLp : ∀ a ∈ L, IsPrim a = true)
     {es es' : List MapEntry} {d d' : Value}
-    (h : TabRel Rk Rw L es d es' d') : TabRel Rk Rw L es d (dedupE es') d' := by
+    (h : TabRel Rk Rw L X es d es' d') : TabRel Rk Rw L X es d (dedupE es') d' := by
   rw [tabRel_iff hLp] at h ⊢
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, h4,
@@ -590,20 +590,21 @@ def DataTyA (cs : List Constructor) (ss : List ADTSort) (D : List Data)
     ∃ d i fs', findCtor D ((Kc c (erase_all tps)).getD c) = some (d, i, fs') ∧
       d.name = lowData M s tps ∧
       fs'.map Prod.snd = lowTys τs M (fieldsAt cs ss s tps c) ∧
-      ekTysOk D τ τs M (fieldsAt cs ss s tps c) = true
+      fieldsEkOk D τ τs M (fieldsAt cs ss s tps c) = true
 
 /-- The values of a type that has a kind, and their normal forms, are lowered to values of the type
-that `lowTy` gives. -/
-theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
+that `lowTy` gives, where the type is of `fieldEkOk`: a map of it may be over finite keys, and is then
+lowered to a map of the bridge over these keys. -/
+theorem lowA_hasVF (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
     (hk : ∀ s tps, dom s tps = true → ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
       ∃ ks, kAs τ dom nm cg (fieldsAt cs ss s tps c) = some ks) :
     ∀ (n : Nat) (y : Value) (T : Ty), sizeOf y < n → Rep cs ss T y → ∀ {k : LK},
-      kA τ dom nm cg T = some k → ekTyOk D τ τs M T = true →
+      kA τ dom nm cg T = some k → fieldEkOk D τ τs M T = true →
         HasV D (lowA cs ss cd Kc τ τs M T y) (lowTy τs M T)
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, y, T, hsz, hy, k, hkT, hok => by
     have hl : ∀ (ys : List Value) (Ts : List Ty) (ks : List LK), (∀ x ∈ ys, sizeOf x < n) →
-        List.Forall₂ (Rep cs ss) Ts ys → kAs τ dom nm cg Ts = some ks → ekTysOk D τ τs M Ts = true →
+        List.Forall₂ (Rep cs ss) Ts ys → kAs τ dom nm cg Ts = some ks → fieldsEkOk D τ τs M Ts = true →
         HasVs D (lowAs cs ss cd Kc τ τs M Ts ys) (lowTys τs M Ts) := by
       intro ys Ts ks hs h
       induction h generalizing ks with
@@ -613,18 +614,22 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
         simp only [kAs] at h1
         split at h1 <;> cases h1
         next hk1 hks =>
-        simp only [ekTysOk, Bool.and_eq_true] at h2
+        simp only [fieldsEkOk, Bool.and_eq_true] at h2
         simp only [lowAs, lowTys, HasVs]
-        exact ⟨lowA_hasV hF hD hk n y T (hs _ (.head _)) h hk1 h2.1,
+        exact ⟨lowA_hasVF hF hD hk n y T (hs _ (.head _)) h hk1 h2.1,
           ih _ (fun x hx => hs x (.tail _ hx)) hks h2.2⟩
+    have hlE : ∀ (ys : List Value) (Ts : List Ty) (ks : List LK), (∀ x ∈ ys, sizeOf x < n) →
+        List.Forall₂ (Rep cs ss) Ts ys → kAs τ dom nm cg Ts = some ks → ekTysOk D τ τs M Ts = true →
+        HasVs D (lowAs cs ss cd Kc τ τs M Ts ys) (lowTys τs M Ts) :=
+      fun ys Ts ks hs h h1 h2 => hl ys Ts ks hs h h1 (fieldsEkOk_of_ek h2)
     obtain ⟨h1, h2, h3, h4⟩ := bareTy_spec (cs := cs) (ss := ss) (cd := cd) (Kc := Kc) (τ := τ)
       (τs := τs) (M := M) (dom := dom) (nm := nm) (cg := cg) T
-    have h5 : ekTyOk D τ τs M (bareTy T) = true := by
+    have h5 : fieldEkOk D τ τs M (bareTy T) = true := by
       clear h1 h2 h3 h4 hy hkT
       revert hok
       fun_induction bareTy T with
-      | case1 _ T _ ih => intro h; exact ih h
-      | case2 ps U => intro h; rwa [ekTyOk_sigma] at h
+      | case1 _ T _ ih => intro h; rw [fieldEkOk_refine] at h; exact ih h
+      | case2 ps U => intro h; rwa [fieldEkOk_sigma] at h
       | case3 => exact id
     replace hy := h4 y hy
     rw [← h1] at hkT
@@ -633,6 +638,25 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
     have hns := fun ps U => bareTy_ne_sigma ps U T
     clear h1 h2 h3 h4 hok
     generalize bareTy T = T at hy hkT hne hns h5
+    by_cases hmT : ∃ A B, T = .MapType A B
+    · obtain ⟨A, B, rfl⟩ := hmT
+      simp only [kA] at hkT
+      split at hkT <;> cases hkT
+      next h1 h2 =>
+      obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
+      obtain ⟨hA, hB, hff, hi⟩ := fieldEkOk_map h5
+      simp only [Value.MapV.sizeOf_spec] at hsz
+      simp only [lowA, lowTy, lowAe_eq, HasV]
+      refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
+        ek_frag hF hB, ⟨hi, ek_eq hF hA, ek_eq hF hB, hff⟩,
+        lowA_hasVF hF hD hk n d B (by omega) hd h2 (fieldEkOk_of_ek hB),
+        hasEs_iff.mpr fun en hen => ?_⟩
+      obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
+      have := List.sizeOf_lt_of_mem hab
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact ⟨lowA_hasVF hF hD hk n a A (by omega) (hes a b hab).1 h1 (fieldEkOk_of_ek hA),
+        lowA_hasVF hF hD hk n b B (by omega) (hes a b hab).2 h2 (fieldEkOk_of_ek hB)⟩
+    have h5 := ek_of_fieldEkOk (fun A B h => hmT ⟨A, B, h⟩) (fun x U p h => hne x U p h) h5
     have hfr := ek_frag hF h5
     have hok := h5
     cases T with
@@ -644,7 +668,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       simp only [ekTyOk, Bool.and_eq_true] at hok
       simp only [lowTy] at hfr
       simp only [lowA, lowTy, HasV]
-      refine ⟨hfr, hl ys Ts ks (fun x hx => ?_) hys hks hok.1⟩
+      refine ⟨hfr, hlE ys Ts ks (fun x hx => ?_) hys hks hok.1⟩
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.TupleV.sizeOf_spec] at hsz
       omega
@@ -658,24 +682,8 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hz)
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.SetV.sizeOf_spec] at hsz
-      exact lowA_hasV hF hD hk n x A (by omega) (hys x hx) hkk hok
-    | MapType A B =>
-      simp only [kA] at hkT
-      split at hkT <;> cases hkT
-      next h1 h2 =>
-      obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
-      simp only [ekTyOk, Bool.and_eq_true] at hok
-      obtain ⟨⟨hA, hB⟩, hi, hff⟩ := hok
-      simp only [Value.MapV.sizeOf_spec] at hsz
-      simp only [lowA, lowTy, lowAe_eq, HasV]
-      refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
-        ek_frag hF hB, ⟨Or.inl hi, ek_eq hF hA, ek_eq hF hB, hff⟩,
-        lowA_hasV hF hD hk n d B (by omega) hd h2 hB, hasEs_iff.mpr fun en hen => ?_⟩
-      obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
-      have := List.sizeOf_lt_of_mem hab
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact ⟨lowA_hasV hF hD hk n a A (by omega) (hes a b hab).1 h1 hA,
-        lowA_hasV hF hD hk n b B (by omega) (hes a b hab).2 h2 hB⟩
+      exact lowA_hasVF hF hD hk n x A (by omega) (hys x hx) hkk (fieldEkOk_of_ek hok)
+    | MapType A B => exact absurd ⟨A, B, rfl⟩ hmT
     | ADTType s tps =>
       simp only [kA] at hkT
       split at hkT <;> cases hkT
@@ -736,6 +744,15 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
           exact wrapOk_hasV hok.1.1 i
       · cases hok
     | _ => simp [kA] at hkT
+
+/-- `lowA_hasVF` of a type of `ekTyOk`. -/
+theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
+    (hk : ∀ s tps, dom s tps = true → ∀ c fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
+      ∃ ks, kAs τ dom nm cg (fieldsAt cs ss s tps c) = some ks)
+    (n : Nat) (y : Value) (T : Ty) (hsz : sizeOf y < n) (hy : Rep cs ss T y) {k : LK}
+    (hkT : kA τ dom nm cg T = some k) (hok : ekTyOk D τ τs M T = true) :
+    HasV D (lowA cs ss cd Kc τ τs M T y) (lowTy τs M T) :=
+  lowA_hasVF hF hD hk n y T hsz hy hkT (fieldEkOk_of_ek hok)
 
 /-- The constructions of the datatypes of `dom` are related at the kinds of their datatypes, where
 `K` gives each constructor one of the query at the type arguments of its datatype. -/

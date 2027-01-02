@@ -110,4 +110,41 @@ theorem elems_oracle {T0 : Nat → Ty} {S : Sig} {κ : Nat → Kind} :
 
 end
 
+/-! ## Evaluation -/
+
+section
+variable {O O' : Oracle} {P : Program}
+
+set_option smartUnfolding false in
+theorem apply_with_withAdmits (a : Program → Ty → Value → Bool) (l : Program → List LambdaEntry) :
+    apply_with (O.withAdmits a l) = apply_with O := by
+  with_unfolding_all rfl
+
+set_option smartUnfolding false in
+theorem same_upto_with_withAdmits (a : Program → Ty → Value → Bool) (l : Program → List LambdaEntry) :
+    same_upto_with (O.withAdmits a l) = same_upto_with O := by
+  with_unfolding_all rfl
+
+set_option smartUnfolding false in
+theorem same_upto_withAnswers (qa : Question → Bool) : same_upto_with (O.withAnswers qa) = same_upto_with O := by
+  with_unfolding_all rfl
+
+/-- Two sound oracles that answer the questions of a program alike apply its functions alike. -/
+theorem apply_oracle (hO : O.SoundRest) (hO' : O'.SoundRest) (h : AgreeAt P O.answer O'.answer) (g : Bool) (n : Int)
+    (f : Value) (vs : List Value) : apply_with O O.answer P g n f vs = apply_with O' O'.answer P g n f vs := by
+  have e : ∀ {O : Oracle}, O.SoundRest → apply_with O = apply_with Oracle.base := fun hO => by
+    rw [hO.eq_base_admits, Inox.QEquiv.apply_with_withAnswers, apply_with_withAdmits]
+  rw [e hO, e hO']
+  exact apply_with_congr (fun _ => eval_with_congr_at (fun _ => h.guard) _) f vs
+
+/-- Two sound oracles that answer the questions of a program alike find the same values the same. -/
+theorem same_upto_oracle (hO : O.SoundRest) (hO' : O'.SoundRest) (h : AgreeAt P O.answer O'.answer) (n : Int)
+    (a b : Value) : same_upto_with O O.answer P n a b = same_upto_with O' O'.answer P n a b := by
+  have e : ∀ {O : Oracle}, O.SoundRest → same_upto_with O = same_upto_with Oracle.base := fun hO => by
+    rw [hO.eq_base_admits, same_upto_withAnswers, same_upto_with_withAdmits]
+  rw [e hO, e hO']
+  exact same_upto_with_congr h n a b
+
+end
+
 end Inox.Encoded

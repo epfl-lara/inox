@@ -197,22 +197,22 @@ theorem hasQ_clo (hO : O.Sound) {qa : Question → Bool} {ps : List Param} {b : 
 theorem sameN_lams (hO : O.Sound) {n : Nat} {ps ps' : List Param} {b b' : Expr} {E F : List Binding}
     (hT : erase_all (O.resolve_all [] (param_types ps')) = erase_all (O.resolve_all [] (param_types ps)))
     (hl : (param_ids ps).length = (param_ids ps').length)
-    (h : ∀ qa xs bs bs', TCWL O P (erase_all (O.resolve_all [] (param_types ps))) xs →
+    (h : ∀ qa, O.ConsistentC qa → ∀ xs bs bs', TCWL O P (erase_all (O.resolve_all [] (param_types ps))) xs →
       bind_all (param_ids ps) xs = .Ok bs → bind_all (param_ids ps') xs = .Ok bs' →
       SameR O P qa n (append_env bs' E) (append_env bs F) b b') :
     SameUpTo O P (n + 1) (.ClosureV ps b (capture (.Env [] F) (.Lambda ps b)))
       (.ClosureV ps' b' (capture (.Env [] E) (.Lambda ps' b'))) := by
-  refine .inr (.inr (.inr ⟨ps, b, _, ps', b', _, rfl, rfl, hT, fun qa xs hx => ⟨fun m r hr => ?_, fun m r hr => ?_⟩⟩))
+  refine .inr (.inr (.inr ⟨ps, b, _, ps', b', _, rfl, rfl, hT, fun qa hqa xs hx => ⟨fun m r hr => ?_, fun m r hr => ?_⟩⟩))
   · obtain ⟨bs, hb⟩ := hasQ_bind ⟨m, hr⟩
     obtain ⟨bs', hb'⟩ := bind_of_length (param_ids ps') xs (by rw [bind_all_length hb, hl])
     obtain ⟨k, hk⟩ := (hasQ_clo hO hb).1 ⟨m, hr⟩
-    obtain ⟨j, r', hj, hs⟩ := (h qa xs bs bs' hx hb hb').1 k r hk
+    obtain ⟨j, r', hj, hs⟩ := (h qa hqa xs bs bs' hx hb hb').1 k r hk
     obtain ⟨i, hi⟩ := (hasQ_clo hO hb').2 ⟨j, hj⟩
     exact ⟨i, r', hi, hs⟩
   · obtain ⟨bs', hb'⟩ := hasQ_bind ⟨m, hr⟩
     obtain ⟨bs, hb⟩ := bind_of_length (param_ids ps) xs (by rw [bind_all_length hb', hl])
     obtain ⟨k, hk⟩ := (hasQ_clo hO hb').1 ⟨m, hr⟩
-    obtain ⟨j, r', hj, hs⟩ := (h qa xs bs bs' hx hb hb').2 k r hk
+    obtain ⟨j, r', hj, hs⟩ := (h qa hqa xs bs bs' hx hb hb').2 k r hk
     obtain ⟨i, hi⟩ := (hasQ_clo hO hb).2 ⟨j, hj⟩
     exact ⟨i, r', hi, hs⟩
 
@@ -359,7 +359,7 @@ def parsOk (ps : List Param) : Bool :=
 
 /-- Whether the value of `e`, where it has one, doesn't depend on the answers to the questions about assumptions, `n`
 deep: `e` calls no function and has no assumption or quantifier outside of lambdas. -/
-def fixedE : Nat → Expr → Bool
+def noAsksE : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e =>
     match e with
@@ -368,21 +368,21 @@ def fixedE : Nat → Expr → Bool
     | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero
     | .FiniteBag [] _ => true
     | .Plus a b | .Minus a b | .Times a b | .SetAdd a b | .SetUnion a b | .SetIntersection a b
-    | .SetDifference a b | .BagAdd a b | .MapApply a b => fixedE n a && fixedE n b
-    | .MapUpdated a b c => fixedE n a && fixedE n b && fixedE n c
-    | .UMinus a | .TupleSelect a _ | .FiniteMap [] a _ _ => fixedE n a
-    | .Tuple es | .FiniteSet es _ => es.all (fixedE n)
+    | .SetDifference a b | .BagAdd a b | .MapApply a b => noAsksE n a && noAsksE n b
+    | .MapUpdated a b c => noAsksE n a && noAsksE n b && noAsksE n c
+    | .UMinus a | .TupleSelect a _ | .FiniteMap [] a _ _ => noAsksE n a
+    | .Tuple es | .FiniteSet es _ => es.all (noAsksE n)
     | _ => false
 
 set_option linter.unusedSimpArgs false in
 set_option linter.unusedTactic false in
 set_option maxHeartbeats 1000000 in
-theorem fixedE_eval {qa qa' : Question → Bool} : ∀ (n : Nat) (e : Expr), fixedE n e = true → ∀ (m : Int) (env : Env),
+theorem noAsksE_eval {qa qa' : Question → Bool} : ∀ (n : Nat) (e : Expr), noAsksE n e = true → ∀ (m : Int) (env : Env),
     eval_with O qa P true m env e = eval_with O qa' P true m env e
-  | 0, _, h, _, _ => by simp [fixedE] at h
+  | 0, _, h, _, _ => by simp [noAsksE] at h
   | n + 1, e, h, m, env => by
-    have ih := fixedE_eval (qa := qa) (qa' := qa') n
-    have hl : ∀ (es : List Expr), (∀ a ∈ es, fixedE n a = true) →
+    have ih := noAsksE_eval (qa := qa) (qa' := qa') n
+    have hl : ∀ (es : List Expr), (∀ a ∈ es, noAsksE n a = true) →
         eval_list_with O qa P true m env es = eval_list_with O qa' P true m env es := by
       intro es
       induction es with
@@ -391,13 +391,13 @@ theorem fixedE_eval {qa qa' : Question → Bool} : ∀ (n : Nat) (e : Expr), fix
         intro hall
         rw [eval_list_with, eval_list_with, ih a (hall a List.mem_cons_self),
           iha fun x hx => hall x (List.mem_cons_of_mem _ hx)]
-    have hi : ∀ a, fixedE n a = true → eval_int_with O qa P true m env a = eval_int_with O qa' P true m env a :=
+    have hi : ∀ a, noAsksE n a = true → eval_int_with O qa P true m env a = eval_int_with O qa' P true m env a :=
       fun a h => by rw [eval_int_with, eval_int_with, ih a h]
-    have hs : ∀ a, fixedE n a = true → eval_set_with O qa P true m env a = eval_set_with O qa' P true m env a :=
+    have hs : ∀ a, noAsksE n a = true → eval_set_with O qa P true m env a = eval_set_with O qa' P true m env a :=
       fun a h => by rw [eval_set_with, eval_set_with, ih a h]
-    have hb : ∀ a, fixedE n a = true → eval_bag_with O qa P true m env a = eval_bag_with O qa' P true m env a :=
+    have hb : ∀ a, noAsksE n a = true → eval_bag_with O qa P true m env a = eval_bag_with O qa' P true m env a :=
       fun a h => by rw [eval_bag_with, eval_bag_with, ih a h]
-    unfold fixedE at h
+    unfold noAsksE at h
     split at h
     all_goals try simp only [Bool.and_eq_true, List.all_eq_true] at h
     all_goals first
@@ -410,11 +410,11 @@ theorem fixedE_eval {qa qa' : Question → Bool} : ∀ (n : Nat) (e : Expr), fix
       | (rw [eval_with, eval_with]; simp only [ih _ h.1, ih _ h.2, hi _ h.1, hi _ h.2, hs _ h.1, hs _ h.2, hb _ h.1]; done)
       | (rw [eval_with, eval_with]; simp only [ih _ h.1.1, ih _ h.1.2, ih _ h.2]; done)
 
-/-- Whether `a` always has a value, the same with any answers (`fixedE`), where the variables have values of the
+/-- Whether `a` always has a value, the same with any answers (`noAsksE`), where the variables have values of the
 types `Γ`. -/
 def constVal (cs : List Constructor) (ss : List ADTSort) (gt : Expr → List (Callee × List Ty × List Ty × Ty))
     (fns : List FunDef) (Γ : List (Id × Ty)) (a : Expr) : Bool :=
-  fixedE 1000 a && (inCtx Γ a && valuedWith cs ss (gt a) fns true Γ a a)
+  noAsksE 1000 a && (inCtx Γ a && valuedWith cs ss (gt a) fns true Γ a a)
 
 /-- Whether `e` with the expressions of `σ` in the place of its variables has the values of `e'` and only these: they
 are the same, or a rule takes the one to the other. -/
@@ -477,10 +477,10 @@ theorem constVal_ok (hO : O.Sound) {gt : Expr → List (Callee × List Ty × Lis
   refine ⟨v, m, fun qa => ?_⟩
   rw [← hk a h.2.1, hm] at hv
   rw [← Inox.QEquiv.eval_with_eq] at hv ⊢
-  rw [fixedE_eval (qa' := O.answer) _ _ h.1]
+  rw [noAsksE_eval (qa' := O.answer) _ _ h.1]
   exact hv
 
-theorem leafTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem leafTo_same [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {Γ : List (Id × Ty)} {σ : List (Id × Expr)} {e e' : Expr}
     (h : leafTo (pCs P) (pSs P) gt (progFuns P) Γ σ e e' = true) (qa : Question → Bool) {E F : List Binding}
     (hH : CtxH O P Γ (.Env [] E)) (hV : ∀ x ∈ fvE e, SubV (O.withAnswers qa) P E F σ x) : SameR O P qa 0 E F e e' := by
@@ -625,15 +625,15 @@ theorem vars_eval {X : List Binding} {ids : List Id} (hnd : ids.Nodup) {xs : Lis
 
 /-- **A term has the values of a lambda, up to the results of functions,** where `lamTo` holds, with the values of
 the expressions `σ` for its variables. -/
-theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
+theorem lamTo_same [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
     ∀ (n : Nat) (Γ : List (Id × Ty)) (σ : List (Id × Expr)) (e e' : Expr),
-      lamTo (pCs P) (pSs P) gt (progFuns P) n Γ σ e e' = true → ∀ (qa : Question → Bool) (E F : List Binding),
+      lamTo (pCs P) (pSs P) gt (progFuns P) n Γ σ e e' = true → ∀ (qa : Question → Bool), O.ConsistentC qa → ∀ E F : List Binding,
         CtxH O P Γ (.Env [] E) → (∀ qa, ∀ x ∈ fvE e, SubV (O.withAnswers qa) P E F σ x) → SameR O P qa n E F e e' := by
   intro n
   induction n with
   | zero => intro _ _ _ _ h; simp [lamTo] at h
   | succ n ih =>
-  intro Γ σ e e' h qa E F hH hU
+  intro Γ σ e e' h qa hqa E F hH hU
   have hV := hU qa
   have hQ := evalOk_withAnswers (P := P) hO qa
   have up : ∀ {k a a'}, SameR O P qa n E k a a' → SameR O P qa (n + 1) E k a a' := fun h => h.mono (Nat.le_succ n)
@@ -649,7 +649,7 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
       | nil => simp at hl
       | cons a' es' =>
         simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
-        exact .cons (ih Γ σ a a' h.1 qa E F hH fun qa => hv qa a (.head _)) (ihl (by simpa using hl) h.2 fun qa a h => hv qa a (.tail _ h))
+        exact .cons (ih Γ σ a a' h.1 qa hqa E F hH fun qa => hv qa a (.head _)) (ihl (by simpa using hl) h.2 fun qa a h => hv qa a (.tail _ h))
   rw [lamTo] at h
   simp only [Bool.or_eq_true] at h
   rcases h with (h | h) | h
@@ -667,7 +667,7 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
         (Q := fun a v => ∃ m, ∀ qa, eval (O.withAnswers qa) P true m (.Env [] E) a = .Ok v) fun a ha =>
           let ⟨v, m, h⟩ := constVal_ok hO hG (hval a ha) hH; ⟨v, ⟨m, h qa⟩, m, h⟩
       obtain ⟨bs, hb⟩ := bind_of_length xs vs (by rw [← h2.length_eq, hl, mapM_len _ has])
-      have hs := ih Γ (xs.zip as) b e' h qa E (append_env bs []) hH fun qa x hx => by
+      have hs := ih Γ (xs.zip as) b e' h qa hqa E (append_env bs []) hH fun qa x hx => by
         have := zip_subV (O := O.withAnswers qa) (X := []) (h2.imp fun _ _ ⟨m, h⟩ => ⟨m, h qa⟩) hb [] x fun hn => absurd (by simpa using hc x hx) hn
         simpa using this
       have ha : append_env bs [] = bs := append_env_nil bs
@@ -700,7 +700,7 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
       obtain ⟨w, j, hw'⟩ := constVal_ok hO hG h.1 hH
       have hw := hw' qa
       obtain ⟨N, hN⟩ := subAll_eval hQ ha fun y hy => hV y (by simp [fvE, hy])
-      have hs := ih Γ ((x, a) :: σ) b e' h.2 qa E (.Binding x w :: F) hH fun qa y hy => by
+      have hs := ih Γ ((x, a) :: σ) b e' h.2 qa hqa E (.Binding x w :: F) hH fun qa y hy => by
         simp only [SubV, List.lookup_cons, lookup_var]
         by_cases hx : y = x
         · subst hx
@@ -725,7 +725,7 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
           lamTo (pCs P) (pSs P) gt (progFuns P) n Γ σ (if t then a else b) e' = true →
           SameR O P qa n E F (.IfExpr c a b) e' := fun t h1 h2 => by
         have hc := leafTo_same hO hG h1 qa hH fun x hx => hV x (by simp [fvE, hx])
-        have hs := ih Γ σ _ e' h2 qa E F hH fun qa x hx => hU qa x (by cases t <;> simp at hx <;> simp [fvE, hx])
+        have hs := ih Γ σ _ e' h2 qa hqa E F hH fun qa x hx => hU qa x (by cases t <;> simp at hx <;> simp [fvE, hx])
         obtain ⟨j, w, hj, hw⟩ := hc.2 0 (.BoolV t) (by rw [eval])
         cases (show w = _ from hw)
         refine ⟨fun m v hv => ?_, fun m v hv => ?_⟩
@@ -745,8 +745,8 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
     · next c a b c' a' b' =>
       simp only [Bool.and_eq_true] at h
       have hc := leafTo_same hO hG h.1.1 qa hH fun x hx => hV x (by simp [fvE, hx])
-      have ha := ih Γ σ a a' h.1.2 qa E F hH fun qa x hx => hU qa x (by simp [fvE, hx])
-      have hb := ih Γ σ b b' h.2 qa E F hH fun qa x hx => hU qa x (by simp [fvE, hx])
+      have ha := ih Γ σ a a' h.1.2 qa hqa E F hH fun qa x hx => hU qa x (by simp [fvE, hx])
+      have hb := ih Γ σ b b' h.2 qa hqa E F hH fun qa x hx => hU qa x (by simp [fvE, hx])
       exact up (sameR_ite hO hc ha hb)
     · next ps b ps' b' =>
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
@@ -757,10 +757,10 @@ theorem lamTo_same (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List
         rw [Intended.soundRest_resolve_all_eq hO.toSoundRest, tyAgree_map tyAgree_nil]
         exact Inox.Lowered.tysEqB_eq h
       have clo := sameN_lams (P := P) hO (n := n) (ps := ps) (ps' := ps') (b := b) (b' := b') (E := E) (F := F)
-        (by rw [res hp, res hp', ht]) hl fun qa' xs bs bs' hx hb hb' => by
+        (by rw [res hp, res hp', ht]) hl fun qa' hqa' xs bs bs' hx hb hb' => by
           have tx : TCWL O P (erase_all (param_types ps')) xs := by rwa [res hp, ht] at hx
           have hH' := parCtx_typed (ok := fun _ => true) hH tx hb'
-          refine ih _ _ b b' h qa' _ _ hH' fun qa x hx => ?_
+          refine ih _ _ b b' h qa' hqa' _ _ hH' fun qa x hx => ?_
           refine zip_subV (vars_eval hnd hb') hb σ x fun hn => ?_
           have hx' : x ∈ fvE (.Lambda ps b) := fvE_sound _ (by
             have : mem_id x (param_ids ps) = false := by

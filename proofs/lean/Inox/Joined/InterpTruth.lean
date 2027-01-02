@@ -107,9 +107,10 @@ theorem tcva_bool_shape {A : Ask} {P : Program} {v : Value} (h : TCVA A P .Boole
 
 theorem lamsAt_of_hasLam {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
-    (h : hasLam 1000000 e = false) : LamsAt A P GT σ Γ0 tys vs0 Γ e := fun _ _ _ hm => by
-  have := hasLam_of_lamIn hm 1000000
-  simp [h] at this
+    (h : hasLam 1000000 e = false) (he : AsmsOk (fun _ => False) e) : LamsAt A P GT σ Γ0 tys vs0 Γ e :=
+  ⟨fun _ _ _ hm => by
+    have := hasLam_of_lamIn hm 1000000
+    simp [h] at this, fun _ _ hp => (AsmsOk.assumed hp.assumed he).elim⟩
 
 /-- Evaluation of the proofs, without a graph, where the assumptions read only what they capture,
 is evaluation with the oracle of the answers of the assignment. -/
@@ -210,7 +211,7 @@ theorem interp_truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁
     | none => simp [isTy]
     | some T => intro h; simp only [isTy] at h; rw [ebeq_sound h]
   have hL := lamsAt_of_hasLam (A := A) (P := P) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
-    (vs0 := vs) (Γ := Γ) hq.2
+    (vs0 := vs) (Γ := Γ) hq.2 hl
   have ev1 := feval_as_eval (O := O) (P := P₁) hc₁ n
   have hO₁ := Oracle.soundRest_withAnswers hO.toSoundRest (Inox.FMono.qaOf A₁)
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hpf, ev1] at hne
@@ -435,7 +436,7 @@ theorem stuck_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
       rw [qLeaves_leaf hpb] at hl
       have hO₁ := Oracle.soundRest_withAnswers hO.toSoundRest (Inox.FMono.qaOf A₁)
       have hL := lamsAt_of_hasLam (A := A) (P := P) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
-        (vs0 := append_env bs (sort_bindings (trim_vars (.Forall ps b) [] us))) (Γ := forallCtx ps Γ) hlam
+        (vs0 := append_env bs (sort_bindings (trim_vars (.Forall ps b) [] us))) (Γ := forallCtx ps Γ) hlam hl
       have H := D.agree _ (Inox.FMono.qaOf A₂) n GT hGT [] (forallCtx ps Γ) b .BooleanType [] _ [] _ hok hL rooted_self
         (ctxV_bind (ctxV_trim hE _) (by rw [erase_all_erase_all]; exact hv) hbs)
         (CtxBound.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',

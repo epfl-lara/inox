@@ -87,7 +87,8 @@ theorem sameBodies_interps (R : InputRead) (is : List Interpretation) (Γ : List
     (Fs : List Inox.Simplified.Fact) (ps : List Param) (b : Expr) :
     sameBodies { R with interps := is } Γ Fs ps b = sameBodies R Γ Fs ps b := by
   have h : bothStep { R with interps := is } Γ Fs = bothStep R Γ Fs := rfl
-  simp only [sameBodies, simpBodies, lamBodySteps_interps, h]
+  have h' : asmsInvsFixed ({ R with interps := is } : InputRead).program = asmsInvsFixed R.program := rfl
+  simp only [sameBodies, simpBodies, lamBodySteps_interps, h, h']
 
 theorem simpAlike_interps (R : InputRead) (is : List Interpretation) :
     simpAlike { R with interps := is } = simpAlike R := by

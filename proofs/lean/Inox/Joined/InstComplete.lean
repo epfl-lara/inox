@@ -50,6 +50,7 @@ def InstDecl : Program → Inst → Prop
   | .Program _ _ _ is _ _, .Interp f tps ts u => ∃ g us ps pts r body,
       lookup_interpretation is f (erase_all tps) = .Ok (.Interpretation g us ps pts r body) ∧
       erase_all ts = erase_all pts ∧ erase u = erase r
+  | _, .Assumption _ _ _ => True
 
 theorem instDecl_of_ok {P : Program} {gt : List Inst} : ∀ {i : Inst}, instances_ok P gt [i] = true →
     InstDecl P i
@@ -64,6 +65,7 @@ theorem instDecl_of_ok {P : Program} {gt : List Inst} : ∀ {i : Inst}, instance
   | .Interp f tps ts u, h => by
     cases P with
     | Program fs cs ss is eqs x => exact interp_types h
+  | .Assumption .., _ => by cases P; exact trivial
 
 theorem instDecl_of_all {P : Program} {gt l : List Inst} (h : instances_ok P gt l = true) :
     ∀ i ∈ l, InstDecl P i := fun i hi => instDecl_of_ok (instances_ok_mem h i hi)
@@ -111,13 +113,13 @@ theorem instAgree_of_decl {P : Program} {gt1 gt2 : List Inst} (h1 : ∀ i ∈ gt
       simp only
       rw [e1, e2, e3, e4, erase_all_subst_types_zip _ hu, erase_subst_type_zip _ hu]
       exact ⟨rfl, rfl⟩
-    | Interp =>
+    | Interp | Assumption =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hp hp2
       obtain ⟨rfl, -⟩ := hp
       exact absurd hp2.1 (by simp)
   | Interp f1 a1 c1 e1 =>
     cases i2 with
-    | Instance =>
+    | Instance | Assumption =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hp hp2
       obtain ⟨rfl, -⟩ := hp
       exact absurd hp2.1 (by simp)
@@ -133,6 +135,13 @@ theorem instAgree_of_decl {P : Program} {gt1 gt2 : List Inst} (h1 : ∀ i ∈ gt
       rw [hu, hl1] at hl2
       cases hl2
       exact ⟨e3.trans e1.symm, e4.trans e2.symm⟩
+  | Assumption p1 s1 c1 =>
+    cases i2 with
+    | Instance | Interp =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hp hp2
+      obtain ⟨rfl, -⟩ := hp
+      exact absurd hp2.1 (by simp)
+    | Assumption => cases he; exact ⟨rfl, rfl⟩
 
 /-- The declared types of uninterpreted functions, at type arguments. -/
 abbrev InterpSigs := List (Id × List Ty × List Ty × Ty)
@@ -143,12 +152,22 @@ def sigInsts (U : InterpSigs) : List Inst := U.map fun (f, tps, ts, u) => .Inter
 /-- Whether an instance is one of a function. -/
 def isInstance : Inst → Bool
   | .Instance .. => true
-  | .Interp .. => false
+  | .Interp .. | .Assumption .. => false
 
 /-- `instances-ok` accepts the instances `G`, all of functions, next to those of the uninterpreted
 functions of `U`. The interpretations of the program aren't read. -/
 def relInstsOk (P : Program) (U : InterpSigs) (G : List Inst) : Bool :=
-  G.all isInstance && instances_ok P (G ++ sigInsts U) G
+  G.all isInstance && TypeCheck.instancesOkC P (G ++ sigInsts U) G
+
+theorem noAsm_of_isInstance {G : List Inst} (h : G.all isInstance = true) (p : Expr) (sub ctx : List Param) :
+    Inst.Assumption p sub ctx ∉ G := fun hm => by simpa [isInstance] using List.all_eq_true.mp h _ hm
+
+theorem relInstsOk_def (P : Program) (U : InterpSigs) (G : List Inst) :
+    relInstsOk P U G = (G.all isInstance && instances_ok P (G ++ sigInsts U) G) := by
+  unfold relInstsOk
+  cases h : G.all isInstance with
+  | false => rfl
+  | true => rw [TypeCheck.instancesOkC_eq _ _ (noAsm_of_isInstance h)]
 
 /-- Each uninterpreted function of `U` has an interpretation in `P` at its types there, with some
 instances that `instances-ok` accepts. -/
@@ -187,7 +206,7 @@ theorem instsOk_complete {P : Program} {U : InterpSigs} {G : List Inst} (hU : In
     ∃ gt, instances_ok P gt gt = true ∧ (∀ i ∈ G ++ sigInsts U, i ∈ gt) ∧
       InstAgree (instL (G ++ sigInsts U)) (instL gt) := by
   obtain ⟨g, hg, hm⟩ := hU.all
-  simp only [relInstsOk, Bool.and_eq_true] at h
+  simp only [relInstsOk_def, Bool.and_eq_true] at h
   replace h := h.2
   have hdG := instDecl_of_all h
   have hdg := instDecl_of_all hg

@@ -82,6 +82,13 @@ def ownConsts (R : InputRead) (r : TermSteps) (L : Link) (named : List (Id × Id
   gone.zipIdx.filterMap fun ((x, T), i) =>
     (known x).or ((ownSort r L cs T).map fun S => (x, n + 1 + i, S))
 
+/-- The constants of the steps `r` that the variables `ys` of the query stand for. -/
+def constsNamed (r : TermSteps) (ys : List Id) : List Term :=
+  ((r.assums ++ r.base ++ r.query ++ r.facts ++ r.equations.map (·.term) ++ r.lambdas.map (·.term)).foldl constTerms
+    []).filter fun c => match __eo_to_smt c with
+      | .UConst s _ => ys.contains (idOf s)
+      | _ => false
+
 /-- The steps `r` whose query says that the constants `own` are equal to themselves. -/
 def withOwn (r : TermSteps) (own : List (Id × Nat × Term)) : TermSteps :=
   let es := own.map fun (_, i, S) => Term.Apply (.Apply (.UOp .eq) (.UConst i S)) (.UConst i S)

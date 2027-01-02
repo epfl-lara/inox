@@ -81,7 +81,7 @@ theorem noFn_hasS {F : Id → List Ty → Option (List Shape)} {T : Shape} {v : 
     exact ih _ hm
   | set _ ih => exact .set ih
   | bag _ _ ih => exact .bag ih
-  | map _ _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | map _ _ _ _ _ _ i1 i2 i3 => exact .map i1 i2 i3
   | adt _ _ _ hl _ ih =>
     refine .adt fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
@@ -122,8 +122,8 @@ theorem noFn_related {D : Rules} {Te : List TypeBinding → List TypeBinding →
   | map l r h1 h2 _ _ _ _ _ _ _ _ i1 i2 _ i3l i3r _ =>
     intro hT
     simp only [noFnT] at hT
-    exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1) (fun k v m => (i1 k v m hT).1) (i3l hT).1,
-      .map (fun k v m => noFn_hasS hR (h2 k v m).1) (fun k v m => (i2 k v m hT).2) (i3r hT).2⟩
+    exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1.1) (fun k v m => (i1 k v m hT).1) (i3l hT).1,
+      .map (fun k v m => noFn_hasS hR (h2 k v m).1.1) (fun k v m => (i2 k v m hT).2) (i3r hT).2⟩
   | clo => intro hT; simp [noFnT] at hT
   | opq => intro hT; simp [noFnT] at hT
   | prop => intro hT; simp [noFnT] at hT
@@ -139,24 +139,24 @@ end
 
 mutual
 /-- The type of a field: its refinements are predicates of `hoE`. -/
-def fieldB (S B : Id → Bool) : Ty → Bool
-  | .RefinementType _ u p => hoE true S p && boolE B p && fieldB S B u
-  | .TupleType ts | .ADTType _ ts => fieldsB S B ts
-  | .SetType t | .BagType t => fieldB S B t
-  | .MapType t u => fieldB S B t && fieldB S B u
+def fieldB (S B K : Id → Bool) : Ty → Bool
+  | .RefinementType _ u p => hoE true S K p && boolE B p && fieldB S B K u
+  | .TupleType ts | .ADTType _ ts => fieldsB S B K ts
+  | .SetType t | .BagType t => fieldB S B K t
+  | .MapType t u => fieldB S B K t && fieldB S B K u
   | .SigmaType _ _ => false
   | _ => true
-def fieldsB (S B : Id → Bool) : List Ty → Bool
+def fieldsB (S B K : Id → Bool) : List Ty → Bool
   | [] => true
-  | t :: ts => fieldB S B t && fieldsB S B ts
+  | t :: ts => fieldB S B K t && fieldsB S B K ts
 end
 
 section
-variable {O : Oracle} {P : Program} {S B : Id → Bool}
+variable {O : Oracle} {P : Program} {S B K : Id → Bool}
 
 mutual
-theorem fieldOk_of (hp : ∀ p, hoE true S p = true → boolE B p = true → ExprAlike O P p) :
-    ∀ {t : Ty}, fieldB S B t = true → FieldOk O P t
+theorem fieldOk_of (hp : ∀ p, hoE true S K p = true → boolE B p = true → ExprAlike O P p) :
+    ∀ {t : Ty}, fieldB S B K t = true → FieldOk O P t
   | .RefinementType x u p, h => by
     simp only [fieldB, Bool.and_eq_true] at h
     simp only [FieldOk]
@@ -172,8 +172,8 @@ theorem fieldOk_of (hp : ∀ p, hoE true S p = true → boolE B p = true → Exp
   | .FunctionType _ _, _ | .PiType _ _, _ | .IntegerType, _ | .BooleanType, _
   | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
   | .RoundingModeType, _ | .PropType, _ | .TypeParameter _, _ => by simp only [FieldOk]
-theorem fieldsOk_of (hp : ∀ p, hoE true S p = true → boolE B p = true → ExprAlike O P p) :
-    ∀ {ts : List Ty}, fieldsB S B ts = true → FieldsOk O P ts
+theorem fieldsOk_of (hp : ∀ p, hoE true S K p = true → boolE B p = true → ExprAlike O P p) :
+    ∀ {ts : List Ty}, fieldsB S B K ts = true → FieldsOk O P ts
   | [], _ => by simp only [FieldsOk]
   | t :: ts, h => by
     simp only [fieldsB, Bool.and_eq_true] at h
@@ -183,8 +183,8 @@ end
 end
 
 section
-variable {O : Oracle} (hO : O.SoundRest) {P : Program} {S Q B : Id → Bool} (hS : Clean P true S)
-  (hQ : Clean P false Q) (hE : EqsIn P Q) (hSQ : ∀ f, S f = true → Q f = true) (hB : Bools P B)
+variable {O : Oracle} (hO : O.SoundRest) {P : Program} {S Q B K : Id → Bool} (hS : Clean P true S K)
+  (hQ : Clean P false Q K) (hE : EqsIn P Q) (hSQ : ∀ f, S f = true → Q f = true) (hB : Bools P B)
 include hO hS hQ hE hSQ hB
 
 /-- The calls of functions of `S` with Boolean results have the same whatever is assumed, on values
@@ -199,7 +199,7 @@ theorem clean_calls {f : Id} (h1 : S f = true) (h2 : B f = true) (θ : List Ty) 
   have hO2 := Oracle.soundRest_withAnswers hO qa'
   have := call_vr (gd := true) (gd' := true) (n := n) (t := tys) (t' := tys') hS
     (fun _ => eval_vr hO1 hO2 hQ hE hS hSQ (n - 1)) h1 (tps := tps) (tps' := tps')
-    (.cons (hv.vr (H := fun b => hoE true S b = true)) .nil)
+    (.cons (hv.vr (H := fun b => hoE true S K b = true)) .nil)
   rw [h] at this
   obtain ⟨w, e, hw⟩ := this.ok rfl
   rw [e]
@@ -214,7 +214,7 @@ theorem clean_taken {f : Id} (h1 : S f = true) (θ : List Ty) {v : Value} (hv : 
   have := call_vr (gd := true) (gd' := true) (n := n) (t := tys) (t' := tys') hS
     (fun _ => eval_vr (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa')
       hQ hE hS hSQ (n - 1)) h1 (tps := tps) (tps' := tps')
-    (.cons (hv.vr (H := fun b => hoE true S b = true)) .nil)
+    (.cons (hv.vr (H := fun b => hoE true S K b = true)) .nil)
   rw [h] at this
   obtain ⟨w, e, hw⟩ := this.ok rfl
   refine ⟨w, n, by rw [call_with_eq]; exact e, ?_⟩
@@ -224,7 +224,7 @@ theorem clean_taken {f : Id} (h1 : S f = true) (θ : List Ty) {v : Value} (hv : 
     | scalar h => cases h
     | prop => exact .inr ⟨_, _, rfl⟩
 
-theorem clean_expr {p : Expr} (h1 : hoE true S p = true) (h2 : boolE B p = true) :
+theorem clean_expr {p : Expr} (h1 : hoE true S K p = true) (h2 : boolE B p = true) :
     ExprAlike O P p := by
   intro qa qa' n tys tys' vs r _ hv h
   obtain ⟨b, rfl⟩ := eval_boolean hB h2 h
@@ -238,7 +238,7 @@ theorem clean_expr {p : Expr} (h1 : hoE true S p = true) (h2 : boolE B p = true)
   rw [e]
   cases hw; rfl
 
-theorem clean_field {t : Ty} (h : fieldB S B t = true) : FieldOk O P t :=
+theorem clean_field {t : Ty} (h : fieldB S B K t = true) : FieldOk O P t :=
   fieldOk_of (fun _ => clean_expr hO hS hQ hE hSQ hB) h
 
 end
@@ -260,6 +260,16 @@ structure InvDecls where
   noFn : List (Id × List Ty) := []
   props : List (Id × Nat) := []
   levels : List (List (Id × List Ty) × List (Id × Nat)) := []
+
+/-- The constructors of `invIn P B` are of sorts whose invariants, if any, have Boolean results. -/
+theorem invIn_bool {P : Program} {B : Id → Bool} (hB : Bools P B) : ∀ c c' s fs,
+    invIn P B c = true → lookup_ctor (ctors P) c = .Ok (.Constructor c' s fs) →
+    ∀ m xs f eq, lookup_sort (sorts P) s = .Ok (.Sort m xs (some f) eq) →
+      ∀ (O : Oracle) qa n tps t vs p e, call_with O qa P true n f tps t vs ≠ .Ok (.PropV p e) := by
+  intro c c' s fs hc hk m xs f eq hl O qa n tps t vs p e he
+  have hf : B f = true := by simpa [invIn, hk, hl] using hc
+  obtain ⟨b, hb⟩ := call_boolean hB (fun _ e env r he h => eval_boolean hB he h) hf he
+  cases hb
 
 /-- The bodies of the functions of the list satisfy `p`. -/
 def bodiesB (P : Program) (fs : List Id) (p : Expr → Bool) : Bool :=
@@ -290,7 +300,7 @@ def quantT (ls : List (List (Id × List Ty) × List (Id × Nat))) (t : Ty) : Boo
 types of `Q`. -/
 def propsB (P : Program) (S B : Id → Bool) (Q : Ty → Bool) (l : List (Id × Nat)) : Bool :=
   l.all fun p => match lookup_fun (funs P) p.1 with
-    | .Ok (.FunDef _ _ _ _ _ b) => propE Q S B (depth l) b p.2
+    | .Ok (.FunDef _ _ _ _ _ b) => propE Q S B (depth l) (invIn P B) b p.2
     | _ => true
 
 /-- The sorts of the levels hold data without refinements that hang on what is assumed, at their type
@@ -302,14 +312,15 @@ def levelsB (P : Program) (S B : Id → Bool) : List (List (Id × List Ty) × Li
       | .Ok (.Sort _ _ (some f) _) => B f || (depth l f).isSome
       | _ => true) &&
     allCtors P p.1 fun c => (match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ _ fs) => (param_types fs).all (fieldB S B)
+      | .Ok (.Constructor _ _ fs) => (param_types fs).all (fieldB S B (invIn P B))
       | _ => true) && (fieldTysB P c p.2).all (detBs (inList V))
 
 /-- The invariants of the program don't hang on what is assumed, on the values that the check
 accepts. -/
 def checkInvs (P : Program) (dc : Decls) (I : InvDecls) : Bool :=
-  bodiesB P I.fo (foE I.fo.contains (invIn P I.fo.contains)) &&
-  bodiesB P I.ho (hoE true I.ho.contains) && bodiesB P I.un (hoE false I.un.contains) &&
+  bodiesB P I.fo (foE I.fo.contains (invInB P I.fo.contains)) &&
+  bodiesB P I.ho (hoE true I.ho.contains (invIn P I.bools.contains)) &&
+    bodiesB P I.un (hoE false I.un.contains (invIn P I.bools.contains)) &&
   bodiesB P I.bools (boolE I.bools.contains) && I.ho.all I.un.contains &&
   (sorts P).all (sortB P dc I) &&
   I.noFn.all (fun p => allCtors P p.1 fun c => (dc.ft P c p.2).all (noFnA I.noFn)) &&
@@ -328,7 +339,7 @@ def checkData (E : Bool → Id → Bool) (P : Program) (I : InvDecls) : Bool :=
     | .Constructor c _ _ =>
       match lookup_ctor (ctors P) c with
       | .Ok (.Constructor _ s fs) =>
-        (!E true s || (param_types fs).all (fieldB I.ho.contains I.bools.contains)) &&
+        (!E true s || (param_types fs).all (fieldB I.ho.contains I.bools.contains (invIn P I.bools.contains))) &&
           ((sort_equality P c).isNone || E true s)
       | _ => true
 
@@ -375,14 +386,15 @@ theorem checkInvs_bools : Bools P I.bools.contains := by
   simp only [checkInvs, Bool.and_eq_true] at h
   exact fun _ _ _ _ _ _ _ hf hl => bodiesB_ok h.1.1.1.1.1.2 hf hl
 
-theorem checkInvs_ho : Clean P true I.ho.contains := by
-  refine ⟨fun _ _ _ _ _ hl => (checkInvs_sort h hl).1, fun _ _ _ _ _ _ _ hf hl => ?_⟩
+theorem checkInvs_ho : Clean P true I.ho.contains (invIn P I.bools.contains) := by
+  refine ⟨fun _ _ _ _ _ hl => (checkInvs_sort h hl).1, fun _ _ _ _ _ _ _ hf hl => ?_,
+    fun _ => invIn_bool (checkInvs_bools h)⟩
   simp only [checkInvs, Bool.and_eq_true] at h
   exact bodiesB_ok h.1.1.1.1.1.1.1.2 hf hl
 
-theorem checkInvs_un : Clean P false I.un.contains := by
+theorem checkInvs_un : Clean P false I.un.contains (invIn P I.bools.contains) := by
   refine ⟨fun _ _ _ _ _ hl => checkInvs_sub h (checkInvs_sort h hl).1,
-    fun _ _ _ _ _ _ _ hf hl => ?_⟩
+    fun _ _ _ _ _ _ _ hf hl => ?_, fun e => by cases e⟩
   simp only [checkInvs, Bool.and_eq_true] at h
   exact bodiesB_ok h.1.1.1.1.1.1.2 hf hl
 
@@ -416,7 +428,7 @@ theorem checkInvs_taken {f : Id} (h1 : I.ho.contains f = true) (θ : List Ty) {v
 
 omit h hO in
 theorem propsB_ok {S B : Id → Bool} {Q : Ty → Bool} {l : List (Id × Nat)}
-    (h : propsB P S B Q l = true) : Props Q S B (depth l) P := by
+    (h : propsB P S B Q l = true) : Props Q S B (depth l) (invIn P B) P := by
   intro f g xs ps pt r b k hk hl
   simp only [depth, Option.map_eq_some_iff] at hk
   obtain ⟨⟨f', k'⟩, h1, rfl⟩ := hk
@@ -574,7 +586,7 @@ theorem checkData_ok {E : Bool → Id → Bool}
   simp only [checkData, Bool.and_eq_true, List.all_eq_true] at hP
   replace hP := hP.2
   have key : ∀ {c k s fs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
-      (E true s = true → ∀ t ∈ param_types fs, fieldB I.ho.contains I.bools.contains t = true) ∧
+      (E true s = true → ∀ t ∈ param_types fs, fieldB I.ho.contains I.bools.contains (invIn P I.bools.contains) t = true) ∧
         ((sort_equality P c).isNone = true ∨ E true s = true) := by
     intro c k s fs hk
     obtain ⟨h3, h4⟩ := lookup_ctor_spec hk

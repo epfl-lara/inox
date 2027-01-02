@@ -61,6 +61,11 @@ theorem keysOk_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (h
   cases k <;> simp [keyKindInf] at hk <;>
     simp [Quotient.KeysOk, Quotient.keyOkS, kindTy, shapeT, Quotient.finShape, h]
 
+/-- The shape of the type of a kind of `keyKindInf` has no `finShape`. -/
+theorem finShape_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} (hk : keyKindInf k = true) :
+    Quotient.finShape (shapeT (kindTy σ D k)) = none := by
+  cases k <;> simp [keyKindInf] at hk <;> simp [kindTy, shapeT, Quotient.finShape]
+
 theorem kindTys_map {σ : Id → Id} {D : Id → List Ty} : ∀ ks : List LK,
     kindTys σ D ks = ks.map (kindTy σ D)
   | [] => rfl
@@ -473,8 +478,9 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
-      (Quotient.keyCnt_of_keysOk (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1)))
+    exact Quotient.hasS_map_of_inf (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
+      (finShape_kindTy hk.2.2) (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2)
+      (ihd hk.1.2)
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk
@@ -594,7 +600,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr ch')
     (hcon : ConstructsTyped (classGraph O Ps ch A Ans) O Ps
       S.kinds Et (LSig.Builds S))
-    (hsig : QuotSig (classGraph O Ps ch A Ans) G
+    (hsig : QuotSig (O := O) (classGraph O Ps ch A Ans) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩
@@ -605,7 +611,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT)
     (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
       ftruth (classGraph O Ps ch A Ans) O Ps m
-        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) :
+        env p = .Ok true) (hqty : ∀ T, S.qtys T = none) (hip : ∀ c, S.invPred c = none) :
     Source (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, Dist O Ps⟩ CT :=
@@ -614,7 +620,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) (fun _ h => h) hcon)
     (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
-    hN hG (.inr fun _ => .rfl) hlem hhold (qtysOk_none hqty)
+    hN hG (.inr fun _ => .rfl) hlem hhold (qtysOk_none hqty) hip
 
 end
 

@@ -33,11 +33,6 @@ of them (`refsHold_of_reps`).
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
-theorem unRef_eq_stripRefs (T : Ty) : unRef T = stripRefs T := by
-  fun_induction unRef T with
-  | case1 x U p ih => rw [stripRefs, ih]
-  | case2 T h => cases T <;> first | rfl | exact absurd rfl (h _ _ _)
-
 section
 variable {K : CMap} {C : Codes} {CT : DCodes}
 
@@ -119,32 +114,6 @@ theorem vk_tuple_fields {k : LK} {vs vs' : List Value}
     | cases vk_data.mp h
     | exact nomatch h
 end
-
-/-- The value of a field at a position, of fields of their types, is of the type of the field there. -/
-theorem params_get_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {fs : List Param} {vs : List Value} {E : Env}, O.params_have_types P E vs fs = true →
-    ∀ {j : Nat} {f : Id} {F : Ty}, fs[j]? = some (.Param f F) →
-      ∃ a E', vs[j]? = some a ∧ env_types E' = env_types E ∧ O.has_type P E' a F = true
-  | [], _, _, _, _, _, _, h => by simp at h
-  | .Param g U :: fs, [], E, hp, _, _, _, _ => by
-    (rw [(hTW.so hO).params_have_types] at hp <;> try twf); simp at hp
-  | .Param g U :: fs, w :: vs, E, hp, j, f, F, hf => by
-    (rw [(hTW.so hO).params_have_types] at hp <;> try twf)
-    simp only [Bool.and_eq_true] at hp
-    cases j with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq, Param.Param.injEq] at hf
-      obtain ⟨-, rfl⟩ := hf
-      exact ⟨w, E, rfl, rfl, hp.1⟩
-    | succ j =>
-      simp only [List.getElem?_cons_succ] at hf
-      obtain ⟨a, E', h1, h2, h3⟩ := params_get_typed hO hTW hp.2 hf
-      exact ⟨a, E', by simpa using h1, by rw [h2, Inox.Simplified.env_types_bind], h3⟩
-
-/-- A value of a type is of the type without the refinements at its top. -/
-theorem has_type_unRef {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program} {E : Env} {v : Value}
-    {T : Ty} (h : O.has_type P E v T = true) : O.has_type P E v (unRef T) = true := by
-  rw [unRef_eq_stripRefs]; exact has_type_stripRefs hO hTW h
 
 /-- The constructor that `ctorOfQ` gives is the only one that `κ` matches with the constructor of the query. -/
 theorem ctorOfQ_spec {κ : List ((Id × Id) × Id)} {c' c : Id} (h : ctorOfQ κ c' = some c) :

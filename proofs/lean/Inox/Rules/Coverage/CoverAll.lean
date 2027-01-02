@@ -39,7 +39,7 @@ theorem follows_of_entailedQuick {r : TermSteps} {cx : Bool} {c : Thunk Refute.R
 
 theorem follows_of_cxCoversI {r : TermSteps} {c : Thunk Refute.RCache} {t : Term}
     (h : Inox.Justified.cxCoversI r c.get t = true) : follows r true c t = true := by
-  simp only [follows, h, Bool.true_and, Bool.or_true]
+  simp only [follows, h, Bool.true_and, Bool.or_true, Bool.true_or]
 
 /-! ## Exact characterization and composition for `coverFrom` / `coverAll` -/
 
@@ -262,7 +262,8 @@ theorem coverAllLast_coveredITX {r : TermSteps} {cx : Bool} {X X' : List SmtTerm
 theorem follows_mono_cx {r : TermSteps} {c : Thunk Refute.RCache} {t : Term}
     (h : follows r false c t = true) : follows r true c t = true := by
   simp only [follows, Bool.false_and, Bool.or_false] at h
-  exact follows_of_entailedFrom h
+  simpa only [follows, Bool.true_and, Bool.or_assoc] using Bool.or_eq_true_iff.mpr
+    ((Bool.or_eq_true_iff.mp h).imp id fun h => Bool.or_eq_true_iff.mpr (.inr h))
 
 theorem coverFrom_mono_cx {r : TermSteps} {N : Inox.Rules.NearTab} {cov : Term → Bool} :
     ∀ (ts : List Term) (c : Thunk Refute.RCache),

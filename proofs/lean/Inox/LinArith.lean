@@ -198,6 +198,20 @@ def diffL (x y : SmtTerm) : Option ℚ :=
     | _ => none
   else none
 
+/-- `diffL`, which reads the types of the terms only where what they are made of cancels out. -/
+def diffLazy (x y : SmtTerm) : Option ℚ :=
+  if isArith x || isArith y then
+    match addMul (-1) (lin y) (lin x) with
+    | ([], c) => if decide (__smtx_typeof (.lt x y) = .Bool) then some c else none
+    | _ => none
+  else none
+
+@[csimp] theorem diffL_eq_lazy : @diffL = @diffLazy := by
+  funext x y
+  unfold diffL diffLazy
+  cases isArith x || isArith y <;> cases decide (__smtx_typeof (.lt x y) = .Bool) <;> simp
+  split <;> rfl
+
 /-- Two values that are compared are integers, or reals, that differ by the number of `diffL`. -/
 theorem diffL_ok (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {x y : SmtTerm} {c : ℚ}
     (h : diffL x y = some c) :

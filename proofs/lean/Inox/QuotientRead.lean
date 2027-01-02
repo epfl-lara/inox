@@ -32,7 +32,8 @@ one, as the clause of the instance of the read says: `(=> b (= v r))`. The symbo
 
 The result of a call of a function is read as the representation that the call builds, by a function of
 its own that the table marks with `call-representation`. The body of that function is the one of the
-function, with the representations that it builds in the place of their classes.
+function, with the representations that it builds in the place of their classes. Where the body reads the
+representation of the result of another such call, that is the one that its own function gives.
 
 The proofs hold of any reading of the certificate, so that nothing relies on this one.
 -/
@@ -63,6 +64,12 @@ structure QuotientSyms where
   /-- the symbols that the solver compares with representations rather than with their classes: those of the
   classes that it chooses itself (`quotientTies`) -/
   ties : List Sexp := []
+  /-- the sorts whose classes no function of the script gives, as it builds none, with the name of the function of
+  the checker that does (`className`) -/
+  added : List (Sexp × String) := []
+
+/-- The name of the function of the checker that gives the classes of the values of the sort `s` of the script. -/
+def className (s : String) : String := "inox.class." ++ s
 
 /-- The quotients of the table of the symbols of the solver. -/
 def quotientSyms (certificate : Sexp) : QuotientSyms :=
@@ -70,6 +77,17 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
   let classes := rows.filterMap fun
     | .expr [.atom g, .atom "quotient-class", _, T] => some (T, g)
     | _ => none
+  let equalities := (Input.sectionOf certificate "source-definitions").filterMap fun
+    | .expr [.atom "datatype-equality", .atom s, _] => some s
+    | _ => none
+  let added := rows.filterMap fun
+    | .expr [.atom s, .atom "sort", _, T] =>
+      let head := match T with
+        | .atom t | .expr (.atom t :: _) => t
+        | _ => ""
+      if equalities.contains head && (classes.lookup T).isNone then some (T, s) else none
+    | _ => none
+  let classes := classes ++ added.map fun (T, s) => (T, className s)
   { ctors := rows.filterMap fun
       | .expr [.atom c, .atom "constructor", _, _, T] => (classes.lookup T).map (c, ·)
       | _ => none
@@ -91,7 +109,8 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
       | .expr (.atom "symbols" :: ss) => ss.filterMap fun
         | .expr (.atom x :: .atom "variable" :: _) => some x
         | _ => none
-      | _ => [] }
+      | _ => []
+    added := added.map fun (_, s) => (.atom s, className s) }
 
 /-- The function that gives the class of the constructions with the head `h`. -/
 def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
@@ -200,20 +219,68 @@ def QuotientSyms.wrapAll (Q : QuotientSyms) (inClass : Bool) : List Sexp → Lis
   | e :: es => Q.wrap inClass e :: Q.wrapAll inClass es
 end
 
-/-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one.
-The solver reads the value of another branch, such as that of a call, as itself. -/
-def QuotientSyms.built (Q : QuotientSyms) : Nat → Sexp → Sexp
-  | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built n a, Q.built n b]
-  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built n b]
-  | _, e => Q.wrap true e
+/-- The head `h` is that of a constructor of a datatype of the script. -/
+def QuotientSyms.isCtor (Q : QuotientSyms) : Sexp → Bool
+  | .atom c | .expr [.atom "as", .atom c, _] => Q.datas.any fun (_, cs) => cs.any (·.1 == c)
+  | _ => false
+
+/-- `e` is built of constructors and constants alone, with none of the variables `bound`. -/
+def QuotientSyms.closed (Q : QuotientSyms) (bound : List String) : Sexp → Bool
+  | .atom a => !bound.contains a
+  | .expr [.atom "as", .atom a, _] => !bound.contains a
+  | .expr (h :: as) => Q.isCtor h && closedAll as
+  | .expr [] => true
+where
+  closedAll : List Sexp → Bool
+    | [] => true
+    | e :: es => Q.closed bound e && closedAll es
+
+/-- The variables that the bindings `bs` of a `let` bind to other than closed values, with the variables `bound`. -/
+def QuotientSyms.openNames (Q : QuotientSyms) (bound : List String) : Sexp → List String
+  | .expr bs => bs.filterMap fun
+    | .expr [.atom x, v] => if Q.closed bound v then none else some x
+    | _ => none
+  | _ => []
+
+/-- `wrap` of `e`, but for the representations that its value is built from in the branches that build one, of the
+variables `bound`. The solver reads the value of another branch, such as that of a call, as itself, and so that of a
+construction without variables, which is the same value wherever it is built. The invariant that the function assumes
+of a value that it builds isn't one of its representation. -/
+def QuotientSyms.built (Q : QuotientSyms) (bound : List String) : Nat → Sexp → Sexp
+  | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built bound n a, Q.built bound n b]
+  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built (Q.openNames bound bs ++ bound) n b]
+  | n + 1, .expr [.atom "assume", .expr [.atom i, .expr (h :: as)], b] =>
+    let u := Sexp.expr (h :: as)
+    if u == b && (Q.classOf h).isSome then Q.built bound n b
+    else Q.wrap true (.expr [.atom "assume", .expr [.atom i, u], b])
+  | _, e => match e with
+    | .expr (h :: _ :: _) => if (Q.classOf h).isSome && Q.closed bound e then Q.wrap false e else Q.wrap true e
+    | _ => Q.wrap true e
+
+mutual
+/-- `e` with the representations of the results of calls, for the functions `calls`, where it selects those of the results. -/
+def innerReps (sels : List String) (calls : List (String × String)) : Sexp → Sexp
+  | .expr [.atom s, .expr (.atom f :: as)] => match sels.contains s, calls.lookup f with
+    | true, some g => .expr [.atom s, .expr (.atom g :: innerRepsAll sels calls as)]
+    | _, _ => .expr [.atom s, .expr (.atom f :: innerRepsAll sels calls as)]
+  | .expr es => .expr (innerRepsAll sels calls es)
+  | e => e
+/-- `innerReps` of each expression. -/
+def innerRepsAll (sels : List String) (calls : List (String × String)) : List Sexp → List Sexp
+  | [] => []
+  | e :: es => innerReps sels calls e :: innerRepsAll sels calls es
+end
 
 /-- The equations of the functions of the representations of the results of calls, from those of the
-functions. The representation of a result of a function of `whole` is the result itself. -/
+functions, which read the representations of inner results as those functions give them. The representation of a
+result of a function of `whole` is the result itself. -/
 def QuotientSyms.callEquations (Q : QuotientSyms) (whole : List String) (sources : List Sexp) : List Sexp :=
   sources.filterMap fun
     | .expr [.atom "=", .expr (.atom f :: xs), body] => (Q.calls.lookup f).map fun g =>
       .expr [.atom "=", .expr (.atom g :: xs),
-        if whole.contains f then .expr (.atom f :: xs) else Q.built 1000 body]
+        if whole.contains f then .expr (.atom f :: xs) else
+          innerReps (Q.sorts.flatMap fun S => ((Q.datas.lookup S).getD []).flatMap fun c => c.2.map Prod.fst)
+            (Q.calls.filter fun p => !whole.contains p.1) (Q.built (xs.filterMap fun | .atom x => some x | _ => none) 1000 body)]
     | _ => none
 
 /-- The symbols of the script of the sorts of quotients. -/
@@ -254,7 +321,7 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
     | _ => false
   let only := fun (rs : List (Sexp × Sexp)) =>
     rs.filter fun (v, r) => rs.all fun (v', r') => v' != v || r' == r
-  only built ++ only ofCall
+  only ofCall ++ only built
 
 /-- The symbols that the rules define by `f`, each by the first that does, where neither an instance makes
 nor the certificate defines them. -/
@@ -278,15 +345,17 @@ def quotientClassDefs (Q : QuotientSyms) (checked : Checked) : List (List (Sexp 
 /-- The symbols of classes that the solver chooses, for each rule, with the class that they are: an instance
 says that the symbol `v`, which nothing else constrains, is the class `u`, by its clause
 `(= b (and c (= v u)))`, where `u` is a symbol or a call, and that it is the representation that `u` is
-built from, or equivalent to it. -/
+built from, or equivalent to it. The counterexamples of quantifiers are none of these, as something else says what they
+are. -/
 def quotientTies (Q : QuotientSyms) (checked : Checked) : List (List (Sexp × Sexp)) :=
+  let chosen := checked.skolems.flatten
   let vars := quotientVars Q checked
   firstDefs checked fun _ c => match c with
     | .expr [.atom "=", _, .expr [.atom "and", _, .expr [.atom "=", .atom v, u]]] =>
       let built := match u with
         | .expr (h :: _) => (Q.classOf h).isSome
         | _ => false
-      if vars.contains (.atom v) && !built && !Q.inputs.contains v then some (.atom v, u) else none
+      if vars.contains (.atom v) && !built && !Q.inputs.contains v && !chosen.contains (.atom v) then some (.atom v, u) else none
     | _ => none
 
 /-- The definitions of `d` with the sorts of their parameters: `f ((x S) ..) R body` and
@@ -352,9 +421,11 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   let ties := (quotientTies Q checked).map (·.filter fun p => !named.contains p.1)
   let Q := { Q with ties := ties.flatten.map Prod.fst }
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
+  -- the equations that say that the representations of calls are the calls are not those of this reading
+  let sources := checked.sources.filter fun e => (sourceHead e).all fun f => Q.calls.all (·.2 != f)
   { checked with
     expressions := Q.wrapAll false checked.expressions
-    sources := Q.wrapAll false checked.sources ++ Q.callEquations (quotientWhole Q checked) checked.sources
+    sources := Q.wrapAll false sources ++ Q.callEquations (quotientWhole Q checked) sources
     lambdaSources := Q.wrapAll false checked.lambdaSources
     defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] ++ ties.getD i [] }
 
@@ -362,6 +433,8 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=
   let Q := (quotientSyms certificate).withDatas certificate checked.script
   if Q.ctors.isEmpty then checked else
+  let checked := { checked with
+    script := checked.script ++ Q.added.map fun (S, g) => .expr [.atom "declare-fun", .atom g, .expr [S], S] }
   let eqs := quotientEquations certificate checked
   let read := quotientReadWith Q { checked with
     sources := checked.sources ++ eqs.map (·.1)

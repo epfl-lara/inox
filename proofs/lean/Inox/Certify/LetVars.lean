@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.LamInner
 public import Inox.Certify.OwnVars
+public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLets
 import all Inox.Semantics
 import all Cpc.Logos
@@ -105,11 +106,11 @@ def definedConsts (r : TermSteps) : List (Term × Term) :=
     | .define c t | .defineGuarded c _ t | .defineGuardedR c _ t => some (c, t)
     | _ => none
 
-/-- The steps `r` that define none of the constants that `named` says: the clauses of the script that defined these
-are facts, and other definitions, which the steps chose, are gone. -/
+/-- The steps `r` that define none of the constants that `named` says, nor choose them as counterexamples of a
+quantifier: the clauses of the script that did so are facts, and other definitions, which the steps chose, are gone. -/
 def withFree (r : TermSteps) (named : Term → Bool) : TermSteps :=
   let (gone, fresh) := r.fresh.partition fun
-    | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ => named c
+    | .define c _ | .defineGuarded c _ _ | .defineGuardedR c _ _ | .skolem c _ _ => named c
     | _ => false
   { r with fresh, facts := r.facts ++ (gone.flatMap (·.clauses)).filter r.assums.contains }
 
@@ -136,14 +137,43 @@ theorem withVars_same (r : TermSteps) (cs : List Term) :
   extract_lets names new es
   split <;> exact ⟨rfl, rfl⟩
 
+/-- The variables among `ys` whose constants no step of `r` defines (`definedIds`): `withVars` would drop the definitions. -/
+def undefinedOf (r : TermSteps) (ys : List Id) : List Id :=
+  if ys.isEmpty then [] else
+  let defined := definedIds r
+  ys.filter (!defined.contains ·)
+
+/-- The steps `r` whose query has the constants that the variables `ys` stand for (`withVars`). -/
+def withNamed (r : TermSteps) (ys : List Id) : TermSteps :=
+  if ys.isEmpty then r else withVars r (constsNamed r ys)
+
+theorem withNamed_same (r : TermSteps) (ys : List Id) :
+    (withNamed r ys).assums = r.assums ∧ (withNamed r ys).trusted = r.trusted := by
+  unfold withNamed
+  split
+  · exact ⟨rfl, rfl⟩
+  · exact withVars_same r _
+
+/-- The function values that the facts of `r` mention and that neither its query nor its steps say anything of, by the types
+`tys` of the solver's variables: those that the solver makes up for the parameters of quantifiers over functions, such as
+the one that it takes the instance of an assumption at. -/
+def openFns (r : TermSteps) (tys : List (Id × Ty)) : List Term :=
+  let fns := tys.filter fun p => isFnTy p.2
+  if fns.isEmpty then [] else
+  let said := addClauseNames (addClauseNames {} r.base) (r.fresh.map (·.const))
+  (r.facts.foldl constTerms []).filter fun c => match asConst (__eo_to_smt c) with
+    | some (s, _) => !said.contains s && fns.any (·.1 == idOf s)
+    | none => false
+
 /-- The lambdas of `e` that no other lambda of `e` is around, `n` deep. Those that mention the variables of lets around them are
-given under these lets, whose code the link has, and with the values of the lets. -/
+given under these lets, whose code the link has, and with the values of the lets. Quantifiers are given as lambdas of
+their variables: the solver compares the lambdas in their bodies where it takes instances of them. -/
 def openLams : Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e =>
     let all (es : List Expr) : List Expr := es.flatMap (openLams n)
     match e with
-    | .Lambda ps b => [.Lambda ps b]
+    | .Lambda ps b | .Forall ps b => [.Lambda ps b]
     | .Let x a b => openLams n a ++ (openLams n b).flatMap fun l =>
         if occurs_free x l then .Let x a l :: (substExOpt [(x, a)] l).toList else [l]
     | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => openLams n a

@@ -209,15 +209,30 @@ def quotCallsOf (r : TermSteps) (qs : List ClassSig) : List SmtTerm → List (Sm
   let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
   fun C => (C.filter ok).map (.Boolean true, ·)
 
+/-- The calls of the equivalences of the quotients `ks` between two constructions whose classes are among the terms
+`ts`: the clauses of the quotients (`quotClausesOf`) compare these classes by them, also where the steps don't. -/
+def builtEqvs (D : List Data) (ks : List (ClassSig × ClassShape)) (ts : List SmtTerm) : List SmtTerm :=
+  ks.flatMap fun (_, k) => if !k.hasF then [] else
+    let as := (ts.filterMap fun t => match t with
+      | .Apply h a => if decide (h = ClassShape.head D k.sg) then
+          let b := k.rep D a
+          if decide (b = k.sel a) then none else some b
+        else none
+      | _ => none).eraseDups
+    as.flatMap fun a => as.filterMap fun b => if decide (a = b) then none else some (k.eqv D a b)
+
 /-- The calls of the class functions and of the equivalences of the quotients `qs` in the steps of
-`r`, and in the bodies of the functions that these call. -/
+`r`, those between its constructions (`builtEqvs`), and those in the bodies of the functions that these call. -/
 def quotCalls (r : TermSteps) (qs : List ClassSig) : List (SmtTerm × SmtTerm) :=
   let ks := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map (q, ·)
   let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
   let D := dataOf r
   let es := funEqs r
-  let keep := fun c => (Inox.Joined.defEqIn es D c).isSome || ok c
-  quotCallsOf r qs (Inox.Joined.bodyCands (Inox.Joined.srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
+  -- the signatures of the equations, computed once (`defEqT_eq`, `srcCallsT_eq`)
+  let T := Inox.Joined.defTab es D
+  let keep := fun c => (Inox.Joined.defEqT T c).isSome || ok c
+  quotCallsOf r qs (Inox.Joined.bodyCands (Inox.Joined.srcCallsT (Inox.Joined.srcTab es D)) keep 2
+    ((Inox.Rules.clauseCalls r keep).map Prod.snd ++ builtEqvs D ks (stepSubterms r)).eraseDups)
 
 /-! ## The clauses hold -/
 

@@ -170,6 +170,47 @@ theorem free_distinct_ev : ∀ {xs ys : List Value}, equiv_values xs ys = true �
       ((Equivalent.contains_function_eqv h.1).trans f1) ((Equivalent.contains_function_eqv e).trans f2)
     exact ⟨n, by rw [← Equivalent.value_eq_eq hR e h.1]; exact hn⟩
 
+omit hR in
+mutual
+/-- Equivalent values are of the same types. -/
+theorem typed_ev {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {t : Ty} {v w : Value}, ValueCount.Typed ss cs t v → equiv_value v w = true →
+      ValueCount.Typed ss cs t w
+  | t, v, w, .prim ht hv, hw => by
+    have e : w = v := by
+      have h := (Equivalent.eqv_iff _ _).1 hw
+      cases v <;> first | exact h | (exfalso; cases t <;> simp [prim_has_type] at hv)
+    subst e; exact .prim ht hv
+  | _, _, w, .tuple hl, hw => by
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    exact .tuple (typedL_ev hl h)
+  | _, _, w, .set hx, hw => by
+    obtain ⟨u, ys, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx', e⟩ := (values_at h).2 i y hi
+    exact typed_ev (hx x (List.mem_of_getElem? hx')) e
+  | _, _, w, .map hc hk hv hd, hw => by
+    obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd'⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .map (fun c => by rw [← ek]; exact hc c) (fun x y m => ?_) (fun x y m => ?_) (typed_ev hd hd')
+    · obtain ⟨k', v', m', e1, -⟩ := map_ev_mem h x y m
+      exact typed_ev (hk k' v' m') e1
+    · obtain ⟨k', v', m', -, e2⟩ := map_ev_mem h x y m
+      exact typed_ev (hv k' v' m') e2
+  | _, _, w, .adt h1 h2 h3, hw => by
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    exact .adt h1 h2 (typedL_ev h3 h)
+theorem typedL_ev {ss : List ADTSort} {cs : List Constructor} :
+    ∀ {ts : List Ty} {vs ws : List Value}, ValueCount.TypedL ss cs ts vs → equiv_values vs ws = true →
+      ValueCount.TypedL ss cs ts ws
+  | _, _, [], .nil, _ => .nil
+  | _, _, _ :: _, .nil, e => by simp at e
+  | _, _, [], .cons _ _, e => by simp at e
+  | _, _, _ :: _, .cons h hs, e => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at e
+    exact .cons (typed_ev h e.1) (typedL_ev hs e.2)
+end
+
 /-- Equivalent values have the same shapes. -/
 theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape}
     {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
@@ -197,13 +238,16 @@ theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)
     refine .bag (fun y n hy => ?_) (distinct_ev hR (bag_elems_ev h) hd)
     obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
     exact ih x n hx e
-  | map _ _ _ ik ih1 ih2 ih3 =>
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 =>
     obtain ⟨k2, t2, ys, e, rfl, ek, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd) ((keyCnt_congr ek).1 ik)
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd) ((countIs_congr ek).1 i1) hC
+      (fun k v hm => ?_)
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
       exact ih1 k' v' m e1
     · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
       exact ih2 k' v' m e2
+    · obtain ⟨k', v', m, e1, -⟩ := map_ev_mem h k v hm
+      exact (tx k' v' m).imp id fun t => typed_ev t e1
   | adt h0 h1 h2 hl _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨h3, h4⟩ := values_at h

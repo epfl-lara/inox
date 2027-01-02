@@ -164,7 +164,7 @@ theorem construct_agree (h : O.AgreeTo O' n)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     construct O P false n env c tps vs = construct O' P false n env c tps vs := by
   rw [construct, construct]
-  simp only [h.resolve_all, call_agree hpred]
+  simp only [h.resolve_all, call_agree hpred, Bool.false_eq_true, dite_false]
 
 theorem eval_list_agree : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval O P false n env e = eval O' P false n env e) →
     ∀ env, eval_list O P false n env es = eval_list O' P false n env es

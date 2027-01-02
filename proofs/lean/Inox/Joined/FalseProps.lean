@@ -160,7 +160,7 @@ def LetCtx.bind (S : LSig) (c : LetCtx) (x : Id) (v : Expr) : Option LetCtx :=
 /-- The contexts of `plowP` that bindings extend, for a query of the datatypes `D`, the signatures
 `Sq` and the variables `Γt`. -/
 def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : PCtx LetCtx :=
-  ⟨LetCtx.Γ, LetCtx.bind S, fun e => Inox.Bridge.boolTyE (tyE D Sq Γt e)⟩
+  ⟨LetCtx.Γ, LetCtx.bind S, fun e => Inox.Bridge.boolTyE (tyE D Sq Γt e), hasFnEq D Sq Γt⟩
 
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them

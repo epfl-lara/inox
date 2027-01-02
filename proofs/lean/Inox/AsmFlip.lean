@@ -244,6 +244,7 @@ macro "ok_auto" : tactic => `(tactic| repeat' (first
   | exact ok_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact ok_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | rw [fconstructA, fconstructA]
+  | exact ok_assume hA (OkTo.refl _)
   | ok_same
   | split))
 

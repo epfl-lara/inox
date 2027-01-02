@@ -206,11 +206,11 @@ theorem cclsH_per {H : Ty → Bool} : Full.Per (CClsH O P H) :=
 
 theorem csameH_per {H : Ty → Bool} : Full.Per (CSameH O P H) := ⟨.symm, .trans⟩
 
-theorem cclsH_self {H : Ty → Bool} {T : Ty} {v : Value} :
+theorem cclsH_self [EvalAdmits (.admitted O P) P] {H : Ty → Bool} {T : Ty} {v : Value} :
     CClsH O P H T v v ↔ erase T = T ∧ SelfT O P T v :=
   ⟨fun h => ⟨h.1, (csameH_self h.2).1⟩, fun h => ⟨h.1, .step (cstep_cstepH (cstep_self h.2))⟩⟩
 
-theorem cclsH_uniq (hO : O.SoundRest) {H : Ty → Bool} {T T' : Ty} {v : Value}
+theorem cclsH_uniq [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) {H : Ty → Bool} {T T' : Ty} {v : Value}
     (h : CClsH O P H T v v) (h' : CClsH O P H T' v v) : T = T' :=
   ccls_uniq hO (ccls_self.2 (cclsH_self.1 h)) (ccls_self.2 (cclsH_self.1 h'))
 
@@ -246,7 +246,7 @@ theorem chainCodeH_full {H : Ty → Bool} {T : Ty} (hT : erase T = T) (v : Value
   exact ite_eq_left hT
 
 /-- Values of a type that have one code, taken at any types, are of one class of their type. -/
-theorem chainCodeH_inv (hO : O.SoundRest) {H : Ty → Bool} {T T' A : Ty} {v w : Value}
+theorem chainCodeH_inv [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) {H : Ty → Bool} {T T' A : Ty} {v w : Value}
     (hT : erase T = T) (hT' : erase T' = T') (hA : erase A = A)
     (h : chainCodeH O P H T v = chainCodeH O P H T' w) (hv : SelfT O P A v) (hw : SelfT O P A w) :
     CSameH O P H A v w := by
@@ -320,7 +320,7 @@ theorem classCdH_none {cd : Ty → Value → Int} :
   rw [classCodesH_none]
 
 /-- The codes by the classes of `CSameH`, at the erased type. -/
-theorem classCdH_chain (hO : O.SoundRest) {H : Ty → Bool} :
+theorem classCdH_chain [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) {H : Ty → Bool} :
     ClassCdH O P H (fun T => chainCodeH O P H (erase T)) := by
   refine ⟨⟨fun h => chainCodeH_inv hO (erase_erase _) (erase_erase _) (erase_erase _) h,
     fun {T T' A u w} h hw hA => ?_, fun {A} hf hi j => ?_⟩, _, rfl,

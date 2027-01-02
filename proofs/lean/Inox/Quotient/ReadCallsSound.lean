@@ -66,7 +66,8 @@ noncomputable def _root_.Inox.Joined.InputRead.readNames (R : InputRead) : ReadN
 have the same one or are named twice. -/
 def readNamesOk (R : InputRead) (N : ReadNames) : Bool :=
   N.all (fun (_, r) => !(R.funs.map funName).contains r) &&
-    decide (N.map Prod.snd).Nodup && decide (N.map Prod.fst).Nodup
+    decide (N.map Prod.snd).Nodup && decide (N.map Prod.fst).Nodup &&
+    Inox.Joined.invsBool (R.funs.map (rwFun N) ++ N.map fun (sel, r) => readDef R.ctors sel r) R.sorts
 
 /-- The input is in the first-order fragment of the rewriting: the bodies of its functions and the
 conjuncts of its query are of `rdE`, its declared types have no refinements, and its variables and
@@ -76,7 +77,8 @@ def rdInputOk (R : InputRead) : Bool :=
     R.query.all rdE &&
     R.vars.all (fun (x, T) => noRef T && dataTy (R.tyOf x T)) &&
     R.funTys.all (fun (_, T) => noRef T) &&
-    R.ctors.all (fun | .Constructor _ _ fs => noRefPs fs && dataPs fs)
+    R.ctors.all (fun | .Constructor _ _ fs => noRefPs fs && dataPs fs) &&
+    Inox.Joined.invsBool R.funs R.sorts
 
 theorem propForm_of_rdE : ∀ {e : Expr}, rdE e = true → Inox.FMono.propForm e = false := by
   intro e h
@@ -121,7 +123,7 @@ theorem rdInputOk_spec (h : rdInputOk R = true) :
     (∀ p ∈ R.funTys, noRef p.2 = true) ∧
     (∀ c ∈ R.ctors, match c with | .Constructor _ _ fs => noRefPs fs = true ∧ dataPs fs = true) := by
   simp only [rdInputOk, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, -⟩ := h
   refine ⟨h1, h2, fun p hp => ?_, h4, fun c hc => ?_⟩
   · exact h3 p hp
   · obtain ⟨_, _, fs⟩ := c
@@ -162,7 +164,7 @@ theorem readCalls_program (h : rdInputOk R = true) :
 theorem readCalls_rwFuns (hN : readNamesOk R N = true) :
     RwFuns N R.funs (R.funs.map (rwFun N) ++ N.map fun (sel, r) => readDef R.ctors sel r) := by
   simp only [readNamesOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hN
-  obtain ⟨⟨hf, hn⟩, _⟩ := hN
+  obtain ⟨⟨⟨hf, hn⟩, _⟩, _⟩ := hN
   refine ⟨fun f d h => lookup_fun_map_rw N _ h, fun sel r hl => ?_⟩
   have hm := mem_of_lookup hl
   have hfr : (R.funs.map funName).contains r = false := by
@@ -170,12 +172,15 @@ theorem readCalls_rwFuns (hN : readNamesOk R N = true) :
   rw [lookup_fun_map_none N _ hfr, lookup_fun_reads R.ctors hn hm]
   exact ⟨r, [], readParam, _, _, rfl⟩
 
-theorem readCalls_bodies (hR : rdInputOk R = true) :
+theorem readCalls_bodies (hR : rdInputOk R = true) (hN : readNamesOk R N = true) :
     RdBodies (.Program (R.funs.map (rwFun N) ++ N.map fun (sel, r) => readDef R.ctors sel r)
       R.ctors R.sorts (R.interps.map (rwInterp N))
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions)) := by
-  intro f g tps ps pts r b hl
+  refine ⟨fun f g tps ps pts r b hl => ?_, fun s s' tps i eq hs => ?_⟩
+  rotate_left
+  · simp only [readNamesOk, Bool.and_eq_true] at hN
+    exact Inox.Joined.invsBool_lookup hN.2 hs
   have hm := Inox.Bridge.lookup_fun_mem hl
   rcases List.mem_append.mp hm with hm | hm
   · obtain ⟨⟨g0, tps0, ps0, pts0, r0, b0⟩, hd, e⟩ := List.mem_map.mp hm
@@ -188,8 +193,10 @@ theorem readCalls_bodies (hR : rdInputOk R = true) :
     simp [rdE]
 
 theorem bodies_of (hR : rdInputOk R = true) : RdBodies R.program := by
-  intro f g tps ps pts r b hl
-  exact (rdInputOk_spec hR).1 _ (Inox.Bridge.lookup_fun_mem hl)
+  refine ⟨fun f g tps ps pts r b hl => (rdInputOk_spec hR).1 _ (Inox.Bridge.lookup_fun_mem hl),
+    fun s s' tps i eq hs => ?_⟩
+  simp only [rdInputOk, Bool.and_eq_true] at hR
+  exact Inox.Joined.invsBool_lookup hR.2 hs
 
 theorem dataCtors_of (hR : rdInputOk R = true) : DataCtors R.ctors := by
   intro c c' s fs hl
@@ -205,7 +212,7 @@ theorem readCalls_solution {O : Oracle} {vs : List Value} (hO : O.Sound)
   have hB : RdBodies (.Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions)) := bodies_of hR
-  have hB' := readCalls_bodies (N := N) hR
+  have hB' := readCalls_bodies (N := N) hR hN
   have hX := readCalls_rwFuns hN
   have hC := dataCtors_of hR
   have hQ : Inox.QaFree.QaProg (fun _ => true) R.program := qaProg_of hB
@@ -278,7 +285,7 @@ theorem readCalls_readFn (hN : readNamesOk R N = true) (hR : rdInputOk R = true)
     (hm : (sel, r) ∈ N) (hrep : IsRep (R.readCalls N).program sel) :
     readFn (R.readCalls N).program r = some sel := by
   simp only [readNamesOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hN
-  obtain ⟨⟨hf, hn⟩, _⟩ := hN
+  obtain ⟨⟨⟨hf, hn⟩, _⟩, _⟩ := hN
   have hfr : (R.funs.map funName).contains r = false := by
     have := hf _ hm; simpa using this
   rw [readCalls_program hR] at hrep ⊢

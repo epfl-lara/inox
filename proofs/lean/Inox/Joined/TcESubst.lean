@@ -446,6 +446,13 @@ def GTSig (P : Program) (S : USig) (GT : List (Callee × List Ty × List Ty × T
     | .UninterpretedFun f => (S f).1.length = q.2.1.length ∧
         erase_all q.2.2.1 = erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip q.2.1).lookup x)) ∧
           erase q.2.2.2 = erase (esubst (fun x => ((S f).1.zip q.2.1).lookup x) (S f).2.2)
+    | .Assumption .. => q.2.2 = ([], .BooleanType)
+
+theorem GTSig.asm {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTSig P S GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {p : Expr}
+    {σ Γ : List (Id × Ty)} (hk : q.1 = .Assumption p σ Γ) : q.2.2 = ([], .BooleanType) := by
+  have := h q hq
+  rwa [hk] at this
 
 theorem GTSig.fn {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : GTSig P S GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id}
@@ -496,7 +503,7 @@ theorem erases_esubst_zip (xs : List Id) (us pts : List Ty) :
 theorem GTOk.sig {P : Program} {S : USig} (hS : SigsOk P S)
     {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT) : GTSig P S GT := by
   intro q hq
-  rcases hk : q.1 with g | f <;> simp only
+  rcases hk : q.1 with g | f | _ <;> simp only
   · obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨h1, h2, -, h3⟩, -⟩ := h.fn hq hk
     exact ⟨nm, tparams, ids, pts, r, body, hl, h3, h1, h2⟩
   · obtain ⟨-, f', us, ps, pts, r, body, hl, -, ⟨h1, h2⟩, -⟩ := h.unint hq hk
@@ -505,6 +512,10 @@ theorem GTOk.sig {P : Program} {S : USig} (hS : SigsOk P S)
     refine ⟨by rw [e0, erase_all_len], ?_, ?_⟩
     · rw [h1, e1, ← erases_esubst_zip]
     · rw [h2, e2, esubst, esubst, ← erase_tsubst_zip]
+  · obtain ⟨k, tps, Ts, U⟩ := q
+    subst hk
+    obtain ⟨⟨-, rfl, rfl⟩, -⟩ := h _ hq
+    rfl
 
 theorem findK_spec {GT : List (Callee × List Ty × List Ty × Ty)} {k : Callee} {K : List Ty}
     {r : List Ty × Ty} (h : findK GT k K = some r) :
@@ -826,8 +837,8 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → B
     rfin
   | .Lambda ps b, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
-    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
-    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 h
+    obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h0)
+    obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 (ite_none_some h)
     rw [ann_map] at hb
     obtain rfl := tcE_rel hGT0 hGT hO b _ _ B0 B (by ops) (hC.zip_append _ _) hb0 hb
     rw [img_fun, ann_map]

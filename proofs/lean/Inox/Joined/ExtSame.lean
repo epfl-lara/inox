@@ -40,8 +40,8 @@ def HasQ (O : Oracle) (P : Program) (qa : Question → Bool) (f : Value) (xs : L
 
 /-! ## The values -/
 
-/-- The values `v` and `w` are the same, up to the results of the functions in them, `n` deep, with any answers to
-the questions about assumptions. Functions have such results at all arguments of type-checked closures. -/
+/-- The values `v` and `w` are the same, up to the results of the functions in them, `n` deep, with any consistent
+answers to the questions about assumptions. Functions have such results at all arguments of type-checked closures. -/
 def SameUpTo (O : Oracle) (P : Program) : Nat → Value → Value → Prop
   | 0, v, w => v = w
   | n + 1, v, w => v = w ∨
@@ -51,7 +51,7 @@ def SameUpTo (O : Oracle) (P : Program) : Nat → Value → Value → Prop
     ∃ ps b e ps' b' e', v = .ClosureV ps b e ∧ w = .ClosureV ps' b' e' ∧
       erase_all (O.resolve_all (env_types e') (param_types ps')) =
         erase_all (O.resolve_all (env_types e) (param_types ps)) ∧
-      ∀ (qa : Question → Bool) (xs : List Value),
+      ∀ (qa : Question → Bool), O.ConsistentC qa → ∀ xs : List Value,
         TCWL O P (erase_all (O.resolve_all (env_types e) (param_types ps))) xs →
         (∀ m r, apply (O.withAnswers qa) P true m v xs = .Ok r →
           ∃ k r', apply (O.withAnswers qa) P true k w xs = .Ok r' ∧ SameUpTo O P n r r') ∧
@@ -69,9 +69,9 @@ theorem sameN_succ : ∀ {n : Nat} {v w : Value}, SameUpTo O P n v w → SameUpT
     · exact .inl h
     · exact .inr (.inl ⟨xs, ys, h1, h2, h.imp fun _ _ => sameN_succ⟩)
     · exact .inr (.inr (.inl ⟨c, tps, xs, ys, h1, h2, h3, h.imp fun _ _ => sameN_succ⟩))
-    · refine .inr (.inr (.inr ⟨ps, b, e, ps', b', e', h1, h2, h3, fun qa xs hx => ⟨fun m r hr => ?_, fun m r hr => ?_⟩⟩))
-      · obtain ⟨k, r', hk, hs⟩ := (h qa xs hx).1 m r hr; exact ⟨k, r', hk, sameN_succ hs⟩
-      · obtain ⟨k, r', hk, hs⟩ := (h qa xs hx).2 m r hr; exact ⟨k, r', hk, sameN_succ hs⟩
+    · refine .inr (.inr (.inr ⟨ps, b, e, ps', b', e', h1, h2, h3, fun qa hqa xs hx => ⟨fun m r hr => ?_, fun m r hr => ?_⟩⟩))
+      · obtain ⟨k, r', hk, hs⟩ := (h qa hqa xs hx).1 m r hr; exact ⟨k, r', hk, sameN_succ hs⟩
+      · obtain ⟨k, r', hk, hs⟩ := (h qa hqa xs hx).2 m r hr; exact ⟨k, r', hk, sameN_succ hs⟩
 
 theorem sameN_mono {n m : Nat} (h : n ≤ m) {v w : Value} (hs : SameUpTo O P n v w) : SameUpTo O P m v w := by
   induction h with
@@ -90,15 +90,15 @@ theorem sameN_symm : ∀ {n : Nat} {v w : Value}, SameUpTo O P n v w → SameUpT
     · exact .inl h.symm
     · exact .inr (.inl ⟨ys, xs, h2, h1, forall2_symm (fun _ _ => sameN_symm) h⟩)
     · exact .inr (.inr (.inl ⟨c, tps, ys, xs, h2, h1, h3, forall2_symm (fun _ _ => sameN_symm) h⟩))
-    · refine .inr (.inr (.inr ⟨ps', b', e', ps, b, e, h2, h1, h3.symm, fun qa xs hx => ?_⟩))
-      have h := h qa xs (h3 ▸ hx)
+    · refine .inr (.inr (.inr ⟨ps', b', e', ps, b, e, h2, h1, h3.symm, fun qa hqa xs hx => ?_⟩))
+      have h := h qa hqa xs (h3 ▸ hx)
       refine ⟨fun m r hr => ?_, fun m r hr => ?_⟩
       · obtain ⟨k, r', hk, hs⟩ := h.2 m r hr; exact ⟨k, r', hk, sameN_symm hs⟩
       · obtain ⟨k, r', hk, hs⟩ := h.1 m r hr; exact ⟨k, r', hk, sameN_symm hs⟩
 
 /-- What `SameUpTo` says of closures. -/
 def SameClo (O : Oracle) (P : Program) (n : Nat) (f g : Value) (Ts : List Ty) : Prop :=
-  ∀ (qa : Question → Bool) (xs : List Value), TCWL O P Ts xs →
+  ∀ (qa : Question → Bool), O.ConsistentC qa → ∀ xs : List Value, TCWL O P Ts xs →
     (∀ r, HasQ O P qa f xs r → ∃ r', HasQ O P qa g xs r' ∧ SameUpTo O P n r r') ∧
     ∀ r', HasQ O P qa g xs r' → ∃ r, HasQ O P qa f xs r ∧ SameUpTo O P n r r'
 
@@ -108,13 +108,13 @@ theorem sameN_closure {n : Nat} {ps : List Param} {b : Expr} {e : Env} {w : Valu
         erase_all (O.resolve_all (env_types e) (param_types ps)) ∧
       SameClo O P n (.ClosureV ps b e) w (erase_all (O.resolve_all (env_types e) (param_types ps))) := by
   rcases h with rfl | ⟨_, _, h, _⟩ | ⟨_, _, _, _, h, _⟩ | ⟨qs, c, d, ps', b', e', h1, rfl, h3, h⟩
-  · exact ⟨ps, b, e, rfl, rfl, fun _ _ _ => ⟨fun r hr => ⟨r, hr, sameN_refl _ _⟩, fun r hr => ⟨r, hr, sameN_refl _ _⟩⟩⟩
+  · exact ⟨ps, b, e, rfl, rfl, fun _ _ _ _ => ⟨fun r hr => ⟨r, hr, sameN_refl _ _⟩, fun r hr => ⟨r, hr, sameN_refl _ _⟩⟩⟩
   · cases h
   · cases h
   · cases h1
-    refine ⟨ps', b', e', rfl, h3, fun qa xs hx => ⟨fun r ⟨m, hr⟩ => ?_, fun r ⟨m, hr⟩ => ?_⟩⟩
-    · obtain ⟨k, r', hk, hs⟩ := (h qa xs hx).1 m r hr; exact ⟨r', ⟨k, hk⟩, hs⟩
-    · obtain ⟨k, r', hk, hs⟩ := (h qa xs hx).2 m r hr; exact ⟨r', ⟨k, hk⟩, hs⟩
+    refine ⟨ps', b', e', rfl, h3, fun qa hqa xs hx => ⟨fun r ⟨m, hr⟩ => ?_, fun r ⟨m, hr⟩ => ?_⟩⟩
+    · obtain ⟨k, r', hk, hs⟩ := (h qa hqa xs hx).1 m r hr; exact ⟨r', ⟨k, hk⟩, hs⟩
+    · obtain ⟨k, r', hk, hs⟩ := (h qa hqa xs hx).2 m r hr; exact ⟨r', ⟨k, hk⟩, hs⟩
 
 theorem forall2_refl {α : Type} {R : α → α → Prop} (h : ∀ a, R a a) : ∀ xs : List α, List.Forall₂ R xs xs
   | [] => .nil
@@ -423,8 +423,8 @@ theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
       all_goals
         have ho := openAns_of hqa hx
         have tx : TCWL O P Ts xs := by have := open_tcwl hO hTW hA.1 ho; rwa [hA.2] at this
-        obtain ⟨f1, f2⟩ := hf qa xs tx
-        obtain ⟨g1, g2⟩ := hg qa xs tx
+        obtain ⟨f1, f2⟩ := hf qa hqa xs tx
+        obtain ⟨g1, g2⟩ := hg qa hqa xs tx
       · rcases h xs hx with ⟨h1, h2⟩ | ⟨r, y, h1, h2, h3⟩
         · refine .inl ⟨fun r hr => ?_, fun r hr => ?_⟩
           · obtain ⟨r', hr', -⟩ := f2 r hr; exact h1 r' hr'

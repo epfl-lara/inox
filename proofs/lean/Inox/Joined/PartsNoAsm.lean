@@ -31,9 +31,9 @@ local elab "split_hyps" : tactic => do
 
 section
 variable {Q : Parts} {tc : List (Id × Ty) → Expr → Option Ty} {S : Safe}
-  (hp : Q.prop = false) (hu : Q.unint = false) (hc : ∀ g, Q.call g = true → S.fn g = true)
+  (ha : ∀ Γ p, Q.asm Γ p = false) (hu : Q.unint = false) (hc : ∀ g, Q.call g = true → S.fn g = true)
   (hct : ∀ c, Q.ctor c = true → S.ct c = true) (hl : ∀ Γ ps b, Q.lam Γ ps b = true → noAsm S b = true)
-include hp hu hc hct hl
+include ha hu hc hct hl
 
 theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, partsOk Q tc Γ e = true →
     noAsm S e = true
@@ -73,7 +73,7 @@ theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, p
       · exact ih b (by omega) _ hb
       · rw [hu, Bool.false_or] at hb; exact ih b (by omega) _ hb
     all_goals simp at hs
-    all_goals simp only [partsOk, noAsm, hp, hu, Bool.false_and, Bool.and_eq_true] at h ⊢
+    all_goals simp only [partsOk, noAsm, ha, hu, Bool.false_and, Bool.and_eq_true] at h ⊢
     all_goals split_hyps
     all_goals repeat' apply And.intro
     all_goals first
@@ -89,7 +89,7 @@ theorem partsOk_noAsm_aux : ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ, p
 nothing. -/
 theorem partsOk_noAsm {Γ : List (Id × Ty)} {e : Expr} (h : partsOk Q tc Γ e = true) :
     noAsm S e = true :=
-  partsOk_noAsm_aux hp hu hc hct hl _ e (Nat.lt_succ_self _) Γ h
+  partsOk_noAsm_aux ha hu hc hct hl _ e (Nat.lt_succ_self _) Γ h
 
 end
 

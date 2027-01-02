@@ -564,15 +564,14 @@ theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : Insts
   exact fun h => hwb ts ha h.1 h.2
 
 /-- **`VarKeeps` for the oracle of the encoded input, where `encPlainB` checks the types of the
-coverage**, `O` admits the closures that check and lists the lambdas of the encoded program, its primitive
+coverage**, `O` admits the closures that check, the oracle lists the lambdas of the encoded program, its primitive
 types are of `HasTyOk`, and the equality of the datatype of the bags of the encoder evaluates at
 the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program)
-    (hS : Re.SigAgree S)
-    (hLs : lamsListedB Re Ls = true) (hGw : GenericWith Re.program S)
-    (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program)
+    (hLL : LamsListed (varOracle O C R0 Re Ls) Re.program S) (hGw : GenericWith Re.program S)
+    (hcl : closedTC Re.program = true) (hW : InterpsWf Re.program)
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs Re.program) t = true)
     (hG : InstsHold Re.program G) (h : encPlainB C Re G = true)
     (hwb : ∀ ts, (ts.all fun u => cmpOkE Re.program (erase u)) = true →
@@ -580,7 +579,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
       erase_all ts = ts → ∀ c Fs, ctorTys (pCs Re.program) (pSs Re.program) C.names.wbag ts c = some Fs →
         EqEv Re.program C.names.wbag ts Fs) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=
-  have hK := keeps_varOracle_cl (C := C) hO hTA hR hne hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
+  have hK := keeps_varOracle_cl (C := C) hO hTA hR hne hLL hGw hcl hW (tyClosed_enc hG h hwb)
   ⟨⟨fun t he hp => hK.typed t he ⟨hp he, he⟩, hK.apply⟩,
     fun _ _ _ hT _ _ hp he _ => encOk_fnsTy (varOracle_sound hO hTA hR hne) hprim h hT (fun _ _ _ _ hm => hm) hp he,
     fun _ _ _ hT _ _ hp he _ => encOk_posTy (varOracle_sound hO hTA hR hne) hprim h hT

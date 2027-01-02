@@ -2,6 +2,7 @@
 module
 
 public import Inox.CheckEquiv
+public import Inox.Joined.AsmVariants
 public import Inox.BagInput.ClosureHook
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -254,7 +255,7 @@ theorem closed_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List La
           erase_all (subst_types (env_subst O tys2) (param_types qs)) = ts →
           is_type (erase u) (type_of P gt (env_subst O tys2) (append_params
             (zip_params (param_ids qs) (erase_all (subst_types (env_subst O tys2) (param_types qs)))) ctx) c) = true →
-          type_of P gt [] (zip_params (param_ids ps) ts) b = some u := by
+          ∃ gt', instances_ok P gt' gt' = true ∧ type_of P gt' [] (zip_params (param_ids ps) ts) b = some u := by
         intro ctx hb hq hty
         have hR : CRel (bind_pairs ps qs []) ys (append_params (zip_params (param_ids ps) ts) [])
             (append_params (zip_params (param_ids qs) ts) ctx) :=
@@ -264,12 +265,16 @@ theorem closed_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List La
               subst hx
               rw [ctx_bound_unbound (hub x y (List.mem_append_right _ (hm _ List.mem_cons_self))) hb]
               rfl
-        have := type_of_pair_all P gt hS _ b (Nat.lt_succ_self _) c _ ys _ _ h2 hR
+        obtain ⟨gt', hg', hA, H⟩ := Inox.Joined.exists_variants hgt hS b c
+        have := H _ ys _ _ h2 hR
+        refine ⟨gt', hg', ?_⟩
         rw [hq] at hty
-        rw [← this, append_params_nil', hts.2] at hty
+        rw [append_params_nil'] at this
+        rw [show type_of P gt' [] _ b = _ from this]
+        rw [hts.2] at hty
         unfold is_type at hty
         split at hty
-        · next t ht => rw [show type_of P gt [] _ b = some t from ht, of_decide_eq_true hty]
+        · next t ht => rw [Inox.Joined.type_of_mono hA ht, of_decide_eq_true hty]
         · cases hty
       simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc
       obtain ⟨hq, hc⟩ := hc
@@ -279,11 +284,88 @@ theorem closed_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List La
       rcases hc with ⟨⟨⟨hpu, -⟩, hn⟩, ctx, hc⟩ | ⟨ctx, hc⟩
       · cases tys2 with
         | cons _ _ => simp [no_type_bindings] at hn
-        | nil => exact ⟨gt, hgt, hpt, pure_pair (declPair_env hO rfl) _ b (Nat.lt_succ_self _) _ _ _ h2 hpu,
-            key ctx hc.1.1.1.1 hq hc.2⟩
-      · exact ⟨gt, hgt, hpt, pure_pair (declPair_env hO hc.1.1.2) _ b (Nat.lt_succ_self _) _ _ _ h2
-          (hL _ _ _ hc.1.1.1.1), key _ hc.1.2.1.1 hq hc.2⟩
+        | nil =>
+          obtain ⟨gt', hg', hty⟩ := key ctx hc.1.1.1.1 hq hc.2
+          exact ⟨gt', hg', hpt, pure_pair (declPair_env hO rfl) _ b (Nat.lt_succ_self _) _ _ _ h2 hpu, hty⟩
+      · obtain ⟨gt', hg', hty⟩ := key _ hc.1.2.1.1 hq hc.2
+        exact ⟨gt', hg', hpt, pure_pair (declPair_env hO hc.1.1.2) _ b (Nat.lt_succ_self _) _ _ _ h2
+          (hL _ _ _ hc.1.1.1.1), hty⟩
     · cases hE
   | _ => unfold equiv_value at hE; cases hE
+
+open Classical in
+/-- **An admitted closure without captured values checks itself**, whatever list of lambdas admits it: its body has
+the type of the result in the context of its parameters, as `closed_checks` without purity, since `value_checks`
+types the bodies of pure and of listed closures alike. -/
+theorem closed_typed {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List LambdaEntry}
+    {T : Ty} {ts : List Ty} {u : Ty} (hT : erase T = .FunctionType ts u) {ps : List Param} {b : Expr}
+    (h : admissible O P L T (.ClosureV ps b (.Env [] [])) = true) :
+    ∃ gt, instances_ok P gt gt = true ∧ erase_all (param_types ps) = ts ∧
+      type_of P gt [] (zip_params (param_ids ps) ts) b = some u := by
+  have hts : erase_all ts = ts ∧ erase u = u := by
+    have := erase_erase T
+    rw [hT] at this
+    simpa only [erase, Ty.FunctionType.injEq] using this
+  unfold admissible at h
+  replace h := of_decide_eq_true h
+  obtain ⟨w, gt, h⟩ := h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨hE, hgt, hc⟩ := h
+  rw [hT] at hc
+  cases w with
+  | ClosureV qs c env =>
+    obtain ⟨tys2, vars2⟩ := env
+    unfold equiv_value at hE
+    dsimp only at hE
+    split at hE
+    · next pairs hp =>
+      obtain ⟨xs, ys, h1, h2, rfl⟩ := join_some hp
+      have hub := captures_unbound hE
+      have hS := subPair_env hO [] tys2
+      have hlen := pair_params_length h1
+      have hpar := hS.params _ _ _ _ h1
+      simp only [env_subst, BagInput.subst_nils] at hpar
+      -- the type of the body, in a context whose variables are bound
+      have key : ∀ ctx, ctx_bound ctx vars2 = true →
+          erase_all (subst_types (env_subst O tys2) (param_types qs)) = ts →
+          is_type (erase u) (type_of P gt (env_subst O tys2) (append_params
+            (zip_params (param_ids qs) (erase_all (subst_types (env_subst O tys2) (param_types qs)))) ctx) c) = true →
+          ∃ gt', instances_ok P gt' gt' = true ∧ type_of P gt' [] (zip_params (param_ids ps) ts) b = some u := by
+        intro ctx hb hq hty
+        have hR : CRel (bind_pairs ps qs []) ys (append_params (zip_params (param_ids ps) ts) [])
+            (append_params (zip_params (param_ids qs) ts) ctx) :=
+          CRel.binds ps qs ts hlen (by
+            rw [← hq, erase_all_length', subst_types_length, param_types_length, hlen]) fun x y qs' hx hm => by
+              simp only [pair_var, Option.some.injEq] at hx
+              subst hx
+              rw [ctx_bound_unbound (hub x y (List.mem_append_right _ (hm _ List.mem_cons_self))) hb]
+              rfl
+        obtain ⟨gt', hg', hA, H⟩ := Inox.Joined.exists_variants hgt hS b c
+        have := H _ ys _ _ h2 hR
+        refine ⟨gt', hg', ?_⟩
+        rw [hq] at hty
+        rw [append_params_nil'] at this
+        rw [show type_of P gt' [] _ b = _ from this]
+        rw [hts.2] at hty
+        unfold is_type at hty
+        split at hty
+        · next t ht => rw [Inox.Joined.type_of_mono hA ht, of_decide_eq_true hty]
+        · cases hty
+      simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨hq, hc⟩ := hc
+      rw [hts.1] at hq
+      have hpt : erase_all (param_types ps) = ts := by
+        rw [← hq, ← hpar, erase_all_erase_all]
+      rcases hc with ⟨⟨-, hn⟩, ctx, hc⟩ | ⟨ctx, hc⟩
+      · cases tys2 with
+        | cons _ _ => simp [no_type_bindings] at hn
+        | nil =>
+          obtain ⟨gt', hg', hty⟩ := key ctx hc.1.1.1.1 hq hc.2
+          exact ⟨gt', hg', hpt, hty⟩
+      · obtain ⟨gt', hg', hty⟩ := key _ hc.1.2.1.1 hq hc.2
+        exact ⟨gt', hg', hpt, hty⟩
+    · cases hE
+  | _ => unfold equiv_value at hE; cases hE
+
 
 end Inox.QEquiv

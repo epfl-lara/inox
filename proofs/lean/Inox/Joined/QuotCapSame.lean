@@ -246,7 +246,7 @@ def capClsOk (R : InputRead) (L : Link) (es : List Id) (T : Ty) : Bool :=
   capClsTy P (erase T) && (keysIn (L.sig R).eqSorts k && repKind (comparedSorts es.contains (L.sig R).clSorts) k) &&
     (repKind (typedInsts R L es).contains k && setTags L.srt (L.instTargs R) k) &&
     tyBeq (Inox.Lowered.kindTy L.srt (L.instTargs R) k) (erase T) &&
-    (Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) (erase T) && flatTyB (pSs P) (erase T)) &&
+    (Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) (erase T) && flatTyB (pSs P) (erase T) && eqCovB P (erase T)) &&
     cmpT (cmpSorts P) false (erase T) &&
     (let det := Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L))
      Inox.Quotient.capDeepTy P (Inox.Quotient.capLeafB P (cmpSorts P) det) det (erase T)) &&
@@ -333,7 +333,7 @@ theorem capCls_same (H : ClassHyps O R.program (linkProgram R r L) (quotVals (cm
         Inox.Quotient.capDeep R.program r w1 = Inox.Quotient.capDeep R.program r w2 ∧
           O.has_type R.program (.Env [] []) (Inox.Quotient.capDeep R.program r w1) (erase T) = true := by
   simp only [capClsOk, Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨c1, c2, c3⟩, c4, c5⟩, c6⟩, c7, -⟩, c8⟩, c10⟩, c11⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨c1, c2, c3⟩, c4, c5⟩, c6⟩, ⟨c7, -⟩, -⟩, c8⟩, c10⟩, c11⟩ := hc
   have hO := H.sound
   have he0 := tyBeq_eq _ _ c6
   have typed : ∀ {w}, Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (argK L.τ (L.ds R) (L.cg R) T) w →
@@ -495,7 +495,8 @@ theorem capSame_quot (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hTW : O
     (hD : Inox.Quotient.DetFields O R.program (Inox.Quotient.inList (quotInsts R L)))
     (hDi : Inox.Quotient.InvDet O R.program (Inox.Quotient.inList (quotInsts R L)))
     {N : Ty → Prop} (hN : FlatTys R.program N) (hNf : ∀ ts u, ¬ N (.FunctionType ts u))
-    (hNi : ∀ T, Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) T = true → flatTyB (pSs R.program) T = true → N T) :
+    (hNi : ∀ T, Inox.Quotient.detB (Inox.Quotient.inList (quotInsts R L)) T = true → flatTyB (pSs R.program) T = true →
+      EqCov R.program T → N T) :
     CapSame (linkCap (cmpSorts R.program) O R F) O R L
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (quotVals (cmpSorts R.program) O R L es F) := by
   have hO := H.sound
@@ -523,7 +524,7 @@ theorem capSame_quot (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hTW : O
   obtain ⟨t1, i1, i2, hs, hs'⟩ := capCls_same H hTW hS hbr hQt hKt hD hDi hc (has_tdK.mp h1) (has_tdK.mp h2) (vk_tdK hv1)
     (vk_tdK hv2) (canon_untdK hv2 hv1 he)
   simp only [capClsOk, Bool.and_eq_true] at hc
-  have hNT := hNi _ hc.1.1.1.2.1 hc.1.1.1.2.2
+  have hNT := hNi _ hc.1.1.1.2.1.1 hc.1.1.1.2.1.2 (eqCovB_ok hc.1.1.1.2.2)
   have hcm := hc.1.1.2
   -- a typed value is of one class with itself, without function values
   have good : ∀ {w}, O.has_type R.program (.Env [] []) w (erase (L.ltTy c p.1)) = true →

@@ -49,6 +49,7 @@ theorem tuple_inv {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {u : Bool
   cases h with
   | tupleCons he hr => exact ⟨he, hr⟩
   | primOp hp => cases hp
+  | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
 
 set_option hygiene false in
 /-- The operators on primitive values, of one to four operands, whose facts it takes from the
@@ -134,6 +135,13 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     intro hcl; subst hcl
     exact ⟨fun env env' hE fuel hfn hst => ((ih rfl).1 env env' hE fuel hfn hst).mono fun f e => by
       simp only [fevalA, feval_listA, e], fun _ _ _ h => by cases h⟩
+  | @rebuild _ _ d _ Ts _ e' es' _ _ hne _ hl _ hes ih =>
+    intro hcl; subst hcl
+    have hes' : rebuildComps d e' 1 Ts = es' := Expr.Tuple.inj hes
+    subst hes'
+    obtain ⟨T, Ts', rfl⟩ := List.exists_cons_of_ne_nil hne
+    exact ⟨fun env env' hE fuel hfn hst => ((ih rfl).1 env env' hE fuel hfn hst).mono fun f e => by
+      cases T <;> simp only [rebuildComps, fevalA, feval_listA, e], fun es _ he _ => absurd he (hl es)⟩
   | andNil =>
     intro hcl; subst hcl; refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
     simp only [fevalA, feval_andA, feval_orA] at hst; cases hst

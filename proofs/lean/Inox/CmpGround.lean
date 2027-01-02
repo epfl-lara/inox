@@ -1029,7 +1029,7 @@ def bodiesF (P : Program) (gt : List Inst) (M : CMaps) : Bool :=
     | .Instance g us ts _ => match lookup_fun (progFuns P) g with
       | .Ok (.FunDef _ tps ids _ _ body) => cmpF P gt (zip_params tps us) M (zip_params ids ts) body
       | _ => true
-    | .Interp .. => true
+    | .Interp .. | .Assumption .. => true
 
 /-- The comparisons of the bodies of the instances of functions of a table, at their type arguments,
 where the checked types have no type parameters. -/

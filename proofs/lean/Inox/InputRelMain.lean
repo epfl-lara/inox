@@ -99,9 +99,9 @@ theorem partialFns_normP (f : Expr → Expr) : partialFns (normP f P) = partialF
 section
 variable (hN : RespR (RB N c O P Gq) O P (PB N c P))
   (hX : ExtR (RB N c O P Gq) O P (PB N c P))
-  (hP : GoodP (EvalOk4 (AB N c O P) O P (PB N c P) Gq N c) P)
+  (hP : GoodP (EvalOk4 (AB N c O P) O P (PB N c P) Gq N c) P) (hI : InvsBoolP P)
 
-include hN hX hP in
+include hN hX hP hI in
 /-- The instances of the quantifiers of the pairs are simulated by any source assignment that
 relates to the target's truth on the pairs. -/
 theorem hsim_rb (A : Asm) (hA : AsmR (RB N c O P Gq) A (AB N c O P) (QB N c O P Gq) (QaB N c O P Gq))
@@ -132,13 +132,13 @@ theorem hsim_rb (A : Asm) (hA : AsmR (RB N c O P Gq) A (AB N c O P) (QB N c O P 
     · exact goodR_prop N c hN hPR hRB hQa hQ t h hp
   refine ⟨?_, ?_⟩
   · rintro ps b b' (⟨e, hg⟩ | ⟨_, h2, _, rfl⟩)
-    · rw [e]; exact ttrR_sim hPR hG hGT (ttrR_reflG hN hPR (fun _ => rb_refl) hAs hX hF b hg.2) fuel
-    · exact ttrR_sim hPR hG hGT (ttrR_readBack N c hN hPR hRB hQa hQ b h2) fuel
+    · rw [e]; exact ttrR_sim hPR hI hG hGT (ttrR_reflG hN hPR (fun _ => rb_refl) hAs hX hF b hg.2) fuel
+    · exact ttrR_sim hPR hI hG hGT (ttrR_readBack N c hN hPR hRB hQa hQ b h2) fuel
   · rintro p p' (⟨e, hg⟩ | ⟨h1, _, rfl⟩)
-    · rw [e]; exact ttrR_sim hPR hG hGT (ttrR_reflG hN hPR (fun _ => rb_refl) hAs hX hF p hg) fuel
-    · exact ttrR_sim hPR hG hGT (ttrR_readBack N c hN hPR hRB hQa hQ p h1) fuel
+    · rw [e]; exact ttrR_sim hPR hI hG hGT (ttrR_reflG hN hPR (fun _ => rb_refl) hAs hX hF p hg) fuel
+    · exact ttrR_sim hPR hI hG hGT (ttrR_readBack N c hN hPR hRB hQa hQ p h1) fuel
 
-include hN hX hP in
+include hN hX hP hI in
 /-- **The quantifiers and assumptions of the input and of its read-back form have the same truth.**
 In related environments, a quantifier whose body meets the conditions of its truth has the truth of
 its read-back form, and every quantifier that of itself, in the read-back program; and likewise
@@ -152,7 +152,7 @@ theorem asmR_readBack (hO : O.Sound) (hT : TypesQ (RB N c O P Gq) O P (PB N c P)
         fevalA A noGraph O P fuel e b = .Stuck →
           ∃ m, fevalA (AB N c O P) noGraph O (PB N c P) m e' b' = .Stuck) :
     AsmR (RB N c O P Gq) (asmC noGraph O P) (AB N c O P) (QB N c O P Gq) (QaB N c O P Gq) := by
-  refine asmR_asmC hO (partialFns_normP _) hT hV ?_ ?_ (hsim_rb hN hX hP) hstuck
+  refine asmR_asmC hO (partialFns_normP _) hT hV ?_ ?_ (hsim_rb hN hX hP hI) hstuck
   · rintro ps b b' (⟨e, -⟩ | ⟨h1, -, -, rfl⟩) x
     · rw [e]
     · have := fv_readBack N c x (.Forall ps b) (by simpa only [BagTysOk] using h1)
@@ -161,7 +161,7 @@ theorem asmR_readBack (hO : O.Sound) (hT : TypesQ (RB N c O P Gq) O P (PB N c P)
     · rw [e]
     · exact fv_readBack N c x p h2
 
-include hN hX hP in
+include hN hX hP hI in
 /-- **A proposition reads back with its truth, quantifiers included.** Where a proposition meets
 the conditions of its truth, the bodies of the program meet the conditions, and the oracle
 answers about related values in the read-back program as about the values (`RespR`, `ExtR`,
@@ -180,10 +180,10 @@ theorem readBack_truth_rel (hO : O.Sound) (hT : TypesQ (RB N c O P Gq) O P (PB N
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P Gq) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  ((hsim_rb hN hX hP _ (asmR_readBack hN hX hP hO hT hV hstuck) fuel).2 e _
+  ((hsim_rb hN hX hP hI _ (asmR_readBack hN hX hP hI hO hT hV hstuck) fuel).2 e _
     (.inr ⟨h, he, rfl⟩)) env env' r hE hr
 
-include hN hX hP in
+include hN hX hP hI in
 /-- `readBack_truth_rel` where the functions are total, so that no instance is skipped. -/
 theorem readBack_truth_total (hO : O.Sound) (hT : TypesQ (RB N c O P Gq) O P (PB N c P) (QB N c O P Gq))
     (hV : ∀ ps b b', QB N c O P Gq ps b b' → ∀ penv vs,
@@ -194,7 +194,7 @@ theorem readBack_truth_total (hO : O.Sound) (hT : TypesQ (RB N c O P Gq) O P (PB
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P Gq) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  readBack_truth_rel hN hX hP hO hT hV (fun h => absurd (hpf ▸ h) Bool.false_ne_true) h he hE hr
+  readBack_truth_rel hN hX hP hI hO hT hV (fun h => absurd (hpf ▸ h) Bool.false_ne_true) h he hE hr
 
 end
 
@@ -235,7 +235,7 @@ theorem typesROn_rb_ground (hO : O.Sound) (hRs : O.Respects)
 no equalities of their own (`ExtFree`), so that `RespR` and `ExtR` follow from the soundness of
 the oracle; `TypesQ` and `hV` remain, which `readBack_truth_ground` discharges for quantifiers
 of ground parameters. -/
-theorem readBack_truth_sound (hO : O.Sound) (hF : ExtFree P)
+theorem readBack_truth_sound (hO : O.Sound) (hF : ExtFree P) (hI : InvsBoolP P)
     (hT : TypesQ (RB N c O P Gq) O P (PB N c P) (QB N c O P Gq))
     (hV : ∀ ps b b', QB N c O P Gq ps b b' → ∀ penv vs,
       (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
@@ -248,10 +248,10 @@ theorem readBack_truth_sound (hO : O.Sound) (hF : ExtFree P)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P Gq) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  readBack_truth_rel (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hO hT hV hstuck h he hE hr
+  readBack_truth_rel (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hI hO hT hV hstuck h he hE hr
 
 /-- `readBack_truth_sound` where the functions are total. -/
-theorem readBack_truth_sound_total (hO : O.Sound) (hF : ExtFree P)
+theorem readBack_truth_sound_total (hO : O.Sound) (hF : ExtFree P) (hI : InvsBoolP P)
     (hT : TypesQ (RB N c O P Gq) O P (PB N c P) (QB N c O P Gq))
     (hV : ∀ ps b b', QB N c O P Gq ps b b' → ∀ penv vs,
       (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
@@ -260,9 +260,16 @@ theorem readBack_truth_sound_total (hO : O.Sound) (hF : ExtFree P)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P Gq) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  readBack_truth_total (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hO hT hV hpf h he hE hr
+  readBack_truth_total (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hI hO hT hV hpf h he hE hr
 
 end
+
+/-- The sorts of a program whose sorts have no invariants give Booleans, vacuously. -/
+theorem invsBoolP_plain : ∀ {P : Program}, PlainProg P → InvsBoolP P
+  | .Program fs _ ss _ _ _, h => by
+    simp only [InvsBoolP, Inox.Joined.invsBool, List.all_eq_true]
+    rintro ⟨s, tps, inv, eq⟩ hm
+    rw [h.2 s tps inv eq hm]
 
 /-- Every value is related to itself where `Gq` admits all parameters. -/
 theorem vals_true : ∀ ps b b', QB N c O P (fun _ => True) ps b b' → ∀ penv vs,
@@ -324,7 +331,7 @@ theorem readBack_truth_ground (hO : O.Sound) (hRs : O.Respects) (hF : ExtFree P)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P GroundPs) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  readBack_truth_sound hP hO hF (typesQ_ground hP hO hRs hF.2 hPl) (vals_ground hO hRs hF.2 hPl)
+  readBack_truth_sound hP hO hF (invsBoolP_plain hPl) (typesQ_ground hP hO hRs hF.2 hPl) (vals_ground hO hRs hF.2 hPl)
     hstuck h he hE hr
 
 /-- `readBack_truth_ground` where the functions are total. -/
@@ -334,7 +341,7 @@ theorem readBack_truth_ground_total (hO : O.Sound) (hRs : O.Respects) (hF : ExtF
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P GroundPs) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
-  readBack_truth_sound_total hP hO hF (typesQ_ground hP hO hRs hF.2 hPl)
+  readBack_truth_sound_total hP hO hF (invsBoolP_plain hPl) (typesQ_ground hP hO hRs hF.2 hPl)
     (vals_ground hO hRs hF.2 hPl) hpf h he hE hr
 
 end

@@ -131,7 +131,7 @@ theorem bind_lookup_mem {ids : List Id} {xs : List Value} {bx : List Binding} (h
   rw [Inox.Closures.lookup_append _ _ h, Inox.Closures.lookup_append _ _ h, ite_eq_left hz, ite_eq_left hz]
 
 /-- Values of one class at the types of parameters, bound to these. -/
-theorem envSame_params {P : Program} {Γ : List (Id × Ty)} {V : List Binding} (hV : EnvSame O P Γ V V) :
+theorem envSame_params {P : Program} [EvalAdmits (.admitted O P) P] {Γ : List (Id × Ty)} {V : List Binding} (hV : EnvSame O P Γ V V) :
     ∀ {is : List Id} {Ts : List Ty} {xs : List Value} {bx : List Binding}, SelfTs O P (erase_all Ts) xs →
       bind_all is xs = .Ok bx → EnvSame O P (is.zip Ts ++ Γ) (append_env bx V) (append_env bx V)
   | [], Ts, [], bx, _, hb => by

@@ -20,7 +20,7 @@ import all Logos.Sexp
 A function value of a type of `ByResults.looses` may fail at some arguments. Where the classes go by results, it is
 the same as itself as a function if evaluation alone says so: it takes arguments that are the same as functions to
 results that are, where these are the same as functions exactly if they have the same results. This is so at the types
-of `selfFn` (`perS_selfFn`): of first-order types, functions, tuples, and datatypes that hold such values, which may come
+of `selfResTy` (`perS_self`): of first-order types, functions, tuples, and datatypes that hold such values, which may come
 back to themselves through the results of functions.
 -/
 
@@ -94,6 +94,11 @@ functions (`selfResTy`). -/
 def selfFn (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => selfResTy lo cs ss true (.FunctionType Ts U)
   | _ => false
+
+theorem selfFn_res {lo : List Ty} {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : selfFn lo cs ss T = true) :
+    selfResTy lo cs ss true T = true := by
+  cases T <;> simp only [selfFn, Bool.false_eq_true] at h
+  exact h
 
 /-- `lo` with the types of functions whose function values needn't terminate either where every function value of `T`
 is to be the same as itself as a function (`selfFn`), found in `n` steps. -/

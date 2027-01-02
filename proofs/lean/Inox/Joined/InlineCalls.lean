@@ -30,7 +30,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Equivalent Inox.QEquiv
 
 /-- `e` with the names that `σ` gives its free variables, `n` deep. A binder keeps the name of its
-variables, which a name of `σ` must not be, and constructs that this doesn't read stay as they are:
+variables, which a name of `σ` must not be:
 `bodyAt` checks what it gives. -/
 def renVars : Nat → (Id → Id) → Expr → Expr
   | 0, _, e => e
@@ -88,6 +88,57 @@ def renVars : Nat → (Id → Id) → Expr → Expr
     | .Tuple es => .Tuple (es.map r)
     | .PropAnd es => .PropAnd (es.map r)
     | .PropOr es => .PropOr (es.map r)
+    | .StringConcat a b => .StringConcat (r a) (r b)
+    | .SubString a b c => .SubString (r a) (r b) (r c)
+    | .StringLength a => .StringLength (r a)
+    | .BVNot a => .BVNot (r a)
+    | .BVAnd a b => .BVAnd (r a) (r b)
+    | .BVOr a b => .BVOr (r a) (r b)
+    | .BVXor a b => .BVXor (r a) (r b)
+    | .BVShiftLeft a b => .BVShiftLeft (r a) (r b)
+    | .BVAShiftRight a b => .BVAShiftRight (r a) (r b)
+    | .BVLShiftRight a b => .BVLShiftRight (r a) (r b)
+    | .BVNarrowingCast a b => .BVNarrowingCast (r a) b
+    | .BVWideningCast a b => .BVWideningCast (r a) b
+    | .BVUnsignedToSigned a => .BVUnsignedToSigned (r a)
+    | .BVSignedToUnsigned a => .BVSignedToUnsigned (r a)
+    | .BVToInt a => .BVToInt (r a)
+    | .IntToBV a b c => .IntToBV a b (r c)
+    | .FPEquals a b => .FPEquals (r a) (r b)
+    | .FPAdd a b c => .FPAdd (r a) (r b) (r c)
+    | .FPSub a b c => .FPSub (r a) (r b) (r c)
+    | .FPUMinus a => .FPUMinus (r a)
+    | .FPFMA a b c d => .FPFMA (r a) (r b) (r c) (r d)
+    | .FPMul a b c => .FPMul (r a) (r b) (r c)
+    | .FPDiv a b c => .FPDiv (r a) (r b) (r c)
+    | .FPAbs a => .FPAbs (r a)
+    | .FPMax a b => .FPMax (r a) (r b)
+    | .FPMin a b => .FPMin (r a) (r b)
+    | .FPRound a b => .FPRound (r a) (r b)
+    | .Sqrt a b => .Sqrt (r a) (r b)
+    | .FPCast a b c d => .FPCast a b (r c) (r d)
+    | .FPFromBinary a b c => .FPFromBinary a b (r c)
+    | .FPToBV a b c d => .FPToBV a b (r c) (r d)
+    | .FPToReal a => .FPToReal (r a)
+    | .FPLessThan a b => .FPLessThan (r a) (r b)
+    | .FPGreaterThan a b => .FPGreaterThan (r a) (r b)
+    | .FPLessEquals a b => .FPLessEquals (r a) (r b)
+    | .FPGreaterEquals a b => .FPGreaterEquals (r a) (r b)
+    | .FPIsZero a => .FPIsZero (r a)
+    | .FPIsInfinite a => .FPIsInfinite (r a)
+    | .FPIsNaN a => .FPIsNaN (r a)
+    | .FPIsNegative a => .FPIsNegative (r a)
+    | .FPIsPositive a => .FPIsPositive (r a)
+    | .FPIsNormal a => .FPIsNormal (r a)
+    | .FPIsSubnormal a => .FPIsSubnormal (r a)
+    | .FiniteBag es b => .FiniteBag (es.map fun | .ExprPair a b => .ExprPair (r a) (r b)) b
+    | .BagAdd a b => .BagAdd (r a) (r b)
+    | .MultiplicityInBag a b => .MultiplicityInBag (r a) (r b)
+    | .BagIntersection a b => .BagIntersection (r a) (r b)
+    | .BagUnion a b => .BagUnion (r a) (r b)
+    | .BagDifference a b => .BagDifference (r a) (r b)
+    | .FiniteMap es b c d => .FiniteMap (es.map fun | .ExprPair a b => .ExprPair (r a) (r b)) (r b) c d
+    | .MapMerge a b c => .MapMerge (r a) (r b) (r c)
     | e => e
 
 /-- The body `body` of a function with the type parameters `tparams` and the parameters `xs`, at the type

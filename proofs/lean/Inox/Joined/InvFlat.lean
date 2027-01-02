@@ -35,8 +35,11 @@ def keepFns (P : Program) (p : (Id → Bool) → Expr → Bool) : Nat → List I
 them. -/
 def autoInvs (P : Program) : InvDecls :=
   let fs := (funs P).map fun | .FunDef f _ _ _ _ _ => f
-  { ho := keepFns P (hoE true) (fs.length + 1) fs, un := keepFns P (hoE false) (fs.length + 1) fs
-    bools := keepFns P boolE (fs.length + 1) fs }
+  let bools := keepFns P boolE (fs.length + 1) fs
+  let K := Inox.Quotient.invIn P bools.contains
+  { ho := keepFns P (fun S => hoE true S K) (fs.length + 1) fs
+    un := keepFns P (fun S => hoE false S K) (fs.length + 1) fs
+    bools := bools }
 
 /-- What `checkInvs` reads of the declarations of a program, where the values of every sort with an invariant
 that is checked hold no function. -/

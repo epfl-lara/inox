@@ -21,9 +21,9 @@ mutual
 theorem keyDepth_finKey {ss : List ADTSort} {cs : List Constructor} {D : Id → Option Nat} :
     ∀ {t : Ty}, finKey t = true → keyDepth ss cs D t = some 0
   | .TupleType ts, h => by simp only [finKey] at h; simp only [keyDepth]; exact keysDepth_finKeys h
-  | .BVType _ _, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RoundingModeType, _ => by
-    simp only [keyDepth]
-  | .IntegerType, h | .RealType, h | .StringType, h | .FPType _ _, h | .TypeParameter _, h
+  | .BVType _ _, _ | .FPType _ _, _ | .BooleanType, _ | .UnitType, _ | .CharType, _
+  | .RoundingModeType, _ => by simp only [keyDepth]
+  | .IntegerType, h | .RealType, h | .StringType, h | .TypeParameter _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [finKey] at h

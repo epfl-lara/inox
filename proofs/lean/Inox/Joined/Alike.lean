@@ -87,7 +87,7 @@ theorem alikeIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O 
     generalize hK0 : ({ K with vals := Inox.Halts.readAll 1000 a ++ K.vals } : Known) = K' at h
     have hK' : KnownV (.admitted O P) O P [] K' vs := by
       subst hK0
-      refine ⟨hK.funs, fun e he => ?_, hK.trues, hK.lams⟩
+      refine ⟨hK.funs, fun e he => ?_, hK.trues, hK.lams, hK.calls, hK.tvals⟩
       rcases List.mem_append.mp he with he | he
       · obtain ⟨w, hw⟩ := Inox.Halts.readAll_ok (Inox.Complete.feval_of_eval hS hRsp hTW hv) he
         exact ⟨w, m, Inox.Truth.feval_sound_guarded hS hTW.toAnswered hw⟩
@@ -322,7 +322,7 @@ def sideHasLike (R : InputRead) (c : Expr) (ws : List Id) (Ts : List Ty) (f g : 
     ws.length == Ts.length && ws.all (fun w => !(fvE e).contains w) && sideVars R e &&
       (fvE b).all (fun x => ws.contains x || (fvE e).contains x) &&
       lamsPure R.ctors R.sorts (R.stepGt b) [] Γ b &&
-      alikeIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt b) 100 ((sideKnown R c e).keep fun x => !ws.contains x) Γ a b
+      alikeIn (sideCalls R (R.stepGt b)) R.funs R.ctors R.sorts (R.stepGt b) 100 ((sideKnown R c e).keep fun x => !ws.contains x) Γ a b
   | _, _ => false
 
 /-- `sideHasLike`. -/
@@ -358,12 +358,12 @@ theorem side_hasLike (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAd
   rw [bodyWith_has hO hRsp hTW hE hfa hcs (hfree f (by simp)) hlk hf'] at hv
   rw [bodyWith_has hO hRsp hTW hE hgb hcs (hfree g (by simp)) hlk hg']
   have hK' := knownV_keep (A := .admitted O R.program) (vs' := append_env cs bs)
-    ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams⟩
+    ⟨fun f As w hf hw xs hx => hK.funs f As w hf hw xs hx.weak, hK.vals, hK.trues, hK.lams, hK.calls, hK.tvals⟩
     (q := fun x => !ws.contains x) fun x hx => by
       simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at hx
       exact Inox.Bridge.lookup_bind_not _ hcs hx
   exact alikeIn_sound hO hRsp hTW hE
-    (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs) hGT rich_none
+    (sideCalls_ok hO hTW hGT) hGT rich_none
     rooted_self (ctxV_bind hV (by rw [hTs]; exact hyt) hcs) _ _ a b hal
     ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil))
     (CtxBound.bind hl hcs fun x h1 h2 => hB x (by

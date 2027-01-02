@@ -44,11 +44,11 @@ theorem hasS_reps {F : Id → List Ty → Option (List Shape)} {R R' : Reps} {S 
   | bag _ hd ih =>
     exact fun hR => .bag (fun x n hx => ih x n hx fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_bag hx))) hd
-  | map _ _ _ ik ih1 ih2 ih3 =>
+  | map _ _ _ ik hC tx ih1 ih2 ih3 =>
     exact fun hR => .map
       (fun x v hx => ih1 x v hx fun f θ y h hs => hR f θ y h (Nat.lt_trans hs (size_map_key hx)))
       (fun x v hx => ih2 x v hx fun f θ y h hs => hR f θ y h (Nat.lt_trans hs (size_map_val hx)))
-      (ih3 fun f θ y h hs => hR f θ y h (Nat.lt_trans hs size_map_default)) ik
+      (ih3 fun f θ y h hs => hR f θ y h (Nat.lt_trans hs size_map_default)) ik hC tx
   | adt h1 h2 h3 h4 _ ih =>
     exact fun hR => .adt h1 h2 h3 h4 fun p hp => ih p hp fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_adt (List.of_mem_zip (a := p.1) (b := p.2) hp).1))

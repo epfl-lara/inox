@@ -55,12 +55,27 @@ inductive Fr : Nat → Expr → Prop
   | and {d es} : (∀ e ∈ es, Fr d e) → Fr (d + 1) (.And es)
   | or {d es} : (∀ e ∈ es, Fr d e) → Fr (d + 1) (.Or es)
   | call {d f es} : (∀ e ∈ es, Fr d e) → Fr (d + 1) (.FunctionInvocation f [] es)
+  | elem {d a b} : Fr d a → Fr d b → Fr (d + 1) (.ElementOfSet a b)
+  | subset {d a b} : Fr d a → Fr d b → Fr (d + 1) (.SubsetOf a b)
+  | setAdd {d a b} : Fr d a → Fr d b → Fr (d + 1) (.SetAdd a b)
+  | union {d a b} : Fr d a → Fr d b → Fr (d + 1) (.SetUnion a b)
+  | inter {d a b} : Fr d a → Fr d b → Fr (d + 1) (.SetIntersection a b)
+  | diff {d a b} : Fr d a → Fr d b → Fr (d + 1) (.SetDifference a b)
+  | mapApply {d a b} : Fr d a → Fr d b → Fr (d + 1) (.MapApply a b)
+  | mapUpd {d a b c} : Fr d a → Fr d b → Fr d c → Fr (d + 1) (.MapUpdated a b c)
+  | tsel {d a i} : Fr d a → (∀ es, a ≠ .Tuple es) → Fr (d + 1) (.TupleSelect a i)
+  | app {d f es} : Fr d f → (∀ e ∈ es, Fr d e) → Fr (d + 1) (.Application f es)
+
+theorem Fr.notTuple {d : Nat} {e : Expr} (h : Fr d e) : ∀ es, e ≠ .Tuple es := by
+  intro es he; subst he; cases h
 
 theorem Fr.mono {d : Nat} {e : Expr} (h : Fr d e) : Fr (d + 1) e := by
   induction h with
   | and _ ih => exact .and ih
   | or _ ih => exact .or ih
   | call _ ih => exact .call ih
+  | tsel _ hn ih => exact .tsel ih hn
+  | app _ _ ihf ih => exact .app ihf ih
   | _ => constructor <;> assumption
 
 theorem pick_mem : ∀ {fs : List Param} {as : List Expr} {f : Id} {a : Expr},
@@ -83,6 +98,17 @@ theorem mapM_mem {α β : Type} {g : α → Option β} : ∀ {l : List α} {l' :
     · exact ⟨a, by simp, hy⟩
     · obtain ⟨a', ha', h'⟩ := mapM_mem hys b hb
       exact ⟨a', List.mem_cons_of_mem _ ha', h'⟩
+
+theorem conjOf_fr {d : Nat} {es : List Expr} (h : ∀ e ∈ es, Fr d e) : Fr (d + 1) (conjOf es) := by
+  have hf : ∀ e ∈ es.filter (fun e => !isTrueLit e), Fr d e := fun e he => h e (List.mem_filter.mp he).1
+  unfold conjOf
+  split
+  · next x hx =>
+    rw [hx] at hf
+    split
+    · exact (hf x (by simp)).mono
+    · exact .and hf
+  · exact .and hf
 
 theorem instInv_fr {c p : Id} {fields : List Param} {xs : List Id} :
     ∀ (n : Nat) (e I : Expr), instInv c p fields (xs.map .Variable) n e = some I → Fr n I := by
@@ -163,7 +189,7 @@ theorem instInv_fr {c p : Id} {fields : List Param} {xs : List Id} :
     case And es =>
       simp only [instInv] at h
       obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact .and (list hes)
+      exact conjOf_fr (list hes)
     case Or es =>
       simp only [instInv] at h
       split at h
@@ -181,6 +207,28 @@ theorem instInv_fr {c p : Id} {fields : List Param} {xs : List Id} :
         obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
         exact .call (list hes)
       | cons t tps => simp [instInv] at h
+    case ElementOfSet => simp only [instInv] at h; exact bin (fun _ _ h h' => .elem h h') h
+    case SubsetOf => simp only [instInv] at h; exact bin (fun _ _ h h' => .subset h h') h
+    case SetAdd => simp only [instInv] at h; exact bin (fun _ _ h h' => .setAdd h h') h
+    case SetUnion => simp only [instInv] at h; exact bin (fun _ _ h h' => .union h h') h
+    case SetIntersection => simp only [instInv] at h; exact bin (fun _ _ h h' => .inter h h') h
+    case SetDifference => simp only [instInv] at h; exact bin (fun _ _ h h' => .diff h h') h
+    case MapApply => simp only [instInv] at h; exact bin (fun _ _ h h' => .mapApply h h') h
+    case MapUpdated a b d =>
+      simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨a', ha, b', hb, d', hd, rfl⟩ := h
+      exact .mapUpd (ih _ _ ha) (ih _ _ hb) (ih _ _ hd)
+    case TupleSelect a i =>
+      simp only [instInv] at h
+      split at h
+      · cases h
+      · next ra hra =>
+        obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact .tsel (ih _ _ ha) fun es he => hra es (he ▸ ha)
+    case Application f es =>
+      simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨f', hf, es', hes, rfl⟩ := h
+      exact .app (ih _ _ hf) (list hes)
     all_goals simp [instInv] at h
 
 /-! ## One fuel for all names -/
@@ -222,6 +270,11 @@ theorem lowerIte_congr {r r' : Expr → Option (Expr × LK)} {c' a b : Expr} (ha
   unfold lowerIte
   split <;> simp only [ha, hb]
 
+theorem lowerStep_tsel {rec : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)}
+    {Γ : Id → Option (Expr × LK)} {a : Expr} {i : Int} (hn : ∀ es, a ≠ .Tuple es) :
+    lowerStep S lc rec Γ (.TupleSelect a i) = selectAt S (rec Γ a) i := by
+  cases a <;> first | exact absurd rfl (hn _) | rfl
+
 theorem lowerStep_congr {r r' : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)} {d : Nat}
     {e : Expr} (he : Fr (d + 1) e) (h : ∀ Γ e, Fr d e → r Γ e = r' Γ e)
     (Γ : Id → Option (Expr × LK)) : lowerStep S lc r Γ e = lowerStep S lc r' Γ e := by
@@ -250,6 +303,14 @@ theorem lowerStep_congr {r r' : (Id → Option (Expr × LK)) → Expr → Option
       · split
         · next a => simp only [h Γ a (hes a (by simp))]
         · rfl
+  | elem ha hb | subset ha hb | setAdd ha hb | union ha hb | inter ha hb | diff ha hb
+  | mapApply ha hb =>
+    simp only [lowerStep, h Γ _ ha, h Γ _ hb]
+  | mapUpd ha hb hc => simp only [lowerStep, h Γ _ ha, h Γ _ hb, h Γ _ hc]
+  | tsel ha hn => simp only [lowerStep_tsel hn, h Γ _ ha]
+  | @app _ f es hf hes =>
+    have hargs := fun ks => argsAt_congr es ks fun a ha => h Γ a (hes a ha)
+    simp only [lowerStep, lowerApp, h Γ _ hf, hargs]
 
 /-- **What the steps of the lowering give an expression that `instInv` gives is the same at every fuel of
 at least its depth.** -/
@@ -348,6 +409,9 @@ theorem lowerEq_noneL {rb : Option (Expr × LK)} : lowerEq S none rb = none := r
 theorem lowerEq_noneR {ra : Option (Expr × LK)} : lowerEq S ra none = none := by
   unfold lowerEq; split <;> simp_all
 
+set_option linter.unusedSimpArgs false in
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)} {d : Nat}
     {e : Expr} (he : Fr (d + 1) e) {Γ : Id → Option (Expr × LK)}
     (h : ∀ a, Fr d a → Extends (r Γ) (r' Γ) a) {x : Expr × LK} (hx : lowerStep S lc r Γ e = some x) :
@@ -478,11 +542,8 @@ theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Opti
     · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
       rw [args h1]; exact h2
     · split at hx
-      · split at hx
-        · next hk =>
-          obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
-          rw [ite_eq_left hk, args h1]; exact h2
-        · cases hx
+      · obtain ⟨es', h1, h2⟩ := Option.bind_eq_some_iff.mp hx
+        rw [args h1]; exact h2
       · split at hx
         · next a =>
           rcases h _ (hes a (by simp)) with h0 | h0
@@ -492,6 +553,69 @@ theorem lowerStep_extends {r r' : (Id → Option (Expr × LK)) → Expr → Opti
             split at hx <;> cases hx
           · simp only [h0]; exact hx
         · cases hx
+  | elem ha hb | subset ha hb | setAdd ha hb | union ha hb | inter ha hb | diff ha hb
+  | mapApply ha hb =>
+    rcases h _ ha with h0 | h0
+    · exfalso
+      simp only [lowerStep, h0] at hx
+      revert hx
+      first
+        | (simp [atK_none, bin2_noneL, setBinOp]; done)
+        | (cases r Γ _ <;> simp [atK_none]; split <;> simp; done)
+        | (simp only [atK_none, bin2_noneL, setBinOp, Option.bind_eq_some_iff, not_exists, not_and]
+           intro y _; split <;> simp)
+    · rcases h _ hb with h1 | h1
+      · exfalso
+        simp only [lowerStep, h1] at hx
+        revert hx
+        first
+          | (simp [atK_none, bin2_noneR, setBinOp]; done)
+          | (cases r Γ _ <;> simp [atK_none]; split <;> simp; done)
+          | (cases r Γ _ <;> simp [atK_none, bin2_noneR]; split <;> simp [bin2_noneR]; done)
+          | (simp only [atK_none, bin2_noneR, setBinOp, Option.bind_eq_some_iff, not_exists, not_and]
+             intro y _; split <;> simp)
+      · simp only [lowerStep, h0, h1]; exact hx
+  | mapUpd ha hb hc =>
+    rcases h _ ha with h0 | h0
+    · simp [lowerStep, h0] at hx
+    · rcases h _ hb with h1 | h1
+      · exfalso
+        simp only [lowerStep, h1] at hx
+        revert hx
+        cases r Γ _ <;> simp [atK_none]; split <;> simp
+      · rcases h _ hc with h2 | h2
+        · exfalso
+          simp only [lowerStep, h2] at hx
+          revert hx
+          cases r Γ _ <;> simp [atK_none]; split <;> simp
+        · simp only [lowerStep, h0, h1, h2]; exact hx
+  | tsel ha hn =>
+    rw [lowerStep_tsel hn] at hx ⊢
+    rcases h _ ha with h0 | h0
+    · simp [h0, selectAt, un1_none] at hx
+    · rw [h0]; exact hx
+  | @app _ f es hf hes =>
+    have args : ∀ {ks es'}, argsAt (r Γ) es ks = some es' → argsAt (r' Γ) es ks = some es' :=
+      argsAt_extends fun a ha => h _ (hes a ha)
+    rcases h _ hf with h0 | h0
+    · simp [lowerStep, h0] at hx
+    · simp only [lowerStep, h0, Option.bind_eq_bind, Option.bind_eq_some_iff] at hx ⊢
+      obtain ⟨y, h1, h2⟩ := hx
+      refine ⟨y, h1, ?_⟩
+      unfold lowerApp at h2 ⊢
+      split at h2
+      · split at h2
+        · obtain ⟨es', h3, h4⟩ := Option.map_eq_some_iff.mp h2
+          simp only [args h3, Option.map_some, h4]
+        · cases h2
+      · split at h2
+        · split at h2
+          · obtain ⟨es', h3, h4⟩ := Option.map_eq_some_iff.mp h2
+            simp only [args h3, Option.map_some, h4]
+            split <;> first | rfl | contradiction
+          · cases h2
+        · cases h2
+      · cases h2
 
 /-- What the steps of the lowering give an expression that `instInv` gives, every function that
 lowers expressions gives it. -/
@@ -563,6 +687,53 @@ theorem okOf_kindIf (S : LSig) (e e' : Expr) (A : Ty) (ok : LK → Bool) :
 theorem okOf_repTy (S : LSig) (tys : List Ty) (k : LK) (e e' : Expr) :
     okOf (repTy S tys k e) = okOf (repTy S tys k e') := by simp [repTy]
 
+/-- What `setOf`, `mapOf` and `tupleOf` give, whatever the expression. -/
+def setOfO (S : LSig) (U : Ty) : Option Ty :=
+  match viewTy S U with
+  | .SetType A => some A
+  | _ => none
+
+def mapOfO (S : LSig) (U : Ty) : Option (Ty × Ty) :=
+  match viewTy S U with
+  | .MapType A B => some (A, B)
+  | _ => none
+
+def tupleOfO (S : LSig) (U : Ty) : Option (List Ty) :=
+  match viewTy S U with
+  | .TupleType Ts => some Ts
+  | _ => none
+
+/-- What `kindIf` gives, whatever the expression. -/
+def kindIfO (S : LSig) (A : Ty) (ok : LK → Bool) : Option Unit :=
+  (S.kindAt A).bind fun k => if ok k then some () else none
+
+theorem okOf_setOf (S : LSig) (e : Expr) (U : Ty) : okOf (setOf S e U) = setOfO S U := by
+  unfold setOf setOfO; generalize viewTy S U = V; cases V <;> rfl
+
+theorem okOf_mapOf (S : LSig) (e : Expr) (U : Ty) : okOf (mapOf S e U) = mapOfO S U := by
+  unfold mapOf mapOfO; generalize viewTy S U = V; cases V <;> rfl
+
+theorem okOf_tupleOf (S : LSig) (e : Expr) (U : Ty) : okOf (tupleOf S e U) = tupleOfO S U := by
+  unfold tupleOf tupleOfO; generalize viewTy S U = V; cases V <;> rfl
+
+theorem okOf_kindIfO (S : LSig) (e : Expr) (A : Ty) (ok : LK → Bool) :
+    okOf (kindIf S e A ok) = kindIfO S A ok := by
+  unfold kindIf kindIfO
+  cases S.kindAt A with
+  | none => rfl
+  | some k =>
+    show okOf (req (ok k) .compared e) = _
+    simp only [req, Option.bind_some]
+    cases ok k <;> rfl
+
+/-- What `repTy` gives, whatever the expression. -/
+def repTyO (S : LSig) (tys : List Ty) (k : LK) : Option Ty :=
+  (builtinTys k ++ tys).find? fun T => optKEq (S.kindAt T) (some k)
+
+theorem okOf_repTyO (S : LSig) (tys : List Ty) (k : LK) (e : Expr) :
+    okOf (repTy S tys k e) = repTyO S tys k := by
+  simp [repTy, repTyO]
+
 /-- The value of a Boolean literal. -/
 def asBool : Expr → Option Bool
   | .BooleanLiteral b => some b
@@ -584,7 +755,7 @@ structure Sim (Δ Δ' : Id → Option Ty) (a b : Expr) : Prop where
   ty : okOf (inferWT S lc tys noInv Δ a) = okOf (inferWT S lc tys noInv Δ' b)
   err : isError a = isError b
   lit : asBool a = asBool b
-  cmp : cmpShaped a = cmpShaped b
+  bsh : testShaped a = testShaped b
 
 variable {S lc tys} {Δ Δ' : Id → Option Ty}
 
@@ -621,6 +792,39 @@ theorem pick_sim : ∀ {fs : List Param} {xs ys : List Id} {f : Id} {a : Expr},
   | [], _, _, _, _, _, h => by simp [pick] at h
   | _ :: _, [], _, _, _, _, h => by simp [pick] at h
   | _ :: _, _ :: _, [], _, _, hl, _ => by simp at hl
+
+theorem isTrueLit_asBool (e : Expr) : isTrueLit e = (asBool e == some true) := by
+  cases e <;> try rfl
+  next b => cases b <;> rfl
+
+theorem sim_filter : ∀ {es es' : List Expr}, List.Forall₂ (Sim S lc tys Δ Δ') es es' →
+    List.Forall₂ (Sim S lc tys Δ Δ') (es.filter fun e => !isTrueLit e) (es'.filter fun e => !isTrueLit e)
+  | [], [], .nil => .nil
+  | a :: _, b :: _, .cons h hs => by
+    have hl : isTrueLit a = isTrueLit b := by rw [isTrueLit_asBool, isTrueLit_asBool, h.lit]
+    simp only [List.filter_cons, hl]
+    split
+    · exact .cons h (sim_filter hs)
+    · exact sim_filter hs
+
+theorem conjOf_sim {es es' : List Expr} (hs : List.Forall₂ (Sim S lc tys Δ Δ') es es') :
+    Sim S lc tys Δ Δ' (conjOf es) (conjOf es') := by
+  have node : ∀ l l', List.Forall₂ (Sim S lc tys Δ Δ') l l' → Sim S lc tys Δ Δ' (.And l) (.And l') :=
+    fun l l' hs =>
+      ⟨by simp only [inferWT, okOf_bind, okOf_pure, okOf_req, Sim.tys_eq hs], rfl, rfl, rfl⟩
+  have hf := sim_filter hs
+  unfold conjOf
+  generalize es.filter (fun e => !isTrueLit e) = l at hf ⊢
+  generalize es'.filter (fun e => !isTrueLit e) = l' at hf ⊢
+  match l, l', hf with
+  | [], [], .nil => exact node _ _ .nil
+  | [x], [y], .cons hxy .nil =>
+    simp only
+    rw [← hxy.bsh]
+    split
+    · exact hxy
+    · exact node _ _ (.cons hxy .nil)
+  | x :: x' :: t, y :: y' :: t', hxy => exact node _ _ hxy
 
 theorem instInv_sim {c p : Id} {fields : List Param} {xs ys : List Id} (hl : xs.length = ys.length)
     (hv : ∀ (i : Nat) (h : i < xs.length) (h' : i < ys.length), Δ xs[i] = Δ' ys[i]) :
@@ -836,8 +1040,7 @@ theorem instInv_sim {c p : Id} {fields : List Param} {xs ys : List Id} (hl : xs.
       simp only [instInv] at h ⊢
       obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨es'', hes', hs⟩ := mapM_sim (fun e a => ih e a) hes
-      refine ⟨.And es'', by simp [hes'], ?_, rfl, rfl, rfl⟩
-      simp only [inferWT, okOf_bind, okOf_pure, okOf_req, Sim.tys_eq hs]
+      exact ⟨conjOf es'', by simp [hes'], conjOf_sim hs⟩
     case Or es =>
       have node : ∀ es' es'', List.Forall₂ (Sim S lc tys Δ Δ') es' es'' →
           Sim S lc tys Δ Δ' (.Or es') (.Or es'') := fun es' es'' hs =>
@@ -876,7 +1079,7 @@ theorem instInv_sim {c p : Id} {fields : List Param} {xs ys : List Id} (hl : xs.
           · cases asBool_some hf
             cases asBool_some (hz.lit ▸ hf)
             simp only at h ⊢
-            rw [← hx.cmp]
+            rw [← hx.bsh]
             split at h
             · next hc => cases h; exact ⟨x', by simp [hc], hx⟩
             · next hc =>
@@ -903,6 +1106,48 @@ theorem instInv_sim {c p : Id} {fields : List Param} {xs ys : List Id} (hl : xs.
         simp only [inferWT, okOf_bind, okOf_req, okOf_orFail, Sim.tys_eq hs]
         congr 1; funext r; congr 1; funext Ts; congr 1; funext _
         exact okOf_repTy ..
+    case ElementOfSet | SubsetOf | SetAdd | SetUnion | SetIntersection | SetDifference | MapApply =>
+      simp only [instInv] at h ⊢
+      refine bin (fun a' a'' b' b'' ha hb => ⟨?_, rfl, rfl, rfl⟩) h
+      simp only [inferWT, okOf_bind, okOf_pure, okOf_fits, okOf_setOf, okOf_mapOf, okOf_kindIfO,
+        ha.ty, hb.ty]
+    case MapUpdated a b d =>
+      simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h ⊢
+      obtain ⟨a', ha, b', hb, d', hd, rfl⟩ := h
+      obtain ⟨a'', ha', hsa⟩ := ih _ _ ha
+      obtain ⟨b'', hb', hsb⟩ := ih _ _ hb
+      obtain ⟨d'', hd', hsd⟩ := ih _ _ hd
+      refine ⟨_, ⟨a'', ha', b'', hb', d'', hd', rfl⟩, ?_, rfl, rfl, rfl⟩
+      simp only [inferWT, okOf_bind, okOf_pure, okOf_fits, okOf_mapOf, okOf_kindIfO, hsa.ty,
+        hsb.ty, hsd.ty]
+    case TupleSelect a i =>
+      simp only [instInv] at h ⊢
+      cases ha : instInv c p fields (xs.map .Variable) n a with
+      | none => rw [ha] at h; simp at h
+      | some a' =>
+        obtain ⟨b', hb, hs⟩ := ih _ _ ha
+        rw [ha] at h; rw [hb]
+        split at h
+        · next es he => cases he; exact absurd rfl (Fr.notTuple (instInv_fr _ _ _ ha) es)
+        · split
+          · next es he => cases he; exact absurd rfl (Fr.notTuple (instInv_fr _ _ _ hb) es)
+          · simp only [Option.map_some, Option.some.injEq] at h ⊢
+            subst h
+            refine ⟨_, rfl, ?_, rfl, rfl, rfl⟩
+            simp only [inferWT, okOf_bind, okOf_req, okOf_orFail, okOf_tupleOf, hs.ty]
+    case Application f es =>
+      simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h ⊢
+      obtain ⟨f', hf, es', hes, rfl⟩ := h
+      obtain ⟨f'', hf', hsf⟩ := ih _ _ hf
+      obtain ⟨es'', hes', hs⟩ := mapM_sim (fun e a => ih e a) hes
+      refine ⟨_, ⟨f'', hf', es'', hes', rfl⟩, ?_, rfl, rfl, rfl⟩
+      simp only [inferWT, okOf_bind, hsf.ty]
+      congr 1; funext F
+      split
+      · simp only [okOf_bind, okOf_orFail, okOf_req, Sim.tys_eq hs]
+        congr 1; funext r; congr 1; funext Ts; congr 1; funext _
+        exact okOf_repTy ..
+      · rfl
     all_goals simp [instInv] at h
 
 end
@@ -994,7 +1239,7 @@ theorem invOkB_sound (c : Id) (ks : List LK) (h : invOkB S lc tys c ks = true) :
     exact (inferWT_sound (by simp [noInv]) J _ U hU').fit hfit
   obtain ⟨N, hN⟩ := (lower_accepts (L := lowerPlain S lc) hwt _ rfl).1
   have hΓ : CtxAt S (namesTy xs (fields.map paramTy)) (varsCtx xs ks) := by
-    intro z T hz
+    refine CtxAt.of_exact fun z T hz => ?_
     have hz' : (xs.zip (fields.map paramTy)).lookup z = some T := hz
     obtain ⟨i, hi, hzi⟩ : ∃ (i : Nat) (hi : i < xs.length), xs[i] = z := by
       obtain ⟨l1, l2, hl', _⟩ := List.lookup_eq_some_iff.mp hz'

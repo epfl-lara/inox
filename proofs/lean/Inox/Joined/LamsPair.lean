@@ -120,6 +120,48 @@ theorem pair_let_inv {rho ps : List IdPair} {y : Id} {a c f : Expr}
     exact ⟨_, _, _, xs, ys, rfl, h1, h2, rfl⟩
   · cases h
 
+theorem forall₂_mem_rel' {R : Expr → Expr → Prop} {b : Expr} :
+    ∀ {es fs : List Expr}, List.Forall₂ R es fs → b ∈ fs → ∃ a ∈ es, R a b
+  | _, _, .nil, h => by cases h
+  | _, _, .cons hr t, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨_, List.mem_cons_self, hr⟩
+    · obtain ⟨a, ha, r⟩ := forall₂_mem_rel' t h
+      exact ⟨a, List.mem_cons_of_mem _ ha, r⟩
+
+/-- What the second of two matching expressions assumes matches what the first one does. -/
+theorem assumed_pair {p f : Expr} (h : Assumed p f) : ∀ {rho ps : List IdPair} {e : Expr},
+    pair_expr ta tb rho e f = some ps → ∃ q rho' ps', Assumed q e ∧ pair_expr ta tb rho' q p = some ps' := by
+  induction h with
+  | here =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    exact ⟨_, _, _, .here, h1⟩
+  | kid ha _ ih =>
+    intro rho ps e h
+    obtain ⟨a, ha', qs, hq, -⟩ := forall₂_mem_rel' (pair_valKids h) ha
+    obtain ⟨q, r, s, h1, h2⟩ := ih hq
+    exact ⟨q, r, s, .kid ha' h1, h2⟩
+  | letA _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h1
+    exact ⟨q, r, s, .letA h1, h2⟩
+  | letB _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h2
+    exact ⟨q, r, s, .letB h1, h2⟩
+  | lam _ ih =>
+    intro rho ps e h
+    cases e <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, r, s, h1, h2⟩ := ih h2
+    exact ⟨q, r, s, .lam h1, h2⟩
+
 theorem pair_error_inv {rho ps : List IdPair} {e : Expr} (h : pair_expr ta tb rho e .Error = some ps) :
     e = .Error := by
   cases e <;> first | rfl | (unfold pair_expr at h; simp at h)
@@ -218,25 +260,25 @@ theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
 /-- The type check of the semantics gives the values of matching `Let`s one type, for type checks
 whose instances agree with one list of instances and whose substitutions agree with the type
 environments of the match. -/
-theorem letsPair_of {O : Oracle} (hO : O.SoundRest) {gt : List Inst}
+theorem letsPair_of {O : Oracle} (hO : O.SoundRest) {gt : List Inst} (hg : GoodInsts P gt)
     (hA : InstAgree GT (instL gt)) (hA' : InstAgree GT' (instL gt)) (hag : TyAgree σ ta)
     (hag' : TyAgree σ' tb) : LetsPair P GT GT' σ σ' ta tb := by
   intro rho ps a1 a2 Γ1 Γ2 U1 U2 hp hc h1 h2
   have hσ : ∀ {σ : List (Id × Ty)} {tys : List TypeBinding}, TyAgree σ tys →
       SubstAgree σ (ctxL (env_subst O tys)) := fun {σ tys} hag T =>
     (tyAgree_erase (tyAgree_env_subst hO tys) T).symm.trans (tyAgree_erase hag T)
-  have e := Inox.QEquiv.type_of_pair_all P gt (Inox.QEquiv.subPair_env hO ta tb) _ a1
-    (Nat.lt_succ_self _) a2 rho ps (eCtx Γ1) (eCtx Γ2) hp hc
+  obtain ⟨gt', -, hA2, H⟩ := exists_variants hg (Inox.QEquiv.subPair_env hO ta tb) a1 a2
+  have e := H rho ps (eCtx Γ1) (eCtx Γ2) hp hc
   obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
   simp only [pCs, pSs] at h1 h2
-  rw [type_of_eq fs cs ss is eqs fx gt _ a1 (Nat.lt_succ_self _),
-    type_of_eq fs cs ss is eqs fx gt _ a2 (Nat.lt_succ_self _), eCtx_eq, eCtx_eq,
-    tcE_mono_of hA (hσ hag) a1 (ctxAgree_erase Γ1) U1 h1,
-    tcE_mono_of hA' (hσ hag') a2 (ctxAgree_erase Γ2) U2 h2] at e
+  rw [type_of_eq fs cs ss is eqs fx gt' _ a1 (Nat.lt_succ_self _),
+    type_of_eq fs cs ss is eqs fx gt' _ a2 (Nat.lt_succ_self _), eCtx_eq, eCtx_eq,
+    tcE_mono_of (instAgree_trans hA hA2) (hσ hag) a1 (ctxAgree_erase Γ1) U1 h1,
+    tcE_mono_of (instAgree_trans hA' hA2) (hσ hag') a2 (ctxAgree_erase Γ2) U2 h2] at e
   cases e; rfl
 
 /-- `lamIn_pair_of`, for the type checks of `letsPair_of`. -/
-theorem lamIn_pair {O : Oracle} (hO : O.SoundRest) {gt : List Inst}
+theorem lamIn_pair {O : Oracle} (hO : O.SoundRest) {gt : List Inst} (hg : GoodInsts P gt)
     (hA : InstAgree GT (instL gt)) (hA' : InstAgree GT' (instL gt)) (hag : TyAgree σ ta)
     (hag' : TyAgree σ' tb) {Q rho ps : List IdPair} {Γ1 Γ2 Δ1 : List (Id × Ty)} {e1 e2 : Expr}
     {ps1 : List Param} {b1 : Expr} {T2 : Ty}
@@ -249,7 +291,7 @@ theorem lamIn_pair {O : Oracle} (hO : O.SoundRest) {gt : List Inst}
       (∃ T, tcE (pCs P) (pSs P) GT' σ' Δ2 (.Lambda ps2 b2) = some T) ∧
       ∃ D D2 R, Δ1 = D ++ Γ1 ∧ Δ2 = D2 ++ Γ2 ∧ rho' = R ++ rho ∧ D.map Prod.fst = R.map IdPair.fst ∧
         D2.map Prod.fst = R.map IdPair.snd :=
-  lamIn_pair_of (letsPair_of hO hA hA' hag hag') hin hp hQ hc ht
+  lamIn_pair_of (letsPair_of hO hg hA hA' hag hag') hin hp hQ hc ht
 
 end
 

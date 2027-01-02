@@ -338,9 +338,19 @@ def setElemPair : Ty → Ty → Bool
   | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
   | _, _ => false
 
+/-- The types of the components of tuples of a field of the input and of the field of Logos it is
+matched with: each the same primitive type (`setElemPair`), or tuples of such types, at any depth.
+The lowering keeps the values of these tuples as they are. -/
+def scalarTupPairs : List Ty → List Ty → Bool
+  | [], [] => true
+  | .TupleType As :: Ts, .TupleType As' :: Ts' => scalarTupPairs As As' && scalarTupPairs Ts Ts'
+  | T :: Ts, T' :: Ts' => setElemPair T T' && scalarTupPairs Ts Ts'
+  | _, _ => false
+
 /-- The type `T` of a field of the input, of which the type parameters are the type arguments, and
 the type `T'` of the field of Logos it is matched with: both the same primitive type, sets of the
-same primitive type (`setElemTy`), maps of the same primitive types, a sort of type arguments and a sort that `M` matches, or
+same primitive type (`setElemTy`), maps of the same primitive types, tuples of such
+components (`scalarTupPairs`), a sort of type arguments and a sort that `M` matches, or
 refinements of such types by the same predicate on the value alone. -/
 def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty → Bool
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
@@ -348,6 +358,7 @@ def fieldPair (F : List FunDef) (M : List (Id × List Ty × Id)) : Ty → Ty →
   | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
   | .SetType A, .SetType A' => setElemPair A A'
   | .MapType A B, .MapType A' B' => setElemPair A A' && setElemPair B B'
+  | .TupleType Ts, .TupleType Ts' => scalarTupPairs Ts Ts'
   | .ADTType s Ts, .ADTType s' [] =>
     M.any fun (a, Us, b) => a == s && tyEq 100 (.ADTType s Ts) (.ADTType a Us) && b == s'
   | .RefinementType y T p, .RefinementType y' T' p' =>
@@ -834,6 +845,66 @@ theorem fieldPair_of_setElemTy {F : List FunDef} {U : Ty} (h : setElemTy U = tru
     fieldPair F M U U = true := by
   cases U <;> simp_all [setElemTy, fieldPair]
 
+/-- A pair of component types that `scalarTupPairs` accepts: matched by `fieldPair`, and a primitive
+type of Logos or a tuple of such. -/
+theorem scalarTupPairs_cons {F : List FunDef} {S S' : Ty} {Ss Ss' : List Ty}
+    (h : scalarTupPairs (S :: Ss) (S' :: Ss') = true) :
+    fieldPair F M S S' = true ∧ scalarTupPairs Ss Ss' = true ∧
+      (setElemPair S S' = true ∨ ∃ Bs Bs', S = .TupleType Bs ∧ S' = .TupleType Bs') := by
+  by_cases ht : ∃ Bs Bs', S = .TupleType Bs ∧ S' = .TupleType Bs'
+  · obtain ⟨Bs, Bs', rfl, rfl⟩ := ht
+    simp only [scalarTupPairs, Bool.and_eq_true] at h
+    exact ⟨by simpa [fieldPair] using h.1, h.2, .inr ⟨_, _, rfl, rfl⟩⟩
+  · have h' : setElemPair S S' = true ∧ scalarTupPairs Ss Ss' = true := by
+      cases S <;> cases S' <;> simp_all [scalarTupPairs]
+    obtain ⟨hA0, hA⟩ := setElemPair_spec h'.1
+    exact ⟨by rw [hA0]; exact fieldPair_of_setElemTy hA, h'.2, .inl h'.1⟩
+
+/-- Primitive types of `setElemTy`, or tuples of such types, at any depth. -/
+def scalarTups : List Ty → Bool
+  | [] => true
+  | .TupleType As :: Ts => scalarTups As && scalarTups Ts
+  | T :: Ts => setElemTy T && scalarTups Ts
+
+theorem scalarTups_cons {T : Ty} {Ts : List Ty} (h : scalarTups (T :: Ts) = true) :
+    scalarTups Ts = true ∧ (setElemTy T = true ∨ ∃ As, T = .TupleType As ∧ scalarTups As = true) := by
+  by_cases ht : ∃ As, T = .TupleType As
+  · obtain ⟨As, rfl⟩ := ht
+    simp only [scalarTups, Bool.and_eq_true] at h
+    exact ⟨h.2, .inr ⟨As, rfl, h.1⟩⟩
+  · have h' : setElemTy T = true ∧ scalarTups Ts = true := by
+      cases T <;> simp_all [scalarTups]
+    exact ⟨h'.2, .inl h'.1⟩
+
+/-- The pairs of types that `scalarTupPairs` accepts are the same types, of `scalarTups`. -/
+theorem scalarTupPairs_eq : ∀ (Ts Ts' : List Ty), scalarTupPairs Ts Ts' = true →
+    Ts = Ts' ∧ scalarTups Ts = true
+  | [], [], _ => ⟨rfl, by simp [scalarTups]⟩
+  | [], _ :: _, h | _ :: _, [], h => by simp [scalarTupPairs] at h
+  | T :: Ts, T' :: Ts', h => by
+    by_cases ht : ∃ As As', T = .TupleType As ∧ T' = .TupleType As'
+    · obtain ⟨As, As', rfl, rfl⟩ := ht
+      simp only [scalarTupPairs, Bool.and_eq_true] at h
+      obtain ⟨rfl, h1⟩ := scalarTupPairs_eq As As' h.1
+      obtain ⟨rfl, h2⟩ := scalarTupPairs_eq Ts Ts' h.2
+      simp only [scalarTups, h1, h2, Bool.and_self, and_true]
+    · have h' : setElemPair T T' = true ∧ scalarTupPairs Ts Ts' = true := by
+        cases T <;> cases T' <;> simp_all [scalarTupPairs]
+      obtain ⟨rfl, hA⟩ := setElemPair_spec h'.1
+      obtain ⟨rfl, h2⟩ := scalarTupPairs_eq Ts Ts' h'.2
+      refine ⟨rfl, ?_⟩
+      cases T <;> simp_all [scalarTups, setElemTy]
+
+/-- The types of `scalarTups` have no refinements. -/
+theorem scalarTups_erase : ∀ (Ts : List Ty), scalarTups Ts = true → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    obtain ⟨h1, h2⟩ := scalarTups_cons h
+    simp only [erase_all, scalarTups_erase Ts h1, List.cons.injEq, and_true]
+    rcases h2 with h2 | ⟨As, rfl, h3⟩
+    · cases T <;> simp_all [setElemTy, erase]
+    · simp only [erase, scalarTups_erase As h3]
+
 theorem map_keys_prims : ∀ {xs : List MapEntry},
     (∀ a b, MapEntry.MapEntry a b ∈ xs → IsPrim a = true) → ∀ x ∈ map_keys xs, IsPrim x = true
   | [], _, x, hx => by simp [map_keys] at hx
@@ -1103,6 +1174,74 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         exact hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => by
           simp only [Oracle.rhsWith, hqa.2 _ _ (hTW.det_has_type hO a), hqa.2 _ _ (hTW.detC_of_det hholds),
             Bool.and_self])
+      | _ => simp [fieldPair] at hp
+    | TupleType As =>
+      simp only at hp
+      cases T' with
+      | TupleType As' =>
+        simp only [fieldPair] at hp
+        obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTQ).1 h
+        -- each component: a primitive value or a tuple of such, typed alike in the input and lowered
+        -- to itself
+        have key : ∀ (Us Us' : List Ty) (ws : List Value),
+            (∀ U ∈ Us, sizeOf (env_types E) + sizeOf U < m) → (∀ w ∈ ws, sizeOf w < n) →
+            scalarTupPairs (O.resolve_all (env_types E) Us) Us' = true →
+            List.Forall₂ (fun v t => O.has_type Q E' v t = true) ws Us' →
+            List.Forall₂ (fun v t => O.has_type R.program E v t = true) ws Us ∧
+              AnyRs (L.sig R).cmap C (fun k v v' => VK (L.sig R).cmap C k v v' CT) ws ws ∧
+              ∀ w ∈ ws, contains_function w = false := by
+          intro Us
+          induction Us with
+          | nil =>
+            intro Us' ws _ _ hs hq
+            rw [hO.resolve_all] at hs
+            cases Us' <;> simp [scalarTupPairs] at hs
+            cases hq
+            exact ⟨.nil, .nil, by simp⟩
+          | cons U Us ihU =>
+            intro Us' ws hU hw hs hq
+            rw [hO.resolve_all] at hs
+            cases Us' with
+            | nil => simp [scalarTupPairs] at hs
+            | cons U' Us' =>
+            cases hq with
+            | cons hq1 hqs =>
+            rename_i w ws
+            obtain ⟨hf, hs', hk⟩ := scalarTupPairs_cons (F := R.funs) hs
+            obtain ⟨a, c, -, e⟩ := up_field hO hTW hTQ ih m U U' w E E' (hU U (by simp))
+              (hw w (by simp)) hf hq1
+            obtain ⟨r1, r2, r3⟩ := ihU Us' ws (fun U hm => hU U (List.mem_cons_of_mem _ hm))
+              (fun w hm => hw w (List.mem_cons_of_mem _ hm)) hs' hqs
+            have hw' : upV L L.targs w = w ∧
+                AnyR (L.sig R).cmap C (fun k v v' => VK (L.sig R).cmap C k v v' CT) w w := by
+              rcases hk with hk | ⟨Bs, Bs', hB, rfl⟩
+              · obtain ⟨-, hA⟩ := setElemPair_spec hk
+                have hpx := isPrim_of_setElemTy hO hTQ hA hq1
+                exact ⟨upV_prim hpx, .prim hpx⟩
+              · obtain ⟨xs, rfl, -⟩ := (Inox.Lowered.has_type_tuple hO hTQ).1 hq1
+                have hup : upV L L.targs (.TupleV xs) = .TupleV xs := by simp [upV]
+                rw [hup, hB] at c
+                exact ⟨hup, vk_any.mp c⟩
+            rw [hw'.1] at a e
+            exact ⟨.cons a r1, .cons hw'.2 r2, by
+              intro x hx
+              simp only [List.mem_cons] at hx
+              rcases hx with rfl | hx
+              · exact e
+              · exact r3 x hx⟩
+        obtain ⟨k1, k2, k3⟩ := key As As' vs
+          (fun U hU => by
+            have := List.sizeOf_lt_of_mem hU
+            simp only [Ty.TupleType.sizeOf_spec] at hm; omega)
+          (fun w hw => by
+            have := List.sizeOf_lt_of_mem hw
+            simp only [Value.TupleV.sizeOf_spec] at hsz; omega)
+          hp hvs
+        have hup : upV L L.targs (.TupleV vs) = .TupleV vs := by simp [upV]
+        rw [hup]
+        refine ⟨(Inox.Lowered.has_type_tuple hO hTW).2 ⟨vs, rfl, k1⟩,
+          (by rw [hO.resolve]; exact vk_any.mpr (.tuple k2)), (by rw [hO.resolve]; exact .any _), by
+          simpa only [contains_function, any_no_closure_iff] using k3⟩
       | _ => simp [fieldPair] at hp
     | _ => cases T' <;> simp [fieldPair] at hp
 
@@ -1396,5 +1535,59 @@ theorem up_inv (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : 
   rw [hE]; exact hi
 
 end Up
+
+/-! ## The refinements of the fields of the query -/
+
+/-- The refinements `Rf` of the fields `fs'` of the constructor `c'` of Logos, position by
+position: none, or that of the field of `fs` of the input where its type parameters are the
+types of `σ`, a refinement by a predicate on the value alone. -/
+def refPos (F : List FunDef) (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (Id × Ty)) :
+    List Param → List (Id × Ty) → Bool
+  | [], [] => true
+  | .Param _ T :: fs, (f', _) :: fs' =>
+    (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
+      | none => true
+      | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
+        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q &&
+            Inox.Input.pureExprCheck y p ||
+          -- a refinement, maybe of a chain of refinements, refined in Logos by the conjunction of
+          -- their predicates, with their assumptions as conjunctions
+          chainPure F y U p && Inox.Lowered.exprEq 100 (normTop (chainPred F y U p)) q)
+        | .ADTType s [] => match q with
+          | .FunctionInvocation g [] [.Variable y'] => y' == y && I s == some g
+          | _ => false
+        | _ => false) && refPos F Rf I c' σ fs fs'
+  | _, _ => false
+
+/-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
+of `refPos` with those of Logos at the type arguments of the type. -/
+def RefCtors (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
+    (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Prop :=
+  ∀ s Ts s', (Ty.ADTType s Ts, s') ∈ M → ∀ c fs c' d i fs' s0 tparams inv eq,
+    lookup_ctor cs c = .Ok (.Constructor c s fs) → lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) →
+    K c (erase_all Ts) = some c' → findCtor D c' = some (d, i, fs') → refPos fns Rf I c' (tparams.zip Ts) fs fs' = true
+
+/-- `RefCtors`, as it is checked. -/
+def refCtorsCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
+    (D : List Data) (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Bool :=
+  M.all fun
+    | (.ADTType s Ts, _) => match lookup_sort ss s with
+      | .Ok (.Sort _ tparams _ _) => cs.all fun
+        | .Constructor c s1 fs => s1 != s || match K c (erase_all Ts) with
+          | some c' => match findCtor D c' with
+            | some (_, _, fs') => refPos fns Rf I c' (tparams.zip Ts) fs fs'
+            | none => true
+          | none => true
+      | _ => true
+    | _ => true
+
+theorem refCtors_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {K : CMap}
+    {D : List Data} {Rf : List Refinement} {I : Id → Option Id} {M : List (Ty × Id)}
+    (h : refCtorsCheck fns cs ss K D Rf I M = true) : RefCtors fns cs ss K D Rf I M := by
+  intro s Ts s' hm c fs c' d i fs' s0 tparams inv eq hc hs hK hf
+  have h1 := List.all_eq_true.mp h _ hm
+  simp only [hs] at h1
+  have h2 := List.all_eq_true.mp h1 _ (lookup_ctor_mem hc).1
+  simpa [hK, hf] using h2
 
 end Inox.Joined

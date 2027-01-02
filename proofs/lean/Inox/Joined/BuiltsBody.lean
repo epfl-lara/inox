@@ -268,7 +268,7 @@ theorem sh_of_match {o : Option ST} (h : (match o with | some (.sh _) => true | 
 /-- **What `builtVeq_of_check_at` asks of a body** with variables for its reads (`BuiltForm`), where the
 function passes `bodyVeqAt` at the instance that its type arguments resolve to. -/
 theorem bodyData_of_form {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
-    (hb : bodyVeqAt R.program dc B.fn (O.resolve_all B.tenv B.targs) = true) (hB : R.BuiltForm O B) :
+    (hb : bodyVeqAt R.program dc B.fn (O.resolve_all B.tenv B.targs) = true) {pc : Bool} (hB : R.BuiltForm O pc B) :
     ∃ g tparams params ptypes r body θ Os S,
       lookup_fun (funs R.program) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
         tparams.length = B.targs.length ∧ O.resolve_all B.tenv B.targs = θ ∧
@@ -278,7 +278,7 @@ theorem bodyData_of_form {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes)))) rd T) B.reads Os ∧
         J (dc.rules R.program O) O R.program (bind_types tparams θ []) (readCtx B.reads Os
           (params.zip (stA dc.E (erase_all (subst_types (zip_params tparams θ) ptypes))))) B.body (.sh S) := by
-  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, htl, -, hrs, hr, -, hap, -, -, -, hbody1, -⟩ := hB
+  obtain ⟨-, -, tparams, params, pts, ret, body, body0, body1, rs, hl, htl, -, hrs, hr, -, hap, -, -, -, hbody1, hpc, -⟩ := hB
   generalize hθ : O.resolve_all B.tenv B.targs = θ at hb
   unfold bodyVeqAt at hb
   rw [hl] at hb
@@ -296,10 +296,15 @@ theorem bodyData_of_form {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
     (table_read R.program dc (zip_params tparams θ)) (table_bnd R.program dc (zip_params tparams θ)) rs hap'
   have hsub := infer_substChain (K := K) (fun _ _ => rfl) _ _ _ _ _
     ((readNamed_chain rs B.body).symm.trans hr) hc false
-  have hU : ∃ S, infer K Γ false body1 = some (.sh S) := by
+  have hU0 : ∃ S, infer K Γ false body0 = some (.sh S) := by
     rcases hbody1 with e | e <;> rw [e]
     · exact sh_of_match hi1
     · exact sh_of_match hi2
+  have hU : ∃ S, infer K Γ false body1 = some (.sh S) := by
+    obtain ⟨S, hS⟩ := hU0
+    rcases hpc with rfl | ⟨-, hpc, -⟩
+    · exact ⟨S, hS⟩
+    · exact infer_pieces (fun _ _ => rfl) hS _ hpc
   obtain ⟨S, hS⟩ := hU
   rw [hsub] at hS
   refine ⟨B.fn, tparams, params, pts, ret, body, θ, readTys R.program K Γ rs, S, hl, htl, rfl, hok, ?_, ?_⟩
@@ -308,9 +313,9 @@ theorem bodyData_of_form {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
 
 /-- The type arguments of a function that passes `bodyVeqB` resolve to no type. -/
 theorem targs_of_bodyVeqB {R : InputRead} {dc : Decls} {B : Built} (hO : O.Sound)
-    (hb : bodyVeqB R.program dc B.fn = true) (hB : R.BuiltForm O B) :
+    (hb : bodyVeqB R.program dc B.fn = true) {pc : Bool} (hB : R.BuiltForm O pc B) :
     O.resolve_all B.tenv B.targs = [] := by
-  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, htl, -⟩ := hB
+  obtain ⟨-, -, tparams, params, pts, ret, body, body0, body1, rs, hl, htl, -⟩ := hB
   have h0 := hb
   unfold bodyVeqB bodyVeqAt at h0
   rw [hl] at h0

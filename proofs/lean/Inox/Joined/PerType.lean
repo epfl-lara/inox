@@ -121,7 +121,7 @@ theorem congr_iff (hO : O.Sound) {ps : List Param} {b : Expr} {e : Env}
   simp [hv, hw, ha, sameR, and_assoc]
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF P) (hD : TypesDet O P) (hA : ApplyMono O P)
+variable (hO : O.Sound) (hTW : O.TypingFull P) (hD : TypesDet O P) (hA : ApplyMono O P)
 
 /-- What `has_type_iff_per` and `same_iff_per` say of the type `T`, whose values that are the same at a
 depth are the same at the smaller ones. -/
@@ -212,7 +212,7 @@ theorem perOk_fn [KeepsAdmitted O P] {Ts : List Ty} {U : Ty} (hEr : erase (.Func
           (hU.1 E r).1 (h2 vs n r ((perL_self_iff hO hTW h E vs).2 hv) ha),
         fun ht vs hv => h3 ht vs ((perL_self_iff hO hTW h E vs).2 hv), h4⟩
     · rintro ⟨⟨-, -, ht⟩, h2, h3, h4⟩
-      have h5 := CloAsk.admitted (noOpaque_of_typingWF hTW) (tcva_fn_cloAsk ht)
+      have h5 := CloAsk.admitted hTW.noOpaque (tcva_fn_cloAsk ht)
       obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
       obtain ⟨w1, w2, -⟩ := hDf (E := E) h5
       refine ⟨ps, b, e, rfl, ?_, ?_, ?_, h4, by rw [env_types, resolve_empty hO]; exact h5⟩
@@ -232,7 +232,7 @@ theorem perOk_fn [KeepsAdmitted O P] {Ts : List Ty} {U : Ty} (hEr : erase (.Func
     have ht := (fnSpecT O P).tcv hv
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
     refine ⟨ps, b, e, rfl, ?_⟩
-    rw [congr_iff hO (hDf (E := []) (CloAsk.admitted (noOpaque_of_typingWF hTW) (tcva_fn_cloAsk hv.2.2))).2.2, TakesSame, tcv_params hO.toSoundRest ht]
+    rw [congr_iff hO (hDf (E := []) (CloAsk.admitted hTW.noOpaque (tcva_fn_cloAsk hv.2.2))).2.2, TakesSame, tcv_params hO.toSoundRest ht]
     refine forall_congr' fun vs => forall_congr' fun ws => ?_
     constructor
     · intro hc hp

@@ -79,13 +79,13 @@ theorem erase_all_erase_params : ∀ ps : List Param, erase_all (erase_params ps
     show erase (erase t) :: erase_all (erase_params ps) = _
     rw [erase_erase t, erase_all_erase_params ps]; rfl
 end
-/-- The closures admitted at a type, under a well-founded typing, are those that type check
-there. -/
-theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
+/-- The closures admitted at a type, under a well-founded typing without opaque closures, are those
+that type check there. -/
+theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (hO : O.NoOpaque P) (t : Ty)
     (ps : List Param) (b : Expr) (e : Env) (hv : O.AdmitNeed P (.ClosureV ps b e)) :
     Inox.Semantics.admitted O P t (.ClosureV ps b e) =
       Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
-  simp [Inox.Semantics.admitted, hT.admits _ _ hv]
+  simp [Inox.Semantics.admitted, hT.admits hO _ _ hv]
 
 /-- An admitted value is admissible, whatever the oracle admits. -/
 theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
@@ -1751,6 +1751,12 @@ theorem congruent_of_inert_det (hO : O.Sound) {P : Program} {ps : List Param} {b
 type has values whatever its result type. -/
 def PartialFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .PartialFunctions
+
+theorem PartialFns.prog {P : Program} (hP : PartialFns P) : progPartial P = true := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  simp only [PartialFns] at hP
+  subst hP
+  rfl
 
 /-- Where functions are partial, the typings take every closure as admitted. -/
 theorem admitNeed_of_partial {O : Oracle} {P : Program} (hP : PartialFns P) (v : Value) :

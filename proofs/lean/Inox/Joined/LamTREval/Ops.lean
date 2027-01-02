@@ -22,55 +22,58 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
+variable {Ws : Oracle → Prop} {Os O Ot : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
-  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n)
+  (hC : EqResp O P n)
   (hGT : ∃ GT', GTOk P GT' ∧ InstAgree GT GT')
-include hO hM hS hC hGT
+include hO hM hC hGT
 
 set_option linter.unusedTactic false in
 set_option maxHeartbeats 40000000 in
 omit hO in
 /-- `StepAt` of the forms of `evalPart` 0: literals, variables, `let`, conditionals and arithmetic. -/
-theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT σ Q I e) {e : Expr}
-    (hp : evalPart e = 0) (hs : sizeOf e < s + 1) : StepAt Ws O P l n GT σ Q I e := by
+theorem stepAt_ops {e : Expr}
+    (hN : (∃ qs, Os = O.withAnswers qs) ∧ ∃ qt, Ot = O.withAnswers qt)
+    (hS : hardE e = true → StepOk Ws Os O Ot P l n GT σ Q I)
+    (ih : ∀ a ∈ kidsE e, StepAt Ws Os O Ot P l n GT σ Q I a) (hp : evalPart e = 0) : StepAt Ws Os O Ot P l n GT σ Q I e := by
+  obtain ⟨⟨qs, rfl⟩, ⟨qt, rfl⟩⟩ := hN
   intro Γ T tys vs1 vs2 hok hE hG1 hG2 hag htys hB hQ hI v hv
-  have IH : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
+  have IH : ∀ a U, (a ∈ kidsE e ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
     fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag htys
       ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (ha.2.1 x hx),
         fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2 hI
-  have IHL : ∀ es : List Expr, (sizeOf es < s ∧ (∀ x, occurs_free_exprs x es = true →
+  have IHL : ∀ es : List Expr, ((∀ a ∈ es, a ∈ kidsE e) ∧ (∀ x, occurs_free_exprs x es = true →
       occurs_free x e = true) ∧ partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-    fun es hes a ha U hU => IH a U ⟨by have := List.sizeOf_lt_of_mem ha; omega,
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
+    fun es hes a ha U hU => IH a U ⟨hes.1 a ha,
       fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsOkL_mem hes.2.2 ha⟩ hU
   -- the values of the operands, with what the leaf relation asks of them
-  have IHG : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
+  have IHG : hardE e = true → ∀ a U, (a ∈ kidsE e ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRasked Ws P l (erase U))
-        (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-    fun a U ha hoka => er_with (IH a U ha hoka)
-      (fun _ hv => hS.asks hoka ha.2.2 hI (.inl rfl) hG1
+        (eval (O.withAnswers qs) P true n (.Env tys vs1) a) (fun m => eval (O.withAnswers qt) P true m (.Env tys vs2) a) :=
+    fun hc a U ha hoka => er_with (IH a U ha hoka)
+      (fun _ hv => (hS hc).asks hoka ha.2.2 hI (.inl ⟨rfl, rfl⟩) hG1
         ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag htys hv)
-      (fun _ _ hv => hS.asks hoka ha.2.2 hI (.inr rfl) hG2
+      (fun _ _ hv => (hS hc).asks hoka ha.2.2 hI (.inr ⟨rfl, rfl⟩) hG2
         ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag htys hv)
-  have IHLG : ∀ (es : List Expr) (Ts : List Ty), (sizeOf es < s ∧ (∀ x,
+  have IHLG : hardE e = true → ∀ (es : List Expr) (Ts : List Ty), ((∀ a ∈ es, a ∈ kidsE e) ∧ (∀ x,
       occurs_free_exprs x es = true → occurs_free x e = true) ∧
       partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) →
       tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       ER (TRLasked Ws P l (erase_all Ts))
-        (eval_list O P true n (.Env tys vs1) es) (fun m => eval_list O P true m (.Env tys vs2) es) :=
-    fun es Ts hes hT => er_with (er_tlist hT (IHL es hes))
+        (eval_list (O.withAnswers qs) P true n (.Env tys vs1) es) (fun m => eval_list (O.withAnswers qt) P true m (.Env tys vs2) es) :=
+    fun hc es Ts hes hT => er_with (er_tlist hT (IHL es hes))
       (fun _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
+        (hS hc).asks hU (partsOkL_mem hes.2.2 ha) hI (.inl ⟨rfl, rfl⟩) hG1 ⟨fun L h x hx =>
           (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
       (fun _ _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
+        (hS hc).asks hU (partsOkL_mem hes.2.2 ha) hI (.inr ⟨rfl, rfl⟩) hG2 ⟨fun L h x hx =>
           (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
-  cases e <;> (first | (cases hp; done) | skip) <;> (simp at hs) <;> simp only [tcE] at hok <;>
+  cases e <;> (first | (cases hp; done) | skip) <;> simp only [tcE] at hok <;>
     simp only [partsOk, Bool.and_eq_true] at hQ
   case IntegerLiteral i =>
     cases hok; rw [eval] at hv; cases hv
@@ -93,15 +96,16 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
     | Stuck => exact absurd hw hne
     | OutOfFuel => exact absurd hw (Inox.Equivalent.lookup_not_oof _ _)
   case Let y a b =>
+    have hS := hS rfl
     split at hok
     · rename_i U hU
       rw [eval] at hv
       split at hv
       · rename_i w hw
-        refine absorbV (IHG a U (by so) hU w hw) ?_
+        refine absorbV (IHG rfl a U (by so) hU w hw) ?_
         rintro w' ⟨hww, hw1, hw2⟩
         simp only [env_bind] at hv
-        obtain ⟨N2, v', hvv, h2⟩ := ih b (by omega) _ T tys _ _ hok (tenv_cons hE y hww)
+        obtain ⟨N2, v', hvv, h2⟩ := ih b (by simp [kidsE]) _ T tys _ _ hok (tenv_cons hE y hww)
           (leafEnv_cons hG1 y hw1) (leafEnv_cons hG2 y hw2) hag htys
           ⟨fun L h => ⟨.cons (fun x hxy hx => (hB.out L h).1 x (by simp [occurs_free, hxy, hx])) U w,
             .cons (fun x hxy hx => (hB.out L h).2 x (by simp [occurs_free, hxy, hx])) U w'⟩⟩
@@ -120,33 +124,33 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
         refine absorbV (er_bool (er_eq_of_tr (by simp) (IH c _ (by so) hc)) b hb) ?_
         intro b' hbb; subst hbb
         -- the branch taken, given that it type checks at `T`
-        have br : ∀ (x : Expr) (hx : sizeOf x < s ∧ (∀ y, occurs_free y x = true →
+        have br : ∀ (x : Expr) (hx : x ∈ kidsE (.IfExpr c t f) ∧ (∀ y, occurs_free y x = true →
             occurs_free y (.IfExpr c t f) = true) ∧
             partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ x = true), tcE (pCs P) (pSs P) GT σ Γ x = some T →
-            eval O P true n (.Env tys vs1) x = .Ok v →
-            (∀ m w, eval O P true m (.Env tys vs2) x = .Ok w →
-              eval_bool O P true m (.Env tys vs2) c = .Ok b →
-              eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w) →
+            eval (O.withAnswers qs) P true n (.Env tys vs1) x = .Ok v →
+            (∀ m w, eval (O.withAnswers qt) P true m (.Env tys vs2) x = .Ok w →
+              eval_bool (O.withAnswers qt) P true m (.Env tys vs2) c = .Ok b →
+              eval (O.withAnswers qt) P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w) →
             ∃ N w, TRq Ws P l (erase T) v w ∧ ∀ m, N ≤ m →
-              eval_bool O P true m (.Env tys vs2) c = .Ok b →
-              eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := by
+              eval_bool (O.withAnswers qt) P true m (.Env tys vs2) c = .Ok b →
+              eval (O.withAnswers qt) P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := by
           intro x hx hxT hxv hk
           refine absorbV (IH x _ hx hxT v hxv) ?_
           intro w hw
           exact closeV 0 w (fun m _ h2 h1 => hk m w h2 h1) hw
-        have hT : b = true → eval O P true n (.Env tys vs1) t = .Ok v := fun hbt => by
+        have hT : b = true → eval (O.withAnswers qs) P true n (.Env tys vs1) t = .Ok v := fun hbt => by
           simpa [hbt] using hv
-        have hF : b ≠ true → eval O P true n (.Env tys vs1) f = .Ok v := fun hbt => by
+        have hF : b ≠ true → eval (O.withAnswers qs) P true n (.Env tys vs1) f = .Ok v := fun hbt => by
           simpa [hbt] using hv
-        have kt : b = true → ∀ m w, eval O P true m (.Env tys vs2) t = .Ok w →
-            eval_bool O P true m (.Env tys vs2) c = .Ok b →
-            eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
+        have kt : b = true → ∀ m w, eval (O.withAnswers qt) P true m (.Env tys vs2) t = .Ok w →
+            eval_bool (O.withAnswers qt) P true m (.Env tys vs2) c = .Ok b →
+            eval (O.withAnswers qt) P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
           rw [eval, h1]; simp only [hbt, dite_true]; exact h2
-        have kf : b ≠ true → ∀ m w, eval O P true m (.Env tys vs2) f = .Ok w →
-            eval_bool O P true m (.Env tys vs2) c = .Ok b →
-            eval O P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
+        have kf : b ≠ true → ∀ m w, eval (O.withAnswers qt) P true m (.Env tys vs2) f = .Ok w →
+            eval_bool (O.withAnswers qt) P true m (.Env tys vs2) c = .Ok b →
+            eval (O.withAnswers qt) P true m (.Env tys vs2) (.IfExpr c t f) = .Ok w := fun hbt m w h2 h1 => by
           rw [eval, h1]; simp only [hbt]; exact h2
-        have errv : ∀ x, isError x = true → eval O P true n (.Env tys vs1) x = .Ok v → False :=
+        have errv : ∀ x, isError x = true → eval (O.withAnswers qs) P true n (.Env tys vs1) x = .Ok v → False :=
           fun x hx h => by cases x <;> simp [isError] at hx; rw [eval] at h; cases h
         split at hok
         · rename_i hte
@@ -197,7 +201,7 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
       · rename_i hall
         cases hok
         rw [eval] at hv
-        refine absorbV (er_and (Ws := Ws) (l := l) (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
+        refine absorbV (er_and (Ot := O.withAnswers qt) (Ws := Ws) (l := l) (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
         · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
           have := ebeq_sound (List.all_eq_true.mp hall A hA)
           subst this
@@ -214,7 +218,7 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
       · rename_i hall
         cases hok
         rw [eval] at hv
-        refine absorbV (er_or (Ws := Ws) (l := l) (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
+        refine absorbV (er_or (Ot := O.withAnswers qt) (Ws := Ws) (l := l) (e2 := .Env tys vs2) (fun a ha => ?_) v hv) ?_
         · obtain ⟨A, hA, hA'⟩ := tcL_mem hAs a ha
           have := ebeq_sound (List.all_eq_true.mp hall A hA)
           subst this

@@ -144,6 +144,7 @@ theorem IsDflt.not_let {y : Id} {a c : Expr} (h : IsDflt P (.Let y a c)) : False
 theorem lamsOk_dflt [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)} {e : Expr} (h : IsDflt P e)
     (hp : pure_expr (pSs P) e = true) (hd : CtxDecl (pSs P) Γ e) :
     LamsOk (.admitted O P) P [] [] Γ e := by
+  refine ⟨?_, fun Δ p h' => absurd hp (by simp [not_assumed_of_pure h'.assumed])⟩
   intro Δ ps b hm
   induction hm with
   | lam =>
@@ -404,8 +405,8 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hcc : O.Consis
     case FunctionType Ts U =>
       obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
       have ht' := ht
-      simp only [tcE, Option.map_eq_some_iff] at ht'
-      obtain ⟨B, hB, hBU⟩ := ht'
+      simp only [tcE] at ht'
+      obtain ⟨B, hB, hBU⟩ := Option.map_eq_some_iff.mp (ite_none_some ht')
       simp only [erase, Ty.FunctionType.injEq] at hE
       have hl := lamTys_dflt hE.1
       unfold lamTys at hl
