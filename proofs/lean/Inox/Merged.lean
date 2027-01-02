@@ -3,6 +3,7 @@ module
 
 public import Inox.MonoAll
 public import Inox.Mathlib.CasesM
+public import Inox.Joined.BoolInv
 import all Inox.Semantics
 
 @[expose] public section
@@ -586,6 +587,8 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
   interps : ∀ f tps g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
     fo b = true
+  /-- The invariants of the sorts of `P` give Booleans, so building a value asks the oracle nothing. -/
+  invBool : ∀ s s0 tps g eq, lookup_sort ss s = .Ok (.Sort s0 tps (some g) eq) → Inox.Joined.boolInv fs g = true
 
 section
 variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -616,7 +619,7 @@ theorem sim_call (hX : Ext fs cs ss is fs' cs' ss')
   · exact Sim.refl _
   · exact Sim.refl _
 
-theorem sim_construct (hX : Ext fs cs ss is fs' cs' ss')
+theorem sim_construct (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
     (hcall : ∀ f tps tenv vs, Sim (call O (prog fs cs ss is) true n f tps tenv vs)
       (call O (prog fs' cs' ss' is) true n f tps tenv vs))
     (tys : List TypeBinding) (vs vs' : List Binding) (c : Id) (tps : List Ty) (xs : List Value) :
@@ -629,14 +632,22 @@ theorem sim_construct (hX : Ext fs cs ss is fs' cs' ss')
   obtain ⟨_, s, _⟩ := k
   dsimp only
   sim_step (hX.sorts s)
-  rename_i srt _
+  rename_i srt hs
   obtain ⟨_, _, inv, _⟩ := srt
   cases inv with
   | none => exact Sim.refl _
   | some inv =>
     dsimp only
-    sim_step (hcall _ _ _ _)
-    exact Sim.refl _
+    have hb := hX.invBool _ _ _ _ _ hs
+    simp only [Inox.Joined.boolInv, Inox.Joined.boolExpr, Inox.Joined.boolRes, Bool.and_eq_true] at hb
+    intro v hv
+    split at hv
+    · next holds hc =>
+      obtain ⟨b, rfl⟩ := Inox.Joined.call_boolRes hO hb.2 n.toNat n (Nat.le_refl _) inv hb.1 _ _ _ _ hc
+      rw [hcall _ _ _ _ _ hc]
+      cases b <;> exact hv
+    · cases hv
+    · cases hv
 
 theorem veq (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (a b : Value) :
     O.value_eq (prog fs' cs' ss' is) fuel a b = O.value_eq (prog fs cs ss is) fuel a b :=
@@ -661,7 +672,7 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
   | exact sim_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
       (foL_mem (by assumption) ha) _ _ _ hv
   | exact hcall _ _ _ _
-  | exact sim_construct hX hcall _ _ _ _ _ _
+  | exact sim_construct hO hX hcall _ _ _ _ _ _
   | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
   | exact hv _
   | rw [veq hO hX]

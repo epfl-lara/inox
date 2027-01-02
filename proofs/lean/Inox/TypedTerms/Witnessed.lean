@@ -22,7 +22,7 @@ import all Logos.Sexp
 
 Where the input negates a quantifier, variables of the query witness its parameters (`Link.ω`), and
 they hold the lowerings of values of the types of the parameters. `witGroups` are these variables, for
-each such quantifier, with those of the input: the type of a parameter may mention these, and the
+each such quantifier, and for those whose witnesses have values where they hold too (`Link.instPs`), with those of the input: the type of a parameter may mention these, and the
 parameters before it. `witGroup_typed` proves that they have values of their types where the witness of
 the quantifier has.
 -/
@@ -54,10 +54,17 @@ def negParams (R : InputRead) : List (List Param) :=
     | .Forall ps _ => some ps
     | _ => none
 
+/-- The parameters of the quantifiers of the input whose witnesses have values of their types, whether the
+quantifiers hold or not (`Link.instPs`). -/
+def instParams (R : InputRead) (L : Link) : List (List Param) :=
+  (Link.exs R).filterMap fun
+    | .Forall ps _ => if L.instPs R ps then some ps else none
+    | _ => none
+
 /-- The variables of the query, of the types `Γ`, that witness the quantifiers that the input
-negates. -/
+negates, and those whose witnesses have values where they hold too. -/
 def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVar × List QVar) :=
-  (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R))
+  (negParams R ++ instParams R L).map (witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R))
 
 theorem wctxD_congr {S S' : LSig} (h : (dataWit S, S.instOf) = (dataWit S', S'.instOf)) (Γc : Id → Option (Expr × LK))
     (cg : Wits) (ω : List (Id × Id)) (ps : List Param) :
@@ -76,7 +83,12 @@ theorem witGroups_congr {R : InputRead} {L L' : Link}
       witGroup (L'.sig R) (L'.ctx R) (L'.wits R) L'.ω Γ (inputVars R) := by
     funext ps
     simp only [witGroup, wctxD_congr hd, hc, hg, hω]
-  simp only [witGroups, this]
+  have hi : instParams R L = instParams R L' := by
+    have hd : L.dfltOk R = L'.dfltOk R := by funext T; simp only [Link.dfltOk, hg]
+    have hk : L.instKey R = L'.instKey R := by funext y T; simp only [Link.instKey, hd, hg, hω]
+    have hp : L.instPs R = L'.instPs R := by funext ps; simp only [Link.instPs, hk, hg, hω]
+    simp only [instParams, hp]
+  simp only [witGroups, this, hi]
 
 theorem lookup_append_env_none : ∀ {ids : List Id} {vs : List Value} {bs vars : List Binding} {z : Id},
     bind_all ids vs = .Ok bs → z ∉ ids → lookup_var (append_env bs vars) z = lookup_var vars z

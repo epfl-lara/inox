@@ -790,7 +790,8 @@ blockers of the calls mention is all that keeps them from an order, and the `Ena
 the check asks. -/
 theorem intendedCheck_cut {r : TermSteps} {q : List Step × List Term}
     (hi : ∀ st ∈ q.1, Introduces st)
-    (hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} (modelBase r)).contains s = false)
+    (hb : ∀ st ∈ q.1, ∀ s, symName st = some s →
+      (addClauseNames {} (modelBase (withSteps r (cutArranged r q)))).contains s = false)
     (hd : q.1.Pairwise fun a b => symName a ≠ symName b) (hl : LoopsCut (startsCall r) q.1)
     (hm : EnablesMeant (withSteps r (cutArranged r q))) :
     intendedCheck (withSteps r (cutArranged r q)) = true := by

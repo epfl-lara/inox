@@ -92,7 +92,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     dsimp only
     rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf),
       hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
-  | tupleCons h hr iht ihr =>
+  | tupleCons h hr ihs2 ihr =>
     have w := (param_alike hB hSo hC hT (.tupleCons h hr)).wfP
     have wt := (param_alike hB hSo hC hT h).wfP
     have wr := (param_alike hB hSo hC hT hr).wfP
@@ -106,7 +106,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         rw [hO.have_types _ _ _ _ (by wf_leaf), hO.have_types _ _ _ _ (by wf_leaf)]
       | cons u us =>
         rw [(tuple_typed hO (wt vars u) (wr vars _)).2, (tuple_typed hO (wt vars' u) (wr vars' _)).2,
-          iht vars vars' u, ihr vars vars' _]
+          ihs2 vars vars' u, ihr vars vars' _]
     | _ => rw [hO.has_type _ _ _ _ (w vars _), hO.has_type _ _ _ _ (w vars' _)]
   | @refine A A' k x p p' h hp ih =>
     -- the truth of the predicate is that of the predicate of the input, whatever the variables

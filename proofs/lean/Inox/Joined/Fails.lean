@@ -42,7 +42,7 @@ where the variables of the query that witness them have the values of the witnes
 theorem fails_lowered {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -54,10 +54,7 @@ theorem fails_lowered {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Pro
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -146,7 +143,7 @@ the Booleans. -/
 theorem fails_lowered_at {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -158,10 +155,7 @@ theorem fails_lowered_at {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : 
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -200,7 +194,7 @@ the variables of the query that witness them have the values of the witnesses. -
 theorem fails_call_lowered {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -212,10 +206,7 @@ theorem fails_call_lowered {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P 
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -304,7 +295,7 @@ whose witnesses are the values of the variables of the query that witness them, 
 theorem falseSound_of {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -316,10 +307,7 @@ theorem falseSound_of {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Pro
       unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGF : GfCalls Gs G O Ps S C Cd CT)
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)

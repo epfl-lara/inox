@@ -760,9 +760,12 @@ theorem callsOk_starP [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
   callsOk_of hO hty hS hP _ M0 N cd n (fun _ hs _ _ hvs hc => by
     rw [interpP, predInterp_other hS hs (hc.prop_false hP hs)]
     exact interpOf_eq hO hS hP (fun m => call_congr hO hty hS hP cd hM0 hN hu _ m rfl) hs hvs hc)
-    fun s hs hfl f vs hvs => by
+    (fun s hs hfl f vs hvs => by
       rw [interpP, predInterp_other hS hs (hP.prop_of_fail hs hfl)]
-      exact failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _
+      exact failInterp_fail hS hs hfl (hP.fails s hs hfl) hvs _)
+    fun s hs s' hs' hf vs => by
+      rw [interpP, predInterp_other hS hs hf.2.2.2.2.2.1, interpOf, failInterp_noFail hS hs hf.2.2.2.2.1]
+      exact callFailInterp_fail hS hs hs' hf vs _
 
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates. -/

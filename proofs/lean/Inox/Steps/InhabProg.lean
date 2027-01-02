@@ -16,11 +16,16 @@ import all Inox.Semantics
 
 `Steps.Drop.inhabTy` runs without program constructors or sorts, so it cannot verify that an
 `ADTType` has a value. This module provides a fuel-bounded, program-aware inhabitedness checker
-`inhabTyP cs ss n T` (and `inhabP cs ss n ps`) that accepts every type accepted by `Drop.inhabTy`
-plus any `ADTType s args` whose sort has no invariant (`inv = none`) and has at least one
-constructor in `cs` whose fields are recursively inhabited at depth `n` (including recursive ADTs,
-polymorphic ADTs, ADTs with custom equality, and ADTs containing `FunctionType`, `PiType`,
-`SigmaType`, `MapType`, `SetType`, `BagType`, `PropType`, and `trivTrue`-refined fields).
+`inhabTyP cs ss tvs n T` (and `inhabP cs ss tvs n ps`) that accepts every type accepted by
+`Drop.inhabTy`, the type parameters `tvs`, which are taken to have values, plus any `ADTType s
+args` whose sort has no invariant (`inv = none`) and has at least one constructor in `cs` whose
+fields are recursively inhabited at depth `n` (including recursive ADTs, polymorphic ADTs, ADTs
+with custom equality, and ADTs containing `FunctionType`, `PiType`, `SigmaType`, `MapType`,
+`SetType`, `BagType`, `PropType`, and `trivTrue`-refined fields). The fields are checked with the
+type parameters of the sort whose arguments have values (`okParams`), so that `Box[Int]` has a
+value where `box(val: A)` is a constructor of `Box[A]`. Its soundness (`inhabTyP_det_at`) holds
+in the type environments where the type parameters `tvs` have values (`TvsOk`), which every one
+does for `tvs = []` (`inhabTyP_det`).
 
 It also provides:
 - Admissibility-conditional constant-closure witnesses (`fn_inhabP_det_of_admits`,
@@ -40,30 +45,72 @@ variable {Gs : Graph}
 
 /-! ## Program-aware inhabitedness predicates -/
 
+/-- The type parameters among `ids` that `ts` binds to types that `f` accepts, as `bind_types ids
+ts` binds them: a parameter is bound by its first occurrence in `ids`. -/
+def okParams (f : Ty → Bool) : List Id → List Ty → List Id
+  | x :: xs, t :: ts => if f t then x :: okParams f xs ts else (okParams f xs ts).filter (· != x)
+  | _, _ => []
+
+theorem okParams_lookup {f : Ty → Bool} {env : List TypeBinding} :
+    ∀ {ids : List Id} {ts : List Ty} {x : Id}, x ∈ okParams f ids ts →
+      ∃ y t, lookup_type (bind_types ids ts env) x = some (.TypeBinding y t env) ∧ f t = true
+  | [], _, _, h | _ :: _, [], _, h => by simp [okParams] at h
+  | y :: ids, t :: ts, x, h => by
+    simp only [okParams] at h
+    simp only [bind_types, lookup_type]
+    split at h
+    · next hf =>
+      by_cases hx : x = y
+      · subst hx; exact ⟨x, t, by simp, hf⟩
+      · rw [dite_eq_right hx]
+        exact okParams_lookup ((List.mem_cons.mp h).resolve_left hx)
+    · obtain ⟨h, hx⟩ := List.mem_filter.mp h
+      have hx : ¬x = y := by simpa using hx
+      rw [dite_eq_right hx]; exact okParams_lookup h
+
+theorem okParams_mono {f g : Ty → Bool} (hfg : ∀ t, f t = true → g t = true) :
+    ∀ {ids : List Id} {ts : List Ty} {x : Id}, x ∈ okParams f ids ts → x ∈ okParams g ids ts
+  | [], _, _, h | _ :: _, [], _, h => by simp [okParams] at h
+  | y :: ids, t :: ts, x, h => by
+    simp only [okParams] at h ⊢
+    by_cases hf : f t = true
+    · rw [ite_eq_left hf] at h; rw [ite_eq_left (hfg t hf)]
+      rcases List.mem_cons.mp h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (okParams_mono hfg h)
+    · rw [ite_eq_right hf] at h
+      obtain ⟨h, hx⟩ := List.mem_filter.mp h
+      split
+      · exact List.mem_cons_of_mem _ (okParams_mono hfg h)
+      · exact List.mem_filter.mpr ⟨okParams_mono hfg h, hx⟩
+
 mutual
 /-- Fuel-bounded program-aware inhabitedness check for a single type, extending `Drop.inhabTy`
 with `ADTType s args` whose sort in `ss` has no invariant and has a constructor in `cs` whose
-fields are recursively inhabited. -/
-def inhabTyP (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
+fields are recursively inhabited, where the type parameters `tvs` are taken to have values: in
+the fields of a sort, those of its parameters whose arguments have values (`okParams`). -/
+def inhabTyP (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) : Nat → Ty → Bool
   | 0, _ => false
   | n + 1, T =>
     match T with
     | .PropType | .UnitType | .CharType | .RealType | .StringType | .RoundingModeType
     | .BVType _ _ | .FPType _ _ | .SetType _ | .BagType _ => true
-    | .RefinementType _ u p => if trivTrue p then inhabTyP cs ss n u else false
+    | .RefinementType _ u p => if trivTrue p then inhabTyP cs ss tvs n u else false
     | .FunctionType _ u => (Drop.inertWit u).isSome
     | .PiType _ u => (Drop.inertWit u).isSome
-    | .MapType _ w => inhabTyP cs ss n w
-    | .TupleType ts => inhabTysP cs ss n ts
-    | .SigmaType ps tb => inhabP cs ss n ps && inhabTyP cs ss n tb
-    | .ADTType s _ =>
+    | .MapType _ w => inhabTyP cs ss tvs n w
+    | .TupleType ts => inhabTysP cs ss tvs n ts
+    | .SigmaType ps tb => inhabP cs ss tvs n ps && inhabTyP cs ss tvs n tb
+    | .TypeParameter x => tvs.contains x || (witness (.TypeParameter x)).isSome
+    | .ADTType s args =>
       match lookup_sort ss s with
-      | .Ok (.Sort _ _ none _) =>
+      | .Ok (.Sort _ tps none _) =>
         cs.any fun
           | .Constructor c s' _ =>
             s' == s &&
               match lookup_ctor cs c with
-              | .Ok (.Constructor _ s2 fs) => s2 == s && inhabP cs ss n fs
+              | .Ok (.Constructor _ s2 fs) =>
+                s2 == s && inhabP cs ss (okParams (fun t => inhabTyP cs ss tvs n t) tps args) n fs
               | _ => false
       | _ => false
     | T => (witness T).isSome
@@ -72,17 +119,17 @@ decreasing_by
   all_goals exact Prod.Lex.left _ _ (Nat.lt_succ_self _)
 
 /-- Fuel-bounded program-aware inhabitedness check for a list of types. -/
-def inhabTysP (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → Bool
+def inhabTysP (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) : Nat → List Ty → Bool
   | _, [] => true
-  | n, t :: ts => inhabTyP cs ss n t && inhabTysP cs ss n ts
+  | n, t :: ts => inhabTyP cs ss tvs n t && inhabTysP cs ss tvs n ts
 termination_by n ts => (n, sizeOf ts)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 
 /-- Fuel-bounded program-aware inhabitedness check for a list of parameters. -/
-def inhabP (cs : List Constructor) (ss : List ADTSort) : Nat → List Param → Bool
+def inhabP (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) : Nat → List Param → Bool
   | _, [] => true
-  | n, .Param _ T :: ps => inhabTyP cs ss n T && inhabP cs ss n ps
+  | n, .Param _ T :: ps => inhabTyP cs ss tvs n T && inhabP cs ss tvs n ps
 termination_by n ps => (n, sizeOf ps)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
@@ -91,54 +138,58 @@ end
 /-! ## Fuel monotonicity and embedding of `Drop.inhabTy` -/
 
 mutual
+/-- `inhabTyP` accepts more types with more fuel and more type parameters that have values. -/
 theorem inhabTyP_mono {cs : List Constructor} {ss : List ADTSort} :
-    ∀ (n m : Nat) (T : Ty), n ≤ m → inhabTyP cs ss n T = true → inhabTyP cs ss m T = true
-  | 0, _, _, _, h => by simp [inhabTyP] at h
-  | _ + 1, 0, _, hnm, _ => by omega
-  | _ + 1, _ + 1, .PropType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .UnitType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .CharType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .RealType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .StringType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .RoundingModeType, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .BVType _ _, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .FPType _ _, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .SetType _, _, _ => by simp [inhabTyP]
-  | _ + 1, _ + 1, .BagType _, _, _ => by simp [inhabTyP]
-  | n + 1, m + 1, .RefinementType _ u p, hnm, h => by
+    ∀ (tvs tvs' : List Id) (n m : Nat) (T : Ty), n ≤ m → (∀ x ∈ tvs, x ∈ tvs') →
+      inhabTyP cs ss tvs n T = true → inhabTyP cs ss tvs' m T = true
+  | _, _, 0, _, _, _, _, h => by simp [inhabTyP] at h
+  | _, _, _ + 1, 0, _, hnm, _, _ => by omega
+  | _, _, _ + 1, _ + 1, .PropType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .UnitType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .CharType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .RealType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .StringType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .RoundingModeType, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .BVType _ _, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .FPType _ _, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .SetType _, _, _, _ => by simp [inhabTyP]
+  | _, _, _ + 1, _ + 1, .BagType _, _, _, _ => by simp [inhabTyP]
+  | tvs, tvs', n + 1, m + 1, .RefinementType _ u p, hnm, hs, h => by
     have hlt : n ≤ m := Nat.le_of_succ_le_succ hnm
     simp only [inhabTyP] at h ⊢
     split at h
-    · next hp => rw [ite_eq_left hp]; exact inhabTyP_mono n m u hlt h
+    · next hp => rw [ite_eq_left hp]; exact inhabTyP_mono tvs tvs' n m u hlt hs h
     · cases h
-  | _ + 1, _ + 1, .FunctionType _ _, _, h => by simp only [inhabTyP] at h ⊢; exact h
-  | _ + 1, _ + 1, .PiType _ _, _, h => by simp only [inhabTyP] at h ⊢; exact h
-  | _ + 1, _ + 1, .IntegerType, _, h => by simp only [inhabTyP] at h ⊢; exact h
-  | _ + 1, _ + 1, .BooleanType, _, h => by simp only [inhabTyP] at h ⊢; exact h
-  | _ + 1, _ + 1, .TypeParameter _, _, h => by simp only [inhabTyP] at h ⊢; exact h
-  | n + 1, m + 1, .MapType _ w, hnm, h => by
+  | _, _, _ + 1, _ + 1, .FunctionType _ _, _, _, h => by simp only [inhabTyP] at h ⊢; exact h
+  | _, _, _ + 1, _ + 1, .PiType _ _, _, _, h => by simp only [inhabTyP] at h ⊢; exact h
+  | _, _, _ + 1, _ + 1, .IntegerType, _, _, h => by simp only [inhabTyP] at h ⊢; exact h
+  | _, _, _ + 1, _ + 1, .BooleanType, _, _, h => by simp only [inhabTyP] at h ⊢; exact h
+  | _, _, _ + 1, _ + 1, .TypeParameter x, _, hs, h => by
+    simp only [inhabTyP, Bool.or_eq_true, List.contains_iff_mem] at h ⊢
+    exact h.imp (hs x) id
+  | tvs, tvs', n + 1, m + 1, .MapType _ w, hnm, hs, h => by
     have hlt : n ≤ m := Nat.le_of_succ_le_succ hnm
     simp only [inhabTyP] at h ⊢
-    exact inhabTyP_mono n m w hlt h
-  | n + 1, m + 1, .TupleType ts, hnm, h => by
+    exact inhabTyP_mono tvs tvs' n m w hlt hs h
+  | tvs, tvs', n + 1, m + 1, .TupleType ts, hnm, hs, h => by
     have hlt : n ≤ m := Nat.le_of_succ_le_succ hnm
     simp only [inhabTyP] at h ⊢
-    exact inhabTysP_mono n m ts hlt h
-  | n + 1, m + 1, .SigmaType ps tb, hnm, h => by
+    exact inhabTysP_mono tvs tvs' n m ts hlt hs h
+  | tvs, tvs', n + 1, m + 1, .SigmaType ps tb, hnm, hs, h => by
     have hlt : n ≤ m := Nat.le_of_succ_le_succ hnm
     simp only [inhabTyP, Bool.and_eq_true] at h ⊢
-    exact ⟨inhabP_mono n m ps hlt h.1, inhabTyP_mono n m tb hlt h.2⟩
-  | n + 1, m + 1, .ADTType s _, hnm, h => by
+    exact ⟨inhabP_mono tvs tvs' n m ps hlt hs h.1, inhabTyP_mono tvs tvs' n m tb hlt hs h.2⟩
+  | tvs, tvs', n + 1, m + 1, .ADTType s args, hnm, hs, h => by
     have hlt : n ≤ m := Nat.le_of_succ_le_succ hnm
     simp only [inhabTyP] at h ⊢
-    cases hs : lookup_sort ss s with
-    | Stuck | OutOfFuel => simp [hs] at h
+    cases hsrt : lookup_sort ss s with
+    | Stuck | OutOfFuel => simp [hsrt] at h
     | Ok srt =>
-      rcases srt with ⟨_, _, inv, _⟩
+      rcases srt with ⟨_, tps, inv, _⟩
       cases inv with
-      | some _ => simp [hs] at h
+      | some _ => simp [hsrt] at h
       | none =>
-        simp only [hs, List.any_eq_true] at h ⊢
+        simp only [hsrt, List.any_eq_true] at h ⊢
         obtain ⟨ctor, hmem, hc⟩ := h
         refine ⟨ctor, hmem, ?_⟩
         rcases ctor with ⟨c, s', _⟩
@@ -148,35 +199,39 @@ theorem inhabTyP_mono {cs : List Constructor} {ss : List ADTSort} :
         | Ok k =>
           rcases k with ⟨_, s2, fs⟩
           simp only [hl, Bool.and_eq_true] at hc ⊢
-          exact ⟨hc.1, hc.2.1, inhabP_mono n m fs hlt hc.2.2⟩
-termination_by n _ T _ _ => (n, sizeOf T)
+          refine ⟨hc.1, hc.2.1, inhabP_mono _ _ n m fs hlt ?_ hc.2.2⟩
+          exact fun x hx => okParams_mono
+            (fun t ht => inhabTyP_mono tvs tvs' n m t hlt hs ht) hx
+termination_by _ _ n _ T _ _ _ => (n, sizeOf T)
 decreasing_by
   all_goals exact Prod.Lex.left _ _ (Nat.lt_succ_self _)
 
 theorem inhabTysP_mono {cs : List Constructor} {ss : List ADTSort} :
-    ∀ (n m : Nat) (ts : List Ty), n ≤ m → inhabTysP cs ss n ts = true → inhabTysP cs ss m ts = true
-  | _, _, [], _, _ => by simp [inhabTysP]
-  | n, m, t :: ts, hnm, h => by
+    ∀ (tvs tvs' : List Id) (n m : Nat) (ts : List Ty), n ≤ m → (∀ x ∈ tvs, x ∈ tvs') →
+      inhabTysP cs ss tvs n ts = true → inhabTysP cs ss tvs' m ts = true
+  | _, _, _, _, [], _, _, _ => by simp [inhabTysP]
+  | tvs, tvs', n, m, t :: ts, hnm, hs, h => by
     simp only [inhabTysP, Bool.and_eq_true] at h ⊢
-    exact ⟨inhabTyP_mono n m t hnm h.1, inhabTysP_mono n m ts hnm h.2⟩
-termination_by n _ ts _ _ => (n, sizeOf ts)
+    exact ⟨inhabTyP_mono tvs tvs' n m t hnm hs h.1, inhabTysP_mono tvs tvs' n m ts hnm hs h.2⟩
+termination_by _ _ n _ ts _ _ _ => (n, sizeOf ts)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 
 theorem inhabP_mono {cs : List Constructor} {ss : List ADTSort} :
-    ∀ (n m : Nat) (ps : List Param), n ≤ m → inhabP cs ss n ps = true → inhabP cs ss m ps = true
-  | _, _, [], _, _ => by simp [inhabP]
-  | n, m, .Param _ T :: ps, hnm, h => by
+    ∀ (tvs tvs' : List Id) (n m : Nat) (ps : List Param), n ≤ m → (∀ x ∈ tvs, x ∈ tvs') →
+      inhabP cs ss tvs n ps = true → inhabP cs ss tvs' m ps = true
+  | _, _, _, _, [], _, _, _ => by simp [inhabP]
+  | tvs, tvs', n, m, .Param _ T :: ps, hnm, hs, h => by
     simp only [inhabP, Bool.and_eq_true] at h ⊢
-    exact ⟨inhabTyP_mono n m T hnm h.1, inhabP_mono n m ps hnm h.2⟩
-termination_by n _ ps _ _ => (n, sizeOf ps)
+    exact ⟨inhabTyP_mono tvs tvs' n m T hnm hs h.1, inhabP_mono tvs tvs' n m ps hnm hs h.2⟩
+termination_by _ _ n _ ps _ _ _ => (n, sizeOf ps)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 end
 
 mutual
-theorem inhabTyP_of_inhabTy (cs : List Constructor) (ss : List ADTSort) :
-    ∀ (T : Ty), inhabTy T = true → ∃ n, inhabTyP cs ss n T = true
+theorem inhabTyP_of_inhabTy (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) :
+    ∀ (T : Ty), inhabTy T = true → ∃ n, inhabTyP cs ss tvs n T = true
   | .PropType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _ | .SetType _, _ | .BagType _, _ =>
     ⟨1, by simp [inhabTyP]⟩
@@ -184,57 +239,60 @@ theorem inhabTyP_of_inhabTy (cs : List Constructor) (ss : List ADTSort) :
     simp only [inhabTy] at h
     split at h
     · next hp =>
-      obtain ⟨n, hn⟩ := inhabTyP_of_inhabTy cs ss u h
+      obtain ⟨n, hn⟩ := inhabTyP_of_inhabTy cs ss tvs u h
       exact ⟨n + 1, by simp [inhabTyP, hp, hn]⟩
     · cases h
-  | .FunctionType _ _, h | .PiType _ _, h | .IntegerType, h | .BooleanType, h
-  | .TypeParameter _, h =>
+  | .FunctionType _ _, h | .PiType _ _, h | .IntegerType, h | .BooleanType, h =>
     ⟨1, by simpa [inhabTyP, inhabTy] using h⟩
+  | .TypeParameter _, h =>
+    ⟨1, by
+      simp only [inhabTyP, Bool.or_eq_true, List.contains_iff_mem]
+      exact .inr (by simpa [inhabTy] using h)⟩
   | .MapType _ w, h => by
     simp only [inhabTy] at h
-    obtain ⟨n, hn⟩ := inhabTyP_of_inhabTy cs ss w h
+    obtain ⟨n, hn⟩ := inhabTyP_of_inhabTy cs ss tvs w h
     exact ⟨n + 1, by simp [inhabTyP, hn]⟩
   | .TupleType ts, h => by
     simp only [inhabTy] at h
-    obtain ⟨n, hn⟩ := inhabTysP_of_inhabTys cs ss ts h
+    obtain ⟨n, hn⟩ := inhabTysP_of_inhabTys cs ss tvs ts h
     exact ⟨n + 1, by simp [inhabTyP, hn]⟩
   | .SigmaType ps tb, h => by
     simp only [inhabTy, Bool.and_eq_true] at h
-    obtain ⟨n1, hn1⟩ := inhabP_of_inhab cs ss ps h.1
-    obtain ⟨n2, hn2⟩ := inhabTyP_of_inhabTy cs ss tb h.2
+    obtain ⟨n1, hn1⟩ := inhabP_of_inhab cs ss tvs ps h.1
+    obtain ⟨n2, hn2⟩ := inhabTyP_of_inhabTy cs ss tvs tb h.2
     exact ⟨max n1 n2 + 1, by
-      simp [inhabTyP, inhabP_mono n1 (max n1 n2) ps (Nat.le_max_left _ _) hn1,
-        inhabTyP_mono n2 (max n1 n2) tb (Nat.le_max_right _ _) hn2]⟩
+      simp [inhabTyP, inhabP_mono tvs tvs n1 (max n1 n2) ps (Nat.le_max_left _ _) (fun _ h => h) hn1,
+        inhabTyP_mono tvs tvs n2 (max n1 n2) tb (Nat.le_max_right _ _) (fun _ h => h) hn2]⟩
   | .ADTType _ _, h => by simp [inhabTy, witness, baseWitness] at h
 termination_by T _ => sizeOf T
 decreasing_by
   all_goals simp_wf
   all_goals omega
 
-theorem inhabTysP_of_inhabTys (cs : List Constructor) (ss : List ADTSort) :
-    ∀ (ts : List Ty), inhabTys ts = true → ∃ n, inhabTysP cs ss n ts = true
+theorem inhabTysP_of_inhabTys (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) :
+    ∀ (ts : List Ty), inhabTys ts = true → ∃ n, inhabTysP cs ss tvs n ts = true
   | [], _ => ⟨0, by simp [inhabTysP]⟩
   | t :: ts, h => by
     simp only [inhabTys, Bool.and_eq_true] at h
-    obtain ⟨n1, hn1⟩ := inhabTyP_of_inhabTy cs ss t h.1
-    obtain ⟨n2, hn2⟩ := inhabTysP_of_inhabTys cs ss ts h.2
+    obtain ⟨n1, hn1⟩ := inhabTyP_of_inhabTy cs ss tvs t h.1
+    obtain ⟨n2, hn2⟩ := inhabTysP_of_inhabTys cs ss tvs ts h.2
     exact ⟨max n1 n2, by
-      simp [inhabTysP, inhabTyP_mono n1 (max n1 n2) t (Nat.le_max_left _ _) hn1,
-        inhabTysP_mono n2 (max n1 n2) ts (Nat.le_max_right _ _) hn2]⟩
+      simp [inhabTysP, inhabTyP_mono tvs tvs n1 (max n1 n2) t (Nat.le_max_left _ _) (fun _ h => h) hn1,
+        inhabTysP_mono tvs tvs n2 (max n1 n2) ts (Nat.le_max_right _ _) (fun _ h => h) hn2]⟩
 termination_by ts _ => sizeOf ts
 decreasing_by
   all_goals first | (simp_wf; done) | (simp_wf; omega)
 
-theorem inhabP_of_inhab (cs : List Constructor) (ss : List ADTSort) :
-    ∀ (ps : List Param), inhab ps = true → ∃ n, inhabP cs ss n ps = true
+theorem inhabP_of_inhab (cs : List Constructor) (ss : List ADTSort) (tvs : List Id) :
+    ∀ (ps : List Param), inhab ps = true → ∃ n, inhabP cs ss tvs n ps = true
   | [], _ => ⟨0, by simp [inhabP]⟩
   | .Param _ T :: ps, h => by
     simp only [inhab, Bool.and_eq_true] at h
-    obtain ⟨n1, hn1⟩ := inhabTyP_of_inhabTy cs ss T h.1
-    obtain ⟨n2, hn2⟩ := inhabP_of_inhab cs ss ps h.2
+    obtain ⟨n1, hn1⟩ := inhabTyP_of_inhabTy cs ss tvs T h.1
+    obtain ⟨n2, hn2⟩ := inhabP_of_inhab cs ss tvs ps h.2
     exact ⟨max n1 n2, by
-      simp [inhabP, inhabTyP_mono n1 (max n1 n2) T (Nat.le_max_left _ _) hn1,
-        inhabP_mono n2 (max n1 n2) ps (Nat.le_max_right _ _) hn2]⟩
+      simp [inhabP, inhabTyP_mono tvs tvs n1 (max n1 n2) T (Nat.le_max_left _ _) (fun _ h => h) hn1,
+        inhabP_mono tvs tvs n2 (max n1 n2) ps (Nat.le_max_right _ _) (fun _ h => h) hn2]⟩
 termination_by ps _ => sizeOf ps
 decreasing_by
   all_goals first | (simp_wf; done) | (simp_wf; omega)
@@ -243,67 +301,77 @@ end
 /-- Direct converse rule for `ADTType s args`: any sort without invariant that has a constructor
 in `cs` (first matching entry via `lookup_ctor`) with `inhabP`-inhabited fields is inhabited at
 depth `n + 1`. -/
-theorem inhabTyP_adt_of_ctor {cs : List Constructor} {ss : List ADTSort} {n : Nat}
+theorem inhabTyP_adt_of_ctor {cs : List Constructor} {ss : List ADTSort} {tvs : List Id} {n : Nat}
     {s : Id} {args : List Ty} {tparams : List Id} {eq : Option Id}
     {c : Id} {fields : List Param}
     (hs : lookup_sort ss s = .Ok (.Sort s tparams none eq))
     (hc : Constructor.Constructor c s fields ∈ cs)
     (hl : lookup_ctor cs c = .Ok (.Constructor c s fields))
-    (hf : inhabP cs ss n fields = true) :
-    inhabTyP cs ss (n + 1) (.ADTType s args) = true := by
+    (hf : inhabP cs ss (okParams (fun t => inhabTyP cs ss tvs n t) tparams args) n fields = true) :
+    inhabTyP cs ss tvs (n + 1) (.ADTType s args) = true := by
   simp only [inhabTyP, hs, List.any_eq_true]
   exact ⟨.Constructor c s fields, hc, by simp [hl, hf]⟩
 
 /-! ## Soundness of `inhabTyP` and `inhabP` -/
 
+/-- The type parameters `tvs` have values in the type environment `tys`: each is bound to a type
+that has a value in the environment of its binding. -/
+def TvsOk (O : Oracle) (P : Program) (tys : List TypeBinding) (tvs : List Id) : Prop :=
+  ∀ x ∈ tvs, ∃ y u uenv v, lookup_type tys x = some (.TypeBinding y u uenv) ∧
+    O.Det (.has_type P (.Env uenv []) v u) true
+
+theorem TvsOk.nil {O : Oracle} {P : Program} {tys : List TypeBinding} : TvsOk O P tys [] :=
+  fun _ h => nomatch h
+
 section
 variable {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
 
 mutual
-theorem inhabTyP_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
-    ∀ (n : Nat) (T : Ty), inhabTyP cs ss n T = true →
-      ∀ env, ∃ v, O.Det (.has_type P env v T) true
-  | 0, _, h, _ => by simp [inhabTyP] at h
-  | _ + 1, .PropType, _, _ => ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
-  | _ + 1, .UnitType, _, _ => ⟨.UnitV, Oracle.Det.leaf fun _ _ => rfl⟩
-  | _ + 1, .CharType, _, _ => ⟨.CharV 0, Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]⟩
-  | _ + 1, .RealType, _, env => ⟨.RealV 0 1, real_typed hO env⟩
-  | _ + 1, .StringType, _, _ => ⟨.StringV [], Oracle.Det.leaf fun _ _ => rfl⟩
-  | _ + 1, .RoundingModeType, _, _ => ⟨.RoundingModeV .RNE, Oracle.Det.leaf fun _ _ => rfl⟩
-  | _ + 1, .BVType s w, _, env => ⟨.BVV s w 0, bv_typed hO s w env⟩
-  | _ + 1, .FPType e s, _, env => ⟨.FPV e s 0, fp_typed hO e s env⟩
-  | _ + 1, .SetType u, _, env => ⟨_, set_typed hO u env⟩
-  | _ + 1, .BagType u, _, env => ⟨_, bag_typed hO u env⟩
-  | n + 1, .RefinementType _ u p, h, env => by
+theorem inhabTyP_det_at (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
+    ∀ (tvs : List Id) (n : Nat) (T : Ty), inhabTyP cs ss tvs n T = true →
+      ∀ env, TvsOk O P (env_types env) tvs → ∃ v, O.Det (.has_type P env v T) true
+  | _, 0, _, h, _, _ => by simp [inhabTyP] at h
+  | _, _ + 1, .PropType, _, _, _ => ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
+  | _, _ + 1, .UnitType, _, _, _ => ⟨.UnitV, Oracle.Det.leaf fun _ _ => rfl⟩
+  | _, _ + 1, .CharType, _, _, _ =>
+    ⟨.CharV 0, Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]⟩
+  | _, _ + 1, .RealType, _, env, _ => ⟨.RealV 0 1, real_typed hO env⟩
+  | _, _ + 1, .StringType, _, _, _ => ⟨.StringV [], Oracle.Det.leaf fun _ _ => rfl⟩
+  | _, _ + 1, .RoundingModeType, _, _, _ => ⟨.RoundingModeV .RNE, Oracle.Det.leaf fun _ _ => rfl⟩
+  | _, _ + 1, .BVType s w, _, env, _ => ⟨.BVV s w 0, bv_typed hO s w env⟩
+  | _, _ + 1, .FPType e s, _, env, _ => ⟨.FPV e s 0, fp_typed hO e s env⟩
+  | _, _ + 1, .SetType u, _, env, _ => ⟨_, set_typed hO u env⟩
+  | _, _ + 1, .BagType u, _, env, _ => ⟨_, bag_typed hO u env⟩
+  | tvs, n + 1, .RefinementType _ u p, h, env, htv => by
     simp only [inhabTyP] at h
     split at h
     · next hp =>
-      obtain ⟨v, hv⟩ := inhabTyP_det hO hcs hss n u h env
+      obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n u h env htv
       exact ⟨v, Oracle.Det.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ (holds_trivTrue_det hO _ hp),
           Bool.and_self]⟩
     · cases h
-  | _ + 1, .FunctionType Ts U, h, env => by
+  | _, _ + 1, .FunctionType Ts U, h, env, _ => by
     simp only [inhabTyP, Option.isSome_iff_exists] at h
     obtain ⟨wu, hu⟩ := h
     exact Drop.fn_inertWit_det hO Ts hu env
-  | _ + 1, .PiType ps U, h, env => by
+  | _, _ + 1, .PiType ps U, h, env, _ => by
     simp only [inhabTyP, Option.isSome_iff_exists] at h
     obtain ⟨wu, hu⟩ := h
     exact Drop.pi_inertWit_det hO ps hu env
-  | n + 1, .MapType u w, h, env => by
+  | tvs, n + 1, .MapType u w, h, env, htv => by
     simp only [inhabTyP] at h
-    obtain ⟨d, hd⟩ := inhabTyP_det hO hcs hss n w h env
+    obtain ⟨d, hd⟩ := inhabTyP_det_at hO hcs hss tvs n w h env htv
     exact ⟨_, map_typed hO u w d env hd⟩
-  | n + 1, .TupleType ts, h, env => by
+  | tvs, n + 1, .TupleType ts, h, env, htv => by
     simp only [inhabTyP] at h
-    obtain ⟨vs, hvs⟩ := inhabTysP_det hO hcs hss n ts h env
+    obtain ⟨vs, hvs⟩ := inhabTysP_det_at hO hcs hss tvs n ts h env htv
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | n + 1, .SigmaType ps tb, h, env => by
+  | tvs, n + 1, .SigmaType ps tb, h, env, htv => by
     simp only [inhabTyP, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := inhabSigmaP_det hO hcs hss n ps tb h.1 h.2 env
+    obtain ⟨vs, hvs⟩ := inhabSigmaP_det_at hO hcs hss tvs n ps tb h.1 h.2 env htv
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | n + 1, .ADTType s args, h, env => by
+  | tvs, n + 1, .ADTType s args, h, env, htv => by
     simp only [inhabTyP] at h
     cases hs : lookup_sort ss s with
     | Stuck | OutOfFuel => simp [hs] at h
@@ -322,73 +390,98 @@ theorem inhabTyP_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss
           rcases k with ⟨_, s2, fields⟩
           simp only [hl, Bool.and_eq_true, beq_iff_eq] at hctor
           obtain ⟨_, rfl, hf⟩ := hctor
-          obtain ⟨vs, hvs⟩ := inhabP_vals_det hO hcs hss n fields hf
-            (.Env (bind_types tparams args (env_types env)) [])
+          have htv' : TvsOk O P (env_types (.Env (bind_types tparams args (env_types env)) []))
+              (okParams (fun t => inhabTyP cs ss tvs n t) tparams args) := by
+            intro x hx
+            obtain ⟨y, t, hlk, ht⟩ := okParams_lookup (env := env_types env) hx
+            obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n t ht (.Env (env_types env) []) htv
+            exact ⟨y, t, env_types env, v, hlk, hv⟩
+          obtain ⟨vs, hvs⟩ := inhabP_vals_det_at hO hcs hss _ n fields hf
+            (.Env (bind_types tparams args (env_types env)) []) htv'
           refine ⟨.ADTV c (erase_all (O.resolve_all (env_types env) args)) vs, ?_⟩
           rcases P with ⟨fs, cs', ss', is, eqm, ft⟩
           cases hcs; cases hss
           dsimp only [ctorsOf, sortsOf] at hl hs
           apply Oracle.Det.step; intro qa hqa
           simp only [Oracle.rhsWith, hl, hs, hqa _ _ hvs, decide_true, Bool.and_self]
-  | _ + 1, .IntegerType, h, env | _ + 1, .BooleanType, h, env
-  | _ + 1, .TypeParameter _, h, env => by
+  | tvs, _ + 1, .TypeParameter x, h, env, htv => by
+    simp only [inhabTyP, Bool.or_eq_true, List.contains_iff_mem] at h
+    rcases h with hx | h
+    · obtain ⟨y, u, uenv, v, hlk, hv⟩ := htv x hx
+      refine ⟨v, Oracle.Det.step fun qa hqa => ?_⟩
+      rw [Oracle.rhsWith_tparam qa hlk]
+      exact hv.rhs hqa
+    · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
+      exact ⟨v, hv env rfl⟩
+  | _, _ + 1, .IntegerType, h, env, _ | _, _ + 1, .BooleanType, h, env, _ => by
     simp only [inhabTyP] at h
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨v, hv⟩ := witness_typed (P := P) hO hw (env_types env)
     exact ⟨v, hv env rfl⟩
-termination_by n T _ _ => (n, sizeOf T)
+termination_by _ n T _ _ _ => (n, sizeOf T)
 decreasing_by
   all_goals exact Prod.Lex.left _ _ (Nat.lt_succ_self _)
 
-theorem inhabTysP_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
-    ∀ (n : Nat) (ts : List Ty), inhabTysP cs ss n ts = true →
-      ∀ env, ∃ vs, O.Det (.have_types P env vs ts) true
-  | _, [], _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
-  | n, t :: ts, h, env => by
+theorem inhabTysP_det_at (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
+    ∀ (tvs : List Id) (n : Nat) (ts : List Ty), inhabTysP cs ss tvs n ts = true →
+      ∀ env, TvsOk O P (env_types env) tvs → ∃ vs, O.Det (.have_types P env vs ts) true
+  | _, _, [], _, _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
+  | tvs, n, t :: ts, h, env, htv => by
     simp only [inhabTysP, Bool.and_eq_true] at h
-    obtain ⟨v, hv⟩ := inhabTyP_det hO hcs hss n t h.1 env
-    obtain ⟨vs, hvs⟩ := inhabTysP_det hO hcs hss n ts h.2 env
+    obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n t h.1 env htv
+    obtain ⟨vs, hvs⟩ := inhabTysP_det_at hO hcs hss tvs n ts h.2 env htv
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by n ts _ _ => (n, sizeOf ts)
+termination_by _ n ts _ _ _ => (n, sizeOf ts)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 
-theorem inhabSigmaP_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
-    ∀ (n : Nat) (ps : List Param) (tb : Ty), inhabP cs ss n ps = true →
-      inhabTyP cs ss n tb = true → ∀ env, ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true
-  | n, [], tb, _, hto, env => by
-    obtain ⟨v, hv⟩ := inhabTyP_det hO hcs hss n tb hto env
+theorem inhabSigmaP_det_at (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
+    ∀ (tvs : List Id) (n : Nat) (ps : List Param) (tb : Ty), inhabP cs ss tvs n ps = true →
+      inhabTyP cs ss tvs n tb = true → ∀ env, TvsOk O P (env_types env) tvs →
+        ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true
+  | tvs, n, [], tb, _, hto, env, htv => by
+    obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n tb hto env htv
     exact ⟨[v], Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hv]⟩
-  | n, .Param x T :: ps, tb, hps, hto, env => by
+  | tvs, n, .Param x T :: ps, tb, hps, hto, env, htv => by
     simp only [inhabP, Bool.and_eq_true] at hps
-    obtain ⟨v, hv⟩ := inhabTyP_det hO hcs hss n T hps.1 env
-    obtain ⟨vs, hvs⟩ := inhabSigmaP_det hO hcs hss n ps tb hps.2 hto (env_bind env x v)
+    obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n T hps.1 env htv
+    obtain ⟨vs, hvs⟩ := inhabSigmaP_det_at hO hcs hss tvs n ps tb hps.2 hto (env_bind env x v)
+      (by cases env; exact htv)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by n ps tb _ _ _ => (n, sizeOf ps + sizeOf tb)
+termination_by _ n ps tb _ _ _ _ => (n, sizeOf ps + sizeOf tb)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 
-theorem inhabP_vals_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
-    ∀ (n : Nat) (ps : List Param), inhabP cs ss n ps = true →
-      ∀ env, ∃ vs, O.Det (.params_have_types P env vs ps) true
-  | _, [], _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
-  | n, .Param x T :: ps, h, env => by
+theorem inhabP_vals_det_at (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) :
+    ∀ (tvs : List Id) (n : Nat) (ps : List Param), inhabP cs ss tvs n ps = true →
+      ∀ env, TvsOk O P (env_types env) tvs → ∃ vs, O.Det (.params_have_types P env vs ps) true
+  | _, _, [], _, _, _ => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
+  | tvs, n, .Param x T :: ps, h, env, htv => by
     simp only [inhabP, Bool.and_eq_true] at h
-    obtain ⟨v, hv⟩ := inhabTyP_det hO hcs hss n T h.1 env
-    obtain ⟨vs, hvs⟩ := inhabP_vals_det hO hcs hss n ps h.2 (env_bind env x v)
+    obtain ⟨v, hv⟩ := inhabTyP_det_at hO hcs hss tvs n T h.1 env htv
+    obtain ⟨vs, hvs⟩ := inhabP_vals_det_at hO hcs hss tvs n ps h.2 (env_bind env x v)
+      (by cases env; exact htv)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by n ps _ _ => (n, sizeOf ps)
+termination_by _ n ps _ _ _ => (n, sizeOf ps)
 decreasing_by
   all_goals exact Prod.Lex.right _ (by first | (simp; done) | (simp; omega))
 end
 
+/-- `inhabTyP_det_at` where no type parameter is taken to have a value. -/
+theorem inhabTyP_det (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss)
+    (n : Nat) (T : Ty) (h : inhabTyP cs ss [] n T = true) (env : Env) :
+    ∃ v, O.Det (.has_type P env v T) true :=
+  inhabTyP_det_at hO hcs hss [] n T h env TvsOk.nil
+
 theorem inhabP_vals (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss)
-    (n : Nat) (ps : List Param) (h : inhabP cs ss n ps = true) (env : Env) :
+    (n : Nat) (ps : List Param) (h : inhabP cs ss [] n ps = true) (env : Env) :
     ∃ vs, O.params_have_types P env vs ps = true :=
-  let ⟨vs, hvs⟩ := inhabP_vals_det (P := P) hO hcs hss n ps h env; ⟨vs, hO.det hvs⟩
+  let ⟨vs, hvs⟩ := inhabP_vals_det_at (P := P) hO hcs hss [] n ps h env TvsOk.nil
+  ⟨vs, hO.det hvs⟩
 
 /-! ## Constant-closure witnesses for arbitrary `inhabTyP` return types under `admitted` -/
 
@@ -429,11 +522,11 @@ private theorem erase_all_length : ∀ ts : List Ty, (erase_all ts).length = ts.
   | _ :: ts => by simp [erase_all, erase_all_length ts]
 
 open Classical in
-/-- For **any** inhabited return type `U` (`inhabTyP cs ss n U = true`), if the constant closure
+/-- For **any** inhabited return type `U` (`inhabTyP cs ss [] n U = true`), if the constant closure
 returning a witness `r` of type `U` is admitted and congruent (and `r` has type `erase (O.resolve
 (env_types env) U)` in the erased environment), then `FunctionType Ts U` is inhabited. -/
 theorem fn_inhabP_det_of_admits (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss)
-    (Ts : List Ty) {n : Nat} {U : Ty} (hu : inhabTyP cs ss n U = true) (env : Env)
+    (Ts : List Ty) {n : Nat} {U : Ty} (hu : inhabTyP cs ss [] n U = true) (env : Env)
     (hadm_wit : ∀ (r : Value), O.Det (.has_type P env r U) true →
       let Ts' := erase_all (O.resolve_all (env_types env) Ts)
       let f := Value.ClosureV (witParams Ts') (.Variable constVar) (.Env [] [.Binding constVar r])
@@ -504,11 +597,11 @@ theorem fn_inhabP_det_of_admits (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sor
   rw [hc', ha']; rfl
 
 open Classical in
-/-- For **any** inhabited return type `U` (`inhabTyP cs ss n U = true`), if the constant closure
+/-- For **any** inhabited return type `U` (`inhabTyP cs ss [] n U = true`), if the constant closure
 returning a witness `r` of type `U` is admitted and congruent (and `r` has type `U` under every
 parameter binding `bs`), then `PiType ps U` is inhabited. -/
 theorem pi_inhabP_det_of_admits (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss)
-    (ps : List Param) {n : Nat} {U : Ty} (hu : inhabTyP cs ss n U = true) (env : Env)
+    (ps : List Param) {n : Nat} {U : Ty} (hu : inhabTyP cs ss [] n U = true) (env : Env)
     (hadm_wit : ∀ (r : Value), O.Det (.has_type P env r U) true →
       let Ts' := erase_params (O.resolve_params (env_types env) ps)
       let f := Value.ClosureV (witParams Ts') (.Variable constVar) (.Env [] [.Binding constVar r])
@@ -592,7 +685,7 @@ def dropCheckP (cs : List Constructor) (ss : List ADTSort) (n : Nat)
     (_ : List Fact) (t t' : Expr) : Bool :=
   match t with
   | .Forall ps b => exprEq 1000 b t' && (avoids (param_ids ps) b || offX (param_ids ps) b) &&
-    inhabP cs ss n ps
+    inhabP cs ss [] n ps
   | _ => false
 
 theorem dropCheckP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
@@ -636,7 +729,7 @@ theorem dropCheckP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss 
 theorem drop1P_ext_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
     (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) (hTW : O.Answered)
     {n : Nat} {pre post : List Param} {z : Id} {U : Ty} {b : Expr}
-    (hz : occurs_free_params z post = false) (hin : inhabTyP cs ss n U = true)
+    (hz : occurs_free_params z post = false) (hin : inhabTyP cs ss [] n U = true)
     (hav : ((param_ids pre).contains z || avoids [z] b || offX [z] b) = true)
     {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth Gs O P fuel env (.Forall (pre ++ .Param z U :: post) b) = .Ok r) :
@@ -770,11 +863,11 @@ def dropSubseqP (cs : List Constructor) (ss : List ADTSort) (n : Nat)
   | _, [], [] => true
   | _, [], _ :: _ => false
   | pre, .Param z U :: ps, [] =>
-    !occurs_free_params z ps && inhabTyP cs ss n U &&
+    !occurs_free_params z ps && inhabTyP cs ss [] n U &&
       ((param_ids pre).contains z || avoids [z] b || offX [z] b) &&
     dropSubseqP cs ss n b pre ps []
   | pre, .Param z U :: ps, .Param y V :: ps' =>
-    (!occurs_free_params z ps && inhabTyP cs ss n U &&
+    (!occurs_free_params z ps && inhabTyP cs ss [] n U &&
       ((param_ids pre).contains z || avoids [z] b || offX [z] b) &&
       dropSubseqP cs ss n b pre ps (.Param y V :: ps')) ||
     (decide (z = y) && Inox.tyBeq U V && dropSubseqP cs ss n b (pre ++ [.Param z U]) ps ps')
@@ -809,7 +902,7 @@ theorem dropSubseqP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss
 under partial functions. -/
 theorem dropFalseP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
     (hO : O.Sound) (hcs : ctorsOf P = cs) (hss : sortsOf P = ss) (hTW : O.Answered)
-    {n : Nat} {ps : List Param} (hin : inhabP cs ss n ps = true)
+    {n : Nat} {ps : List Param} (hin : inhabP cs ss [] n ps = true)
     {fuel : Int} {env : Env} {r : Bool}
     (ht : ftruth Gs O P fuel env (.Forall ps (.BooleanLiteral false)) = .Ok r) :
     ∃ m, ftruth Gs O P m env (.BooleanLiteral false) = .Ok r := by
@@ -840,7 +933,7 @@ def dropSomeP (cs : List Constructor) (ss : List ADTSort) (n : Nat)
     (_ : List Fact) (t t' : Expr) : Bool :=
   match t, t' with
   | .Forall ps b, .Forall ps' b' => exprEq 1000 b b' && dropSubseqP cs ss n b [] ps ps'
-  | .Forall ps (.BooleanLiteral false), .BooleanLiteral false => inhabP cs ss n ps
+  | .Forall ps (.BooleanLiteral false), .BooleanLiteral false => inhabP cs ss [] n ps
   | _, _ => false
 
 theorem dropSomeP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
@@ -861,7 +954,7 @@ theorem dropSomeP_sound {O : Oracle} {P : Program} {cs : List Constructor} {ss :
 
 /-! ## Program-aware `prenex` for conjunctions (including ADTs) -/
 
-/-- The first quantifier among `es` whose parameter types satisfy `inhabP cs ss n`, with the
+/-- The first quantifier among `es` whose parameter types satisfy `inhabP cs ss [] n`, with the
 operands before and after it. -/
 def splitInhabForallP (cs : List Constructor) (ss : List ADTSort) (n : Nat) :
     List Expr → Option (List Expr × List Param × Expr × List Expr)
@@ -869,14 +962,14 @@ def splitInhabForallP (cs : List Constructor) (ss : List ADTSort) (n : Nat) :
   | e :: es =>
     match e with
     | .Forall zs b =>
-      if inhabP cs ss n zs then some ([], zs, b, es)
+      if inhabP cs ss [] n zs then some ([], zs, b, es)
       else (splitInhabForallP cs ss n es).map fun r => (e :: r.1, r.2.1, r.2.2.1, r.2.2.2)
     | _ => (splitInhabForallP cs ss n es).map fun r => (e :: r.1, r.2.1, r.2.2.1, r.2.2.2)
 
 theorem splitInhabForallP_eq {cs : List Constructor} {ss : List ADTSort} {n : Nat} :
     ∀ {es pre : List Expr} {zs : List Param} {b : Expr} {post : List Expr},
     splitInhabForallP cs ss n es = some (pre, zs, b, post) →
-      es = pre ++ .Forall zs b :: post ∧ inhabP cs ss n zs = true
+      es = pre ++ .Forall zs b :: post ∧ inhabP cs ss [] n zs = true
   | [], _, _, _, _, h => by simp [splitInhabForallP] at h
   | e :: es, pre, zs, b, post, h => by
     unfold splitInhabForallP at h
@@ -909,7 +1002,7 @@ theorem and_liftP {O : Oracle} {P : Program} {cs : List Constructor} {ss : List 
     (hpf : partialFns P = false) (hTW : O.Answered) {n : Nat}
     {pre post : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true)
-    (hin : inhabP cs ss n zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
+    (hin : inhabP cs ss [] n zs = true) (hpp : ∀ a ∈ pre ++ post, tav ys a = true) :
     (∀ m E, ftruth noGraph O P m E (.PropAnd (pre ++ .Forall zs b :: post)) = .Ok true → ∀ ws,
       Open O P E ws (rn zs ys) →
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropAnd (pre ++ b' :: post)) = .Ok true) ∧
@@ -1131,7 +1224,7 @@ private theorem exprEq_self (e : Expr) : exprEq 1000 e e = true := Inox.exprBeq_
 theorem dropCheckP_accepts (cs : List Constructor) (ss : List ADTSort) (n : Nat) (Fs : List Fact)
     (ps : List Param) (b : Expr)
     (hread : (avoids (param_ids ps) b || offX (param_ids ps) b) = true)
-    (hin : inhabP cs ss n ps = true) :
+    (hin : inhabP cs ss [] n ps = true) :
     dropCheckP cs ss n Fs (.Forall ps b) b = true := by
   simp [dropCheckP, exprEq_self, hread, hin]
 
@@ -1145,7 +1238,7 @@ theorem dropSubseqP_refl (cs : List Constructor) (ss : List ADTSort) (n : Nat) (
 theorem dropSubseqP_drop_one (cs : List Constructor) (ss : List ADTSort) (n : Nat) (b : Expr) :
     ∀ (pre : List Param) (z : Id) (U : Ty) (post pre0 : List Param),
       occurs_free_params z post = false →
-      inhabTyP cs ss n U = true →
+      inhabTyP cs ss [] n U = true →
       ((param_ids (pre0 ++ pre)).contains z || avoids [z] b || offX [z] b) = true →
       dropSubseqP cs ss n b pre0 (pre ++ .Param z U :: post) (pre ++ post) = true
   | [], z, U, post, pre0, hz, hin, hav => by
@@ -1157,7 +1250,7 @@ theorem dropSubseqP_drop_one (cs : List Constructor) (ss : List ADTSort) (n : Na
       cases p with
       | Param y V =>
         rw [List.append_nil] at hav
-        change ((!occurs_free_params z (.Param y V :: ps) && inhabTyP cs ss n U &&
+        change ((!occurs_free_params z (.Param y V :: ps) && inhabTyP cs ss [] n U &&
             ((param_ids pre0).contains z || avoids [z] b || offX [z] b) &&
             dropSubseqP cs ss n b pre0 (.Param y V :: ps) (.Param y V :: ps)) ||
           (decide (z = y) && Inox.tyBeq U V &&
@@ -1172,14 +1265,14 @@ theorem dropSubseqP_drop_one (cs : List Constructor) (ss : List ADTSort) (n : Na
 
 theorem dropSomeP_drop_one (cs : List Constructor) (ss : List ADTSort) (n : Nat) (Fs : List Fact)
     (pre : List Param) (z : Id) (U : Ty) (post : List Param) (b : Expr)
-    (hz : occurs_free_params z post = false) (hin : inhabTyP cs ss n U = true)
+    (hz : occurs_free_params z post = false) (hin : inhabTyP cs ss [] n U = true)
     (hav : ((param_ids pre).contains z || avoids [z] b || offX [z] b) = true) :
     dropSomeP cs ss n Fs (.Forall (pre ++ .Param z U :: post) b) (.Forall (pre ++ post) b) =
       true := by
   simp [dropSomeP, exprEq_self, dropSubseqP_drop_one cs ss n b pre z U post [] hz hin (by simpa using hav)]
 
 theorem dropSomeP_false (cs : List Constructor) (ss : List ADTSort) (n : Nat) (Fs : List Fact)
-    (ps : List Param) (hin : inhabP cs ss n ps = true) :
+    (ps : List Param) (hin : inhabP cs ss [] n ps = true) :
     dropSomeP cs ss n Fs (.Forall ps (.BooleanLiteral false)) (.BooleanLiteral false) = true := by
   simp [dropSomeP, hin]
 
@@ -1190,7 +1283,7 @@ theorem truthCheckP_drop_adt {cs : List Constructor} {ss : List ADTSort} {n : Na
     (hs : lookup_sort ss s = .Ok (.Sort s tparams none eq))
     (hc : Constructor.Constructor c s fields ∈ cs)
     (hl : lookup_ctor cs c = .Ok (.Constructor c s fields))
-    (hf : inhabP cs ss n fields = true)
+    (hf : inhabP cs ss (okParams (fun t => inhabTyP cs ss [] n t) tparams args) n fields = true)
     (hread : (avoids [x] b || offX [x] b) = true) :
     truthCheckP cs ss (n + 1) true rule Fs (.Forall [.Param x (.ADTType s args)] b) b = true := by
   have hadt := inhabTyP_adt_of_ctor (args := args) hs hc hl hf
@@ -1208,7 +1301,7 @@ theorem truthCheckP_dropSome_adt {cs : List Constructor} {ss : List ADTSort} {n 
     (hs : lookup_sort ss s = .Ok (.Sort s tparams none eq))
     (hc : Constructor.Constructor c s fields ∈ cs)
     (hl : lookup_ctor cs c = .Ok (.Constructor c s fields))
-    (hf : inhabP cs ss n fields = true)
+    (hf : inhabP cs ss (okParams (fun t => inhabTyP cs ss [] n t) tparams args) n fields = true)
     (hz : occurs_free_params x post = false)
     (hav : ((param_ids pre).contains x || avoids [x] b || offX [x] b) = true) :
     truthCheckP cs ss (n + 1) tot rule Fs
@@ -1226,7 +1319,7 @@ theorem truthCheckP_dropFalse_adt {cs : List Constructor} {ss : List ADTSort} {n
     (hs : lookup_sort ss s = .Ok (.Sort s tparams none eq))
     (hc : Constructor.Constructor c s fields ∈ cs)
     (hl : lookup_ctor cs c = .Ok (.Constructor c s fields))
-    (hf : inhabP cs ss n fields = true) :
+    (hf : inhabP cs ss (okParams (fun t => inhabTyP cs ss [] n t) tparams args) n fields = true) :
     truthCheckP cs ss (n + 1) tot rule Fs
       (.Forall [.Param x (.ADTType s args)] (.BooleanLiteral false)) (.BooleanLiteral false) = true := by
   have hadt := inhabTyP_adt_of_ctor (args := args) hs hc hl hf
@@ -1235,12 +1328,12 @@ theorem truthCheckP_dropFalse_adt {cs : List Constructor} {ss : List ADTSort} {n
   have hds := dropSomeP_false cs ss (n + 1) Fs [.Param x (.ADTType s args)] (by simp [inhabP, hadt])
   simp [truthCheckP, hrule, hds]
 
-/-- No element of `es` is a quantifier whose parameters satisfy `inhabP cs ss n`. -/
+/-- No element of `es` is a quantifier whose parameters satisfy `inhabP cs ss [] n`. -/
 def NoInhabForallP (cs : List Constructor) (ss : List ADTSort) (n : Nat) (es : List Expr) : Prop :=
-  ∀ e ∈ es, ∀ qs c, e = .Forall qs c → inhabP cs ss n qs = false
+  ∀ e ∈ es, ∀ qs c, e = .Forall qs c → inhabP cs ss [] n qs = false
 
 theorem splitInhabForallP_cons_skip {cs : List Constructor} {ss : List ADTSort} {n : Nat}
-    {e : Expr} {es : List Expr} (he : ∀ qs c, e = .Forall qs c → inhabP cs ss n qs = false) :
+    {e : Expr} {es : List Expr} (he : ∀ qs c, e = .Forall qs c → inhabP cs ss [] n qs = false) :
     splitInhabForallP cs ss n (e :: es) =
       (splitInhabForallP cs ss n es).map fun r => (e :: r.1, r.2.1, r.2.2.1, r.2.2.2) := by
   conv_lhs => rw [splitInhabForallP.eq_def]
@@ -1251,7 +1344,7 @@ theorem splitInhabForallP_cons_skip {cs : List Constructor} {ss : List ADTSort} 
 
 theorem splitInhabForallP_at {cs : List Constructor} {ss : List ADTSort} {n : Nat} :
     ∀ {pre : List Expr} (zs : List Param) (b : Expr) (post : List Expr),
-      NoInhabForallP cs ss n pre → inhabP cs ss n zs = true →
+      NoInhabForallP cs ss n pre → inhabP cs ss [] n zs = true →
       splitInhabForallP cs ss n (pre ++ .Forall zs b :: post) = some (pre, zs, b, post)
   | [], zs, b, post, _, hin => by simp [splitInhabForallP, hin]
   | e :: pre, zs, b, post, h, hin => by
@@ -1261,7 +1354,7 @@ theorem splitInhabForallP_at {cs : List Constructor} {ss : List ADTSort} {n : Na
 
 theorem prenexAndP_accepts {cs : List Constructor} {ss : List ADTSort} {n : Nat} (Fs : List Fact)
     (x : Id) (T : Ty) (xr : List Param) (pre post : List Expr) (zs : List Param) (ys : List Id)
-    (b b' : Expr) (hpre : NoInhabForallP cs ss n pre) (hin : inhabP cs ss n zs = true)
+    (b b' : Expr) (hpre : NoInhabForallP cs ss n pre) (hin : inhabP cs ss [] n zs = true)
     (hly : ys.length = zs.length) (hsb : substBody zs ys b = some b')
     (hok : liftOK x T xr zs ys b b' = true)
     (hpp : (pre ++ post).all (tav ys) = true) :
@@ -1278,7 +1371,7 @@ theorem prenexAndP_accepts {cs : List Constructor} {ss : List ADTSort} {n : Nat}
 
 theorem prenexBareAndP_accepts {cs : List Constructor} {ss : List ADTSort} {n : Nat} (Fs : List Fact)
     (pre post : List Expr) (zs : List Param) (ys : List Id) (b b' : Expr)
-    (hne : zs.isEmpty = false) (hpre : NoInhabForallP cs ss n pre) (hin : inhabP cs ss n zs = true)
+    (hne : zs.isEmpty = false) (hpre : NoInhabForallP cs ss n pre) (hin : inhabP cs ss [] n zs = true)
     (hly : ys.length = zs.length) (hsb : substBody zs ys b = some b')
     (hrt : rnTys zs ys = true) (hren : renStep zs ys b b' = true)
     (hpp : (pre ++ post).all (tav ys) = true) :
@@ -1297,7 +1390,7 @@ theorem truthCheckP_prenexAnd_adt {cs : List Constructor} {ss : List ADTSort} {n
     (hs : lookup_sort ss s = .Ok (.Sort s tparams none eq))
     (hc : Constructor.Constructor c s fields ∈ cs)
     (hl : lookup_ctor cs c = .Ok (.Constructor c s fields))
-    (hf : inhabP cs ss n fields = true)
+    (hf : inhabP cs ss (okParams (fun t => inhabTyP cs ss [] n t) tparams args) n fields = true)
     (hpre : NoInhabForallP cs ss (n + 1) pre)
     (hsb : substBody [.Param z (.ADTType s args)] [y] b = some b')
     (hok : liftOK x T xr [.Param z (.ADTType s args)] [y] b b' = true)

@@ -30,35 +30,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Quotient (ctors sorts ctorSort simpleA inList)
 
-/-- A value with a type of an instance of `W` holds no function and satisfies the invariant of its sort, at the type
-arguments of the value. -/
-theorem inv_of_typed {O : Oracle} {P P0 : Program} {W : List (Id × List Ty)} (hW : flatAll P W = true)
-    (hT : O.TypingWF P0) (hO : O.Sound) {env : Env} {c s n i : Id} {θ args : List Ty} {xs : List Value}
-    {ys : List Id} {eq : Option Id} (h : O.has_type P env (.ADTV c θ xs) (.ADTType s args) = true)
-    (hc : ctorSort P c = some s) (hs : lookup_sort (sorts P) s = .Ok (.Sort n ys (some i) eq))
-    (hi : inList W s θ = true) (hθ : simpleA θ = true) :
-    Inox.Quotient.NoFn (.ADTV c θ xs) ∧
-      ∃ m, Semantics.call O P true m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true) := by
-  obtain ⟨k, fs, hk⟩ := Inox.Quotient.ctorSort_ok hc
-  obtain ⟨m, r, h1, h2⟩ := Inox.Quotient.Bag.call_inv_of_type hT hO h hk hs
-  have hE := Inox.Quotient.hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) h
-  have ht : erase_all (O.resolve_all (env_types env) args) = θ := by
-    rw [Intended.soundRest_resolve_all_eq hO.toSoundRest]
-    simp only [Intended.resolveT, erase] at hE
-    cases hE with
-    | prim h => simp [Semantics.prim_has_type] at h
-    | adt => rfl
-  have hv : Inox.Quotient.NoFn (.ADTV c θ xs) := by
-    refine Inox.Quotient.noFn_typed hT hO.toSoundRest (detFields_flat hW hO.toSoundRest) h ?_
-    rw [Intended.soundRest_resolve_all_eq hO.toSoundRest] at ht
-    simp only [Intended.resolveT, erase, ht, Inox.Quotient.detB, hθ, hi, Bool.and_self]
-  obtain ⟨b, m', rfl, h3⟩ := callsAlike_flat hO.toSoundRest (Bool.and_eq_true_iff.mp hW).2 hi hs hv
-    (qa' := O.answer) (tps' := θ) (tys' := []) ht
-    (by rw [Inox.Quotient.resolveAll_nil hO.toSoundRest, Inox.Quotient.erase_simpleA _ hθ]) h1
-  simp only [Value.BoolV.injEq, reduceCtorEq, exists_false, or_false] at h2
-  subst h2
-  exact ⟨hv, m', by rw [← call_with_answer_eq]; exact h3⟩
-
 /-- The function `g` of the query is one that the link lowers the invariant of the sort to of each kept instance
 whose datatype is `d`. -/
 def invInstOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (g d : Id) : Bool :=
@@ -104,14 +75,14 @@ theorem inv_onSrc (hO : O.Sound) (hh : heldOk R.funs R.ctors R.sorts = true)
     (hsort : lookup_sort R.sorts s0 = .Ok (.Sort n ys (some i) eq)) (hs0 : ctorSort R.program c = some s0)
     {θ args : List Ty} {xs : List Value} {env : Env}
     (htyp : O.has_type R.program env (.ADTV c θ xs) (.ADTType s0 args) = true)
-    (hnf : Inox.Quotient.NoFn (.ADTV c θ xs)) (hθ : erase_all θ = θ) {m : Int}
-    (hcall : Semantics.call O R.program true m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true)) :
+    (hnf : Inox.Quotient.NoFn (.ADTV c θ xs)) (hθ : erase_all θ = θ)
+    (hcall : ∀ tps tys, Inox.Quotient.tag O tys tps = θ → ∃ m,
+      Semantics.call O R.program true m i tps tys [.ADTV c θ xs] = .Ok (.BoolV true)) :
     ∃ m, fcall (linkSrc (cmpSorts R.program) O R F) O R.program m i θ [] [.ADTV c θ xs] = .Ok (.BoolV true) := by
-  rcases heldInv_or H.readInvs hsort with h3 | ⟨h3, hb, -⟩
-  · exact ⟨m, call_heldOn hh H.held h3 hcall⟩
-  · obtain ⟨k, fs, hk⟩ := Inox.Quotient.ctorSort_ok hs0
-    exact H.invs.holds c i ⟨k, s0, fs, n, ys, eq, hk, hsort, hb, h3⟩ θ xs hnf ⟨s0, env, args, hs0, htyp⟩ θ [] m
-      (by rw [Inox.Quotient.tag, Inox.Quotient.resolveAll_nil hO.toSoundRest, hθ]) hcall
+  have htag : Inox.Quotient.tag O [] θ = θ := by
+    rw [Inox.Quotient.tag, Inox.Quotient.resolveAll_nil hO.toSoundRest, hθ]
+  obtain ⟨m, hcall⟩ := hcall θ [] htag
+  exact inv_onGraph (P := R.program) hh H.held H.readInvs H.invs hsort hs0 htyp hnf htag hcall
 
 /-- **The invariant of a sort holds in the query** of what the values of a kept instance of the sort are lowered to. -/
 theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesCheck R L es = true)
@@ -174,7 +145,7 @@ theorem inv_of_lowInst (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         simp only [ht, Bool.not_true, Bool.false_or, hs0, Bool.and_eq_true] at h6
         obtain ⟨s2, env, args, hs2, htyp⟩ := hd _ _ _ _ _ rfl hk ht
         cases hs0.symm.trans hs2
-        obtain ⟨hnf, m, hcall⟩ := inv_of_typed t1 hTW hO htyp hs0 hsort h6.1 h6.2.1
+        obtain ⟨hnf, hcall⟩ := inv_of_typed t1 hTW hO htyp hs0 hsort h6.1 h6.2.1
         obtain ⟨m, hcall⟩ := inv_onSrc hO hh H hsort hs0 htyp hnf (tysEqB_eq h5) hcall
         have := H.applies
         have := H.selects

@@ -6,6 +6,7 @@ public import Inox.Joined.LamTyped
 public import Inox.Joined.OpenTyping
 public import Inox.Joined.PerKnown
 public import Inox.Joined.ByResults
+public import Inox.Joined.TreeVals
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -66,19 +67,19 @@ types. -/
 def unintVals (R : InputRead) : List (Callee × List Ty × List Ty) :=
   R.unintTys.filterMap fun
     | (f, [], T) => match erase T with
-      | .FunctionType Ts _ => if (unintAt R f some (fun T => if arrowTy T then some T else none) Ts).isSome then some (.UninterpretedFun f, [], Ts) else none
+      | .FunctionType Ts _ => if (unintAt R f some (fun T V => arrowTy T && tyBeq T V) Ts).isSome then some (.UninterpretedFun f, [], Ts) else none
       | _ => none
     | _ => none
 
 /-- The functions of the input that have values at arguments of the types of their parameters, by their
-contracts, with their type arguments, those of `insts`, and these types, and its uninterpreted functions
-that do (`unintVals`). -/
+contracts, with their type arguments, those of `insts`, and these types, its uninterpreted functions
+that do (`unintVals`), and those that read the multiplicities of the encoder's trees (`treeVals`). -/
 def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty) :=
   (if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     if contractAtOk R d θ then
       some (.DefinedFun d.f, θ, (param_types d.ps).map (atTy (bind_types d.tparams θ [])))
     else none
-  else []) ++ unintVals R
+  else []) ++ (unintVals R ++ treeVals R.funs R.ctors R.sorts insts)
 
 /-- The uninterpreted functions of the input without type parameters whose results, where they have any, are
 of a type without refinements that mentions no variables, with the types of their parameters and this
@@ -183,7 +184,7 @@ theorem unintSem_eq (hO : O.Sound) {P : Program} {n : Int} {f : Id} {vs : List V
 /-- Function values that Inox types are arguments of the types that it gives. -/
 theorem argV_of_arrows : ∀ {As : List Ty} {vs : List Value}, TCVL O R.program As vs →
     ArrowArgs (TypedV O R.program) As vs → (hTW : O.TypingWF R.program) →
-    List.Forall₂ (ArgV O R.program some fun T => if arrowTy T then some T else none) As vs
+    List.Forall₂ (ArgV O R.program some fun T V => arrowTy T && tyBeq T V) As vs
   | [], _, h, _, _ => by cases h; exact .nil
   | A :: As, _, h, hf, hTW => by
     cases h with
@@ -191,10 +192,9 @@ theorem argV_of_arrows : ∀ {As : List Ty} {vs : List Value}, TCVL O R.program 
       cases hf with
       | cons hf hfs =>
         refine .cons ⟨fun T hT => by cases hT; exact h, fun T hT E => ?_⟩ (argV_of_arrows hs hfs hTW)
-        dsimp only at hT
-        split at hT
-        · next ha => cases hT; exact hTW.detC _ _ (hf ha E)
-        · cases hT
+        rw [Bool.and_eq_true] at hT
+        obtain rfl := tyBeq_eq _ _ hT.2
+        exact hTW.detC _ _ (hf hT.1 E)
 
 theorem ArrowArgs.imp {R R' : Ty → Value → Prop} (h : ∀ T v, arrowTy T = true → R T v → R' T v) :
     ∀ {Ts : List Ty} {xs : List Value}, ArrowArgs R Ts xs → ArrowArgs R' Ts xs
@@ -235,7 +235,8 @@ theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] 
     {Rv : Ty → Value → Prop} (hRv : ∀ T v, arrowTy T = true → Rv T v → TypedV O R.program T v)
     (insts : Id → List (List Ty)) :
     CallsV O R.program Rv (contractVals R insts) := by
-  refine callsV_append (fun q hq xs hxs hfs => ?_) (unintVals_ok hO hTW hC hRv)
+  refine callsV_append (fun q hq xs hxs hfs => ?_) (callsV_append (unintVals_ok hO hTW hC hRv)
+    (treeVals_ok hO rfl insts))
   split at hq
   swap
   · cases hq
@@ -350,7 +351,7 @@ theorem funs_of_typed [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typing
 at every argument (`parTF_ok`): under total functions, those whose typings are determined. -/
 def parTF [ByResults] (R : InputRead) : Ty → Option (List Ty)
   | .FunctionType Ts U =>
-    if ByResults.on && R.total && knR true R.ctors R.sorts (.FunctionType Ts U) && dataTys R Ts then some Ts else none
+    if !R.exact && ByResults.on && R.total && knR true R.ctors R.sorts (.FunctionType Ts U) && dataTys R Ts then some Ts else none
   | _ => none
 
 omit R in
@@ -371,8 +372,8 @@ theorem value_of_terminates {P : Program} (hTW : O.Answered)
 
 /-- Under total functions, a function value that Inox may type has a value at every argument of the types
 of its parameters, where the typings of the closures that the oracle admits are determined. -/
-theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hD : ByResults.on → TypesDetR O R.program) : ParsOk O R.program (parTF R) := by
+theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hD : ByResults.on → partFns R.program = false → TypesDetR O R.program) : ParsOk O R.program (parTF R) := by
   intro T Us hT E w hw ho xs hxs
   unfold parTF at hT
   split at hT
@@ -385,9 +386,10 @@ theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O
   next hc =>
   cases hT
   simp only [Bool.and_eq_true] at hc
-  obtain ⟨⟨⟨on, htot⟩, hk⟩, hd⟩ := hc
+  obtain ⟨⟨⟨⟨hx, on⟩, htot⟩, hk⟩, hd⟩ := hc
+  have hN : O.NoOpaque R.program := InterpsOk.noOpaque (by simpa using hx)
   have hk : KnR true R.program (.FunctionType Us U) := hk
-  obtain ⟨β, hβ⟩ := ((hD on).fn (E := E) hk (admitted_of_tcv (noOpaque_of_typingWF hTW) (knR_erase _ hk) hw)).2.1
+  obtain ⟨β, hβ⟩ := ((hD on (by rw [partFns_program, htot]; rfl)).fn (E := E) hk (admitted_of_tcv hN (knR_erase _ hk) hw)).2.1
   have hxs' : O.have_types R.program (.Env [] E) xs Us = true := hTW.detC _ _
     (detC_types_of_tcvl hTW (fun T hT x hx => by
       simp only [dataTys, Bool.and_eq_true, List.all_eq_true] at hd

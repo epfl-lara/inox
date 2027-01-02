@@ -6,6 +6,7 @@ public import Inox.BoundTyping
 public import Inox.Joined.FreeVars
 public import Inox.Joined.TypedClosures
 public import Inox.Joined.LamTREval
+public import Inox.Joined.TcvEquiv
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -131,60 +132,34 @@ theorem dsubsts_param_types : ∀ {ps : List Param}, Inox.TypeSubst.psubst unitS
     simp only [Inox.TypeSubst.psubst, List.cons.injEq, Param.Param.injEq, true_and] at h
     simp only [param_types, Inox.TypeSubst.dsubsts, h.1, dsubsts_param_types h.2]
 
-theorem tcL_noTyParams (σ : List (Id × Ty)) {n : Nat}
-    (ih : ∀ e : Expr, sizeOf e < n → NoTyParams e → ∀ Γ, tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ e) :
-    ∀ (es : List Expr), sizeOf es < n → Inox.TypeSubst.esubsts unitS es = es → ∀ Γ,
-      tcL cs ss GT σ Γ es = tcL cs ss GT [] Γ es
-  | [], _, _, _ => by simp only [tcL]
-  | e :: es, hs, h, Γ => by
-    simp only [Inox.TypeSubst.esubsts, List.cons.injEq] at h
-    simp only [List.cons.sizeOf_spec] at hs
-    simp only [tcL, ih e (by omega) h.1 Γ, tcL_noTyParams σ ih es (by omega) h.2 Γ]
-
-theorem tcP_noTyParams (σ : List (Id × Ty)) {n : Nat}
-    (ih : ∀ e : Expr, sizeOf e < n → NoTyParams e → ∀ Γ, tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ e) :
-    ∀ (es : List ExprPair), sizeOf es < n → Inox.TypeSubst.epsubst unitS es = es → ∀ Γ K V,
-      tcP cs ss GT σ Γ K V es = tcP cs ss GT [] Γ K V es
-  | [], _, _, _, _, _ => by simp only [tcP]
-  | .ExprPair a b :: es, hs, h, Γ, K, V => by
-    simp only [Inox.TypeSubst.epsubst, List.cons.injEq, ExprPair.ExprPair.injEq] at h
-    simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hs
-    simp only [tcP, ih a (by omega) h.1.1 Γ, ih b (by omega) h.1.2 Γ,
-      tcP_noTyParams σ ih es (by omega) h.2 Γ]
-
-theorem tcE_noTyParams_s (σ : List (Id × Ty)) : ∀ (n : Nat) (e : Expr), sizeOf e < n →
-    NoTyParams e → ∀ Γ, tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ e
-  | 0, _, h, _, _ => absurd h (by omega)
-  | n + 1, e, hs, h, Γ => by
-    have hX : ∀ a : Expr, sizeOf a < sizeOf e → Inox.TypeSubst.esubst unitS a = a → ∀ Γ,
-        tcE cs ss GT σ Γ a = tcE cs ss GT [] Γ a :=
-      fun a ha hY => tcE_noTyParams_s σ n a (by omega) hY
-    have hL : ∀ es : List Expr, sizeOf es < sizeOf e → Inox.TypeSubst.esubsts unitS es = es →
-        ∀ Γ, tcL cs ss GT σ Γ es = tcL cs ss GT [] Γ es := fun es he hY =>
-      tcL_noTyParams σ (n := n) (fun a ha hY' => tcE_noTyParams_s σ n a ha hY') es (by omega) hY
-    have hP : ∀ es : List ExprPair, sizeOf es < sizeOf e → Inox.TypeSubst.epsubst unitS es = es →
-        ∀ Γ K V, tcP cs ss GT σ Γ K V es = tcP cs ss GT [] Γ K V es := fun es he hY =>
-      tcP_noTyParams σ (n := n) (fun a ha hY' => tcE_noTyParams_s σ n a ha hY') es (by omega) hY
-    have hT : ∀ T, Inox.TypeSubst.dsubst unitS T = T →
-        esubst (fun x => σ.lookup x) T = esubst (fun x => List.lookup x []) T := fun T hT => by
-      rw [esubst_noTy _ hT, esubst_noTy _ hT]
-    have hTs : ∀ Ts, Inox.TypeSubst.dsubsts unitS Ts = Ts →
-        Ts.map (esubst fun x => σ.lookup x) = Ts.map (esubst fun x => List.lookup x []) :=
-      fun Ts hT => by rw [esubsts_noTy _ hT, esubsts_noTy _ hT]
-    unfold NoTyParams at h
-    cases e <;> simp only [Inox.TypeSubst.esubst, Expr.Assume.injEq, Expr.Let.injEq,
-      Expr.Application.injEq, Expr.Lambda.injEq] at h
-    all_goals try injection h
-    all_goals try casesm* _ ∧ _
-    all_goals simp only [tcE]
-    case Lambda h1 h2 =>
-      rw [hTs _ (dsubsts_param_types h1), hX _ (by simp) h2]
-    all_goals
-      simp (disch := first | assumption | (simp; done) | (simp; omega)) only [hX, hL, hP, hT, hTs]
-
-theorem tcE_noTyParams (σ : List (Id × Ty)) {e : Expr} (h : NoTyParams e) (Γ : List (Id × Ty)) :
-    tcE cs ss GT σ Γ e = tcE cs ss GT [] Γ e :=
-  tcE_noTyParams_s σ _ e (Nat.lt_succ_self _) h Γ
+/-- **An expression that names no type parameter type checks under every substitution that some type
+environment agrees with**, at instances that extend those of the type check: those of what the expression assumes
+of function values with the other substitution. -/
+theorem tcE_noTyParams {O : Oracle} (hO : O.SoundRest) {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTOk P GT) {σ σ' : List (Id × Ty)} {tys tys' : List TypeBinding} (hag : TyAgree σ tys)
+    (hag' : TyAgree σ' tys') {e : Expr} (h : NoTyParams e) {Γ : List (Id × Ty)} {T : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) :
+    ∃ GT', GTOk P GT' ∧ InstAgree GT GT' ∧ tcE (pCs P) (pSs P) GT' σ' Γ e = some T := by
+  have hGs := hGT.shape
+  rw [← instL_surj hGs] at hGT hT ⊢
+  generalize GT.map tupInst = gt at hGT hT ⊢
+  have hσ : SubstAgree σ (ctxL (env_subst O tys)) := fun T =>
+    (tyAgree_erase (tyAgree_env_subst hO tys) T).symm.trans (tyAgree_erase hag T)
+  have hσ' : SubstAgree (ctxL (env_subst O tys')) σ' := fun T =>
+    (tyAgree_erase hag' T).symm.trans (tyAgree_erase (tyAgree_env_subst hO tys') T)
+  obtain ⟨gt', hg, hA, H⟩ := exists_variants (instances_ok_of_gtOk hGT)
+    (Inox.QEquiv.subPair_env hO tys tys') e e
+  obtain ⟨ps, hp, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil e
+  have H := H [] ps (pCtx Γ) (pCtx Γ) ((Inox.TypeSubst.pair_free h []).trans hp) fun x y qs hq hm => by
+    simp only [pair_var, Option.some.injEq] at hq
+    subst hq
+    rw [hd x y (hm _ List.mem_cons_self)]
+  refine ⟨instL gt', gtOk_of_instances_ok hg, hA, ?_⟩
+  obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
+  have hT' : tcE cs ss (instL gt') (ctxL (env_subst O tys)) Γ e = some T := tcE_mono_of hA hσ e (ctxAgree_refl Γ) T hT
+  rw [type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _),
+    type_of_eq fs cs ss is eqs fx gt' _ e (Nat.lt_succ_self _), ctxL_pCtx, hT'] at H
+  exact tcE_mono_of (instAgree_refl _) hσ' e (ctxAgree_refl Γ) T H.symm
 
 /-- The types that a type environment binds, resolved. -/
 def tysOf : List TypeBinding → List (Id × Ty)

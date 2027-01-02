@@ -118,7 +118,7 @@ theorem guardTransfer_of_unused {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hTA : O.Answered) (hAA : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
     {C : Coverage} {R0 Re : InputRead} (hu : guardsUnused C R0 Re = true) {is : List Interpretation}
     (hid : InterpsDeclared { R0 with interps := is })
-    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program ∨ QuantInterpsOk C R0 Re is)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) : GuardTransfer O C R0 Re is := by
   refine ⟨O, hO, hR, hE, hTA, hAA, hLL, ?_⟩
@@ -133,6 +133,7 @@ theorem tcGtOne_instOk {P : Program} {GT : List (Callee × List Ty × List Ty ×
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | UninterpretedFun => simp [tcGtOne] at h
+  | Assumption => simp [tcGtOne] at h
   | DefinedFun g =>
   unfold tcGtOne at h
   dsimp only at h

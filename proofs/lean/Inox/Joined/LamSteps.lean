@@ -69,10 +69,10 @@ def relPos (ks ps : List Id) : List Nat → Expr → Option (List Nat) → Optio
 termination_by p => p.length
 
 /-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
-types `Γ` and those of `e` are of a type of `sameValTy`. -/
+types `Γ` and those of `e` are of a type of `sameValTy`, if the functions assume nothing about function values. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
   (stepAt R.ctors R.sorts R.stepGt R.funs s false Γ [] s.pos e).bind fun (e', T) =>
-    if sameValTy R.funs R.ctors R.sorts T then some e' else none
+    if sameValTy R.funs R.ctors R.sorts T && asmsInvsFixed R.program then some e' else none
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
@@ -210,11 +210,15 @@ def calleesIn : Nat → Expr → List Id
       | none => []
 
 /-- The lambdas that are operations, which the body `q` of the query applies: those that `L` has of
-the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). -/
+the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). Those of fewer
+parameters come first: the solver's lambda takes only the operands that aren't constants, so that `(x, y) => f(x, y)`
+stands for no operation that `y => f(c, y)` does. -/
 def opLams (L : Link) (q : Expr) : List (Expr → Option Expr) :=
-  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
+  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else
+  let ms := (calleesIn 1000 q).eraseDups.filterMap fun c =>
     ((L.lf.lookup c).or ((L.lc.lookup c).or (L.lm.lookup c))).bind fun (ps, a, _) =>
-      if (opArgs a).isSome then some (asApplied ps a) else none
+      if (opArgs a).isSome then some (ps.length, asApplied ps a) else none
+  (ms.mergeSort fun a b => a.1 ≤ b.1).map Prod.snd
 
 /-- `b` with the operations that `ms` takes as applications of lambdas (`applyOps`), and `b` with those of them that
 mention a variable that isn't one of the input, which `known` tells: the solver has no lambda for an operation on
@@ -297,6 +301,8 @@ theorem lamStepAt_runTo (hO : O.Sound) {R : InputRead}
   simp only [lamStepAt, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq,
     Prod.exists] at h
   obtain ⟨_, T, h, hT, rfl⟩ := h
+  obtain ⟨hT, hfix⟩ := (Bool.and_eq_true ..).mp hT
+  have := Follow.asmsSim_of_fixed hfix
   intro n env v hH hv
   obtain ⟨k, w, hw, hr, ht⟩ := (stepAt_runs hO (P := R.program) hG h hH (fuel := 0) (by simp)).1 n v hv
   refine ⟨k, w, hw, .inl (sameValTy_same (P := R.program) hT hr ht).symm⟩

@@ -101,7 +101,7 @@ theorem admissible_of_listed (hO : O.SoundRest) (hR : DistinctEv O P)
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true := by
-  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
+  obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
   obtain ⟨gt1, hg1, hk⟩ := goodInsts_all (P := P) (Q := fun gt (x : Id) => ∀ T a, ibVarTy Γ x = some T →
       lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
     (fun hA h T a hT ha => (h T a hT ha).mono hA) (Γ.map Prod.fst) fun x _ => by
@@ -132,6 +132,7 @@ theorem call_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P =
 
 /-- Evaluating the body of an interpretation that is not pure at an instance of `GT` comes to listed lambdas. -/
 theorem interp_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
+    (hIP : InterpsWf P)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f)
     {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
@@ -139,38 +140,12 @@ theorem interp_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P
       .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = false) :
     ∀ Δ ps b, LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b →
       ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst [] Δ0 Δ :=
-  fun _ _ _ h => lamIn_interp hG hcl hGT hq hf hl hp h
+  fun _ _ _ h => lamIn_interp hG hcl hIP hGT hq hf hl hp h
 
 /-! ## Pure closures -/
 
 section Pure
 variable {ss : List ADTSort}
-
-theorem pure_exprs_iff : ∀ {es : List Expr}, pure_exprs ss es = true ↔ ∀ a ∈ es, pure_expr ss a = true
-  | [] => by simp [pure_exprs]
-  | e :: es => by simp [pure_exprs, pure_exprs_iff (es := es)]
-
-theorem pure_entries_iff : ∀ {es : List ExprPair}, pure_entries ss es = true ↔
-    ∀ a ∈ es.flatMap (fun | .ExprPair a b => [a, b]), pure_expr ss a = true
-  | [] => by simp [pure_entries]
-  | .ExprPair a b :: es => by
-    simp [pure_entries, pure_entries_iff (es := es), or_imp, forall_and, and_assoc]
-
-set_option linter.unusedTactic false in
-/-- The expressions that the evaluation of a pure expression comes to are pure. -/
-theorem pure_kid {e a : Expr} (h : pure_expr ss e = true) (ha : a ∈ valKids e) :
-    pure_expr ss a = true := by
-  cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
-    simp only [pure_expr, Bool.and_eq_true, pure_exprs_iff, pure_entries_iff] at h <;>
-    first
-    | exact h _ ha
-    | exact h.2 _ ha
-    | exact h.1 _ ha
-    | exact h.1.1 _ ha
-    | (rcases ha with rfl | ha
-       · first | exact h.1 | exact h.1.2 | exact h.2
-       · first | exact h.2 _ ha | exact h.1.1 _ ha)
-    | (rcases ha with rfl | rfl | rfl | rfl <;> simp_all)
 
 theorem occurs_free_exprs_of {x : Id} : ∀ {es : List Expr} {a : Expr}, a ∈ es →
     occurs_free x a = true → occurs_free_exprs x es = true
@@ -234,59 +209,35 @@ theorem ibVarTy_filter_free {a : Expr} {x : Id} : ∀ Γ : List (Id × Ty),
 def DeclFree (ss : List ADTSort) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ x T, ibVarTy Γ x = some T → occurs_free x e = true → declared_type ss (erase T) = true
 
-/-- The type that the type check gives a pure expression is declared, where the program declares
-its constructor fields and the results of the instances, and the substitution and the free
-variables have declared types. -/
-theorem declared_tcE (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ pCs P →
-      declared_params (pSs P) fl = true)
-    {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hgt : Inox.Encoded.InstResults (declared_type (pSs P)) (GT.map tupInst)) {σ Γ : List (Id × Ty)}
-    (hσ : ∀ x u, ibVarTy σ x = some u → declared_type (pSs P) u = true) {a : Expr} {U : Ty}
-    (hΓ : DeclFree (pSs P) Γ a) (hp : pure_expr (pSs P) a = true)
-    (hU : tcE (pCs P) (pSs P) GT σ Γ a = some U) : declared_type (pSs P) (erase U) = true := by
-  have hO := Oracle.listing_sound.toSoundRest
-  rw [tcE_free_congr hO (Γ' := Γ.filter fun q => occurs_free q.1 a) fun x hx => by
-    simp only [ibVarTy_filter_free, hx, ↓reduceIte]] at hU
-  obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
-  dsimp only [pCs, pSs] at hU hcs hgt hσ hΓ hp ⊢
-  have e2 := type_of_eq fs cs ss is eqs fx (GT.map tupInst) _ a (Nat.lt_succ_self _) (pCtx σ)
-    (pCtx (Γ.filter fun q => occurs_free q.1 a))
-  rw [instL_surj, ctxL_pCtx, ctxL_pCtx] at e2
-  rw [← e2] at hU
-  refine declared_erase _ _ (type_of_declared' hcs hgt (fun x u h => ?_) (fun x u h => ?_) hp hU)
-  · rw [ctx_type_eq, ctxL_pCtx] at h; exact hσ x u h
-  · rw [ctx_type_eq, ctxL_pCtx, ibVarTy_filter_free] at h
-    split at h
-    · exact Inox.Encoded.declared_of_erase _ (hΓ x u h ‹_›)
-    · cases h
-
-/-- The lambdas that the evaluation of a pure expression comes to capture variables of declared
-types, where the free variables of the expression have declared types. -/
-theorem declFree_lamIn (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ pCs P →
-      declared_params (pSs P) fl = true)
-    {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hgt : Inox.Encoded.InstResults (declared_type (pSs P)) (GT.map tupInst)) {σ : List (Id × Ty)}
-    (hσ : ∀ x u, ibVarTy σ x = some u → declared_type (pSs P) u = true) {Γ Δ : List (Id × Ty)}
+/-- The lambdas that evaluation comes to type check where the expression does. -/
+theorem lamIn_tc {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
     {e : Expr} {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) :
-    pure_expr (pSs P) e = true → DeclFree (pSs P) Γ e → DeclFree (pSs P) Δ (.Lambda ps b) := by
+    ∀ {T}, tcE (pCs P) (pSs P) GT σ Γ e = some T →
+      ∃ U, tcE (pCs P) (pSs P) GT σ Δ (.Lambda ps b) = some U := by
   induction h with
-  | lam => exact fun _ h => h
-  | kid ha _ ih => exact fun hp hΓ => ih (pure_kid hp ha) fun x T hx hf => hΓ x T hx (occurs_kid ha hf)
-  | @letV Γ _ y a c U _ _ hU _ ih =>
-    intro hp hΓ
-    simp only [pure_expr, Bool.and_eq_true] at hp
-    refine ih hp.2 fun x T hx hf => ?_
-    by_cases hxy : x = y
-    · subst hxy
-      simp only [ibVarTy, ite_true, Option.some.injEq] at hx
-      subst hx
-      exact declared_tcE hcs hgt hσ (fun z T hz hf => hΓ z T hz (by simp [occurs_free, hf])) hp.1 hU
-    · simp only [ibVarTy, hxy, ite_false] at hx
-      exact hΓ x T hx (by simp [occurs_free, hxy, hf])
-  | letA _ ih =>
-    intro hp hΓ
-    simp only [pure_expr, Bool.and_eq_true] at hp
-    exact ih hp.1 fun x T hx hf => hΓ x T hx (by simp [occurs_free, hf])
+  | lam => exact fun he => ⟨_, he⟩
+  | kid ha h ih =>
+    intro _ he
+    obtain ⟨_, hU⟩ := tcE_kid he ha (lamIn_not_error h)
+    exact ih hU
+  | letV ha _ ih =>
+    intro _ he
+    simp only [tcE, ha] at he
+    exact ih he
+  | @letA _ _ _ a _ _ _ _ ih =>
+    intro _ he
+    simp only [tcE] at he
+    cases hA : tcE (pCs P) (pSs P) _ _ _ a with
+    | none => rw [hA] at he; cases he
+    | some _ => exact ih hA
+
+/-- The lambdas that evaluation comes to capture variables of declared types, where the expression
+type checks: the type check of a lambda asks it of the variables it captures. -/
+theorem declFree_lamIn {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
+    {e : Expr} {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) {T : Ty}
+    (he : tcE (pCs P) (pSs P) GT σ Γ e = some T) : DeclFree (pSs P) Δ (.Lambda ps b) :=
+  have ⟨_, hU⟩ := lamIn_tc h he
+  tcE_lam_captures hU
 
 theorem lookup_interpretation_eq : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
     {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr},
@@ -309,55 +260,32 @@ theorem declared_esubst_zip {ss : List ADTSort} {tparams : List Id} {tps : List 
   rw [ctx_type_eq, ctxL_pCtx] at h
   exact declared_types_mem ss hd u (mem_of_zip_some h)
 
-/-- The results of the instances of `GT` are declared, where the program declares its types. -/
-theorem instResults_of {S : USig} (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTOk P GT) : Inox.Encoded.InstResults (declared_type (pSs P)) (GT.map tupInst) := by
-  have hS := hG
-  have hD := tysDeclared hG
-  refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩
-  · obtain ⟨⟨k, tps, Ts, U⟩, hq, he⟩ := List.mem_map.1 hm
-    cases k <;> simp only [tupInst, Inst.Instance.injEq, reduceCtorEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-    obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨-, hU, hd, -⟩, -⟩ := hGT _ hq
-    refine Inox.Encoded.declared_of_erase _ ?_
-    rw [hU]
-    exact declared_erase _ _ (declared_esubst_zip hd
-      (hD.2.1 _ _ _ _ _ _ (Inox.Bridge.lookup_fun_mem hl)))
-  · obtain ⟨⟨k, tps, Ts, U⟩, hq, he⟩ := List.mem_map.1 hm
-    cases k <;> simp only [tupInst, Inst.Interp.injEq, reduceCtorEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-    obtain ⟨hd, f', us', qs, pts, r, body, hl, -, ⟨-, hU⟩, -⟩ := hGT _ hq
-    obtain ⟨rfl, rfl⟩ := lookup_interpretation_eq hl
-    have := (hS.1.2 _ _ _ _ _ _ (lookup_interpretation_mem' hl)).2.2
-    refine Inox.Encoded.declared_of_erase _ ?_
-    rw [hU, this]
-    exact declared_erase _ _ (declared_esubst_zip (declared_erase_all _ _ hd)
-      (Inox.Encoded.declared_of_erase _ (hD.2.2 _)))
+/-- The type check of the semantics is that of `tcE`. -/
+theorem tcE_of_type_of {gt : List Inst} {σ ctx : List Param} {e : Expr} {T : Ty}
+    (h : type_of P gt σ ctx e = some T) :
+    tcE (pCs P) (pSs P) (instL gt) (ctxL σ) (ctxL ctx) e = some T := by
+  obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
+  rw [type_of_eq fs cs ss is eqs fx gt _ e (Nat.lt_succ_self _)] at h
+  exact h
 
 /-- The closures of the lambdas that evaluating the body of an interpretation at an instance comes
 to are admitted, with free variables of declared types, by an oracle that admits the closures that
-check, where this body is pure and its parameters are of declared types if it comes to lambdas: they are
-closures of pure lambdas, which the oracle need not list. -/
-theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
-    (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
+check, where this body is pure: they are closures of pure lambdas, which the oracle need not list. -/
+theorem interp_lamsOk_pure (hO : O.SoundRest) (hD : DistinctEv O P)
+    {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
     (hf : q.1 = .UninterpretedFun f) {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
     {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
-      .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = true)
-    (hdt : (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → declared_types (pSs P) (erase_all pts) = true) :
+      .Ok (.Interpretation f' us qs pts r body)) (hp : pure_expr (pSs P) body = true) :
     LamsOk (.admissible O P) P GT [] (qs.zip q.2.2.1) body := by
+  refine ⟨?_, fun Δ p h => absurd hp (by simp [not_assumed_of_pure h.assumed])⟩
   intro Δ ps b hm U hU tys vs hag hT hbd hval
   obtain rfl := hT.1 rfl
-  obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
+  obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, -, hb⟩ := hGT.unint hq hf
   rw [hl] at hl2
   cases hl2
-  have hΓ : DeclFree (pSs P) (qs.zip q.2.2.1) body := fun x T hx _ => by
-    have hdt := hdt ⟨_, _, _, _, _, _, hm⟩
-    rw [← hTs] at hdt
-    exact declared_types_mem _ hdt _ (Inox.Encoded.erase_mem_erase_all (mem_of_zip_some hx))
-  have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
-    (fun _ _ h => by simp [ibVarTy] at h) hm hp hΓ
+  have hDF := declFree_lamIn hm hb
   obtain ⟨hpc, hpd⟩ := pure_lamIn hm hp
   exact .inl (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
     (reads_declared_of_declared hpd) hbd hDF hval)

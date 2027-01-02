@@ -92,8 +92,9 @@ theorem declareds_of_fc {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : �
     exact ⟨declared_of_fc T h.1, declareds_of_fc Ts h.2⟩
 end
 
-/-- The projection on the last argument is of its type, whether functions are partial or total. -/
-theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {A B C : Ty}
+/-- The projection on the last argument is of its type, whether functions are partial or total, where the oracle has
+no opaque closures. -/
+theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hN : O.NoOpaque P) {A B C : Ty}
     (hE : erase (.FunctionType [A, B, C] C) = .FunctionType [A, B, C] C)
     (hT : congTy (pCs P) (pSs P) (.FunctionType [A, B, C] C) = true)
     (hG : congTys (pCs P) (pSs P) [A, B, C] = true) :
@@ -146,7 +147,7 @@ theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {
         | [a, b, c], .cons _ (.cons _ (.cons _ .nil)) =>
           simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq]
           exact ⟨1, c, by simpa using projV_apply_ok qa A B C a b c⟩
-  · refine (hTW.admitted _ _ _ _ (.inr (.inr ?_))).trans ?_
+  · refine (hTW.admitted hN _ _ _ _ (.inr (.inr ?_))).trans ?_
     · simp [noAsmV, noAsm, noAsmFree]
     · rw [env_types, resolve_empty hO]
       exact admissible_of_tcv hEr hf
@@ -161,7 +162,7 @@ noncomputable def mergeCode (cd : Ty → Value → Int) (L : Link) (c : Id) : In
 open Classical in
 /-- The typing symbols of `Link.mergeTyped` hold of the code of `c` in the graph. -/
 theorem typing_mergeCode [FunTyping] [ByResults] (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link} {D : List Data} {K : CMap} {m : Mng} {c t : Id}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hN : O.NoOpaque R.program) {L : Link} {D : List Data} {K : CMap} {m : Mng} {c t : Id}
     (h : L.mergeTyped R c t = true) : ∃ k T, L.tys.find? (·.1 == t) = some (t, k, T) ∧
       typingGB m D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T
         [.IntV (mergeCode cd L c)] = .Ok (.BoolV true) := by
@@ -179,7 +180,7 @@ theorem typing_mergeCode [FunTyping] [ByResults] (hO : O.Sound) {cd : Ty → Val
       simp only [Bool.and_eq_true] at hp
       obtain ⟨⟨⟨hC, hE⟩, hT⟩, hG⟩ := hp
       cases tyEq_eq _ _ _ hC
-      have hht := has_type_projV hO hTW (tyEq_eq _ _ _ hE) hT hG
+      have hht := has_type_projV hO hTW hN (tyEq_eq _ _ _ hE) hT hG
       have hj : mergeCode cd L c = cd (.FunctionType [A, B, C] C) (projV A B C) := by
         simp only [mergeCode, hc]
       -- the code stands for the projection

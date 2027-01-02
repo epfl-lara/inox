@@ -43,10 +43,11 @@ of any types. -/
 def kfSort (R : InputRead) (L : Link) (s : Id) : Bool :=
   L.kfOk R && L.kf.any fun p => L.nmE p.1 p.2 == s
 
-/-- The type of the values of the sort `s`: plain ones, and those with fields of function values. -/
+/-- The type of the values of the sort `s`: plain ones whose equalities have the types of the
+fields, and those with fields of function values. -/
 def cloTy (R : InputRead) (L : Link) (s : Id) : Option Ty :=
-  if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) || (L.cloSorts R).contains s ||
-      kfSort R L s then
+  if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) && (L.ins R).eqTyped s ||
+      (L.cloSorts R).contains s || kfSort R L s then
     some (.ADTType (L.srt s) (L.instTargs R s)) else none
 
 mutual

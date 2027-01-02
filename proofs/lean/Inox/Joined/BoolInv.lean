@@ -5,6 +5,7 @@ public import Inox.Typing
 public import Inox.FSound
 public import Inox.Joined.HeldExpr
 public import Inox.Joined.NfTy
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -23,51 +24,6 @@ quantifier, is read as part of the typing of the values of its sort. -/
 namespace Inox.Joined
 
 open Inox.Semantics
-
-/-- The expression `e` gives a Boolean, where its result is that of a call, of a function of
-`B`. -/
-def boolRes (B : List Id) : Expr → Bool
-  | .BooleanLiteral _ | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _
-  | .IsConstructor _ _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
-  | .GreaterEquals _ _ | .ElementOfSet _ _ => true
-  | .IfExpr _ a b => boolRes B a && boolRes B b
-  | .Let _ _ b => boolRes B b
-  | .Assume _ b => boolRes B b
-  | .FunctionInvocation f _ _ => B.contains f
-  | _ => false
-
-/-- The functions whose calls give the result of `e`. -/
-def resCalls : Expr → List Id
-  | .IfExpr _ a b => resCalls a ++ resCalls b
-  | .Let _ _ b => resCalls b
-  | .Assume _ b => resCalls b
-  | .FunctionInvocation f _ _ => [f]
-  | _ => []
-
-/-- The bodies of the functions of `B` give Booleans, where the functions of `B` do. -/
-def boolFunsOk (fs : List FunDef) (B : List Id) : Bool :=
-  B.all fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ _ _ body) => boolRes B body
-    | _ => true
-
-/-- The functions of `B` and those whose calls give their results. -/
-def growB (fs : List FunDef) (B : List Id) : List Id :=
-  (B ++ B.flatMap fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ _ _ body) => resCalls body
-    | _ => []).eraseDups
-
-/-- `growB` `n` times. -/
-def growN (fs : List FunDef) : Nat → List Id → List Id
-  | 0, B => B
-  | n + 1, B => growN fs n (growB fs B)
-
-/-- The expression `e` gives a Boolean, with the functions whose calls give its result. -/
-def boolExpr (fs : List FunDef) (e : Expr) : Bool :=
-  let B := growN fs (fs.length + 1) (resCalls e)
-  boolRes B e && boolFunsOk fs B
-
-/-- The invariant `f` gives Booleans, with the functions whose calls give its results. -/
-def boolInv (fs : List FunDef) (f : Id) : Bool := boolExpr fs (.FunctionInvocation f [] [])
 
 /-- The sorts `ss` without the invariants that may give a proposition. -/
 def boolSorts (fs : List FunDef) (ss : List ADTSort) : List ADTSort :=
@@ -329,5 +285,130 @@ theorem holds_bool {P : Program} {w : Value} (hb : ∃ b, w = .BoolV b)
   obtain ⟨b, rfl⟩ := hb
   simp only [value_holds] at hw
   rw [hw]
+
+/-! ## In the evaluator of the proofs -/
+
+section
+variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
+
+theorem fand_bool {env : Env} : ∀ {es : List Expr} {v : Value},
+    feval_andA A Gr O P n env es = .Ok v → ∃ b, v = .BoolV b
+  | [], v, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
+  | e :: es, v, h => by
+    rw [feval_andA] at h
+    split at h
+    · split at h
+      · exact fand_bool h
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+    · cases h
+
+theorem for_bool {env : Env} : ∀ {es : List Expr} {v : Value},
+    feval_orA A Gr O P n env es = .Ok v → ∃ b, v = .BoolV b
+  | [], v, h => by rw [feval_orA] at h; cases h; exact ⟨_, rfl⟩
+  | e :: es, v, h => by
+    rw [feval_orA] at h
+    split at h
+    · split at h
+      · cases h; exact ⟨_, rfl⟩
+      · exact for_bool h
+    · cases h
+    · cases h
+
+/-- An expression of `boolRes` evaluates to a Boolean, where the calls of the functions of `B` at the fuel do. -/
+theorem feval_boolRes {B : List Id}
+    (ihc : ∀ f, B.contains f = true → ∀ tps tenv vs r,
+      fcallA A Gr O P n f tps tenv vs = .Ok r → ∃ b, r = .BoolV b) :
+    ∀ (e : Expr) (env : Env) (v : Value), boolRes B e = true → fevalA A Gr O P n env e = .Ok v →
+      ∃ b, v = .BoolV b
+  | .BooleanLiteral _, _, _, _, he => by rw [fevalA] at he; cases he; exact ⟨_, rfl⟩
+  | .And _, _, _, _, he => by rw [fevalA] at he; exact fand_bool he
+  | .Or _, _, _, _, he => by rw [fevalA] at he; exact for_bool he
+  | .IfExpr c a b, env, v, h, he => by
+    simp only [boolRes, Bool.and_eq_true] at h
+    rw [fevalA] at he
+    split at he
+    · split at he
+      · exact feval_boolRes ihc a env v h.1 he
+      · exact feval_boolRes ihc b env v h.2 he
+    · cases he
+    · cases he
+  | .Let x e b, env, v, h, he => by
+    simp only [boolRes] at h
+    rw [fevalA] at he
+    split at he
+    · exact feval_boolRes ihc b _ v h he
+    · cases he
+    · cases he
+  | .Assume c b, env, v, h, he => by
+    simp only [boolRes] at h
+    rw [fevalA] at he
+    split at he
+    · split at he
+      · exact feval_boolRes ihc b env v h he
+      · cases he
+    · cases he
+    · cases he
+  | .FunctionInvocation f tps args, env, v, h, he => by
+    simp only [boolRes] at h
+    rw [fevalA] at he
+    split at he
+    · exact ihc f h _ _ _ _ he
+    · cases he
+    · cases he
+  | .Implies _ _, _, _, _, he
+  | .Not _, _, _, _, he
+  | .Equals _ _, _, _, _, he
+  | .IsConstructor _ _, _, _, _, he
+  | .LessThan _ _, _, _, _, he
+  | .GreaterThan _ _, _, _, _, he
+  | .LessEquals _ _, _, _, _, he
+  | .GreaterEquals _ _, _, _, _, he
+  | .ElementOfSet _ _, _, _, _, he => by
+    rw [fevalA] at he
+    repeat' (first | split at he | (cases he; exact ⟨_, rfl⟩) | (simp at he))
+end
+
+/-- The calls of the functions of `B` give Booleans, where their bodies are of `boolRes` and no graph answers
+calls. -/
+theorem fcall_boolRes {A : Asm} {Gr : Graph} {O : Oracle} {B : List Id}
+    (hGn : ∀ f, B.contains f = true → Gr.call f = none)
+    {fs : List FunDef} {cs ss is eqs ft} (hB : boolFunsOk fs B = true) :
+    ∀ (k : Nat) (fuel : Int), fuel.toNat ≤ k → ∀ f, B.contains f = true → ∀ tps tenv vs r,
+      fcallA A Gr O (.Program fs cs ss is eqs ft) fuel f tps tenv vs = .Ok r → ∃ b, r = .BoolV b
+  | k, fuel, hk, f, hf, tps, tenv, vs, r, h => by
+    rw [fcallA] at h
+    split at h
+    · cases h
+    · have hg : Gr f = none := hGn f hf
+      rw [hg] at h
+      simp only at h
+      split at h
+      · next fd hfd =>
+        rcases fd with ⟨g, tparams, params, pts, rt, body⟩
+        simp only at h
+        split at h
+        · have hb : boolRes B body = true := by
+            have := List.all_eq_true.mp hB f (List.contains_iff_mem.mp hf)
+            simpa [hfd] using this
+          match k with
+          | 0 => omega
+          | k + 1 =>
+            exact feval_boolRes (fun g hg _ _ _ _ hc =>
+              fcall_boolRes hGn hB k (fuel - 1) (by omega) g hg _ _ _ _ hc) body _ r hb h
+        · cases h
+        · cases h
+      · cases h
+      · cases h
+
+/-- The calls of an invariant of `boolInv` give Booleans, where the graph answers none of the functions of
+`boolSet`. -/
+theorem boolInv_fcall {A : Asm} {Gr : Graph} {O : Oracle} {fs : List FunDef} {g : Id}
+    (hGn : ∀ f, (boolSet fs g).contains f = true → Gr.call f = none)
+    {cs ss is eqs ft} (h : boolInv fs g = true) {fuel : Int}
+    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {r : Value}
+    (hc : fcallA A Gr O (.Program fs cs ss is eqs ft) fuel g tps tenv vs = .Ok r) : ∃ b, r = .BoolV b := by
+  simp only [boolInv, boolExpr, boolRes, resCalls, Bool.and_eq_true] at h
+  exact fcall_boolRes hGn h.2 fuel.toNat fuel (Nat.le_refl _) g h.1 _ _ _ _ hc
 
 end Inox.Joined

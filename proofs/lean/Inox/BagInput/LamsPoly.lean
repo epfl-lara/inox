@@ -729,6 +729,14 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : AtsOk C)
 
 end
 
+/-- `QLt` at a list that has the entries of another. -/
+theorem qLt_monoL {O : Oracle} {N : Bags.Names} {S : Sig} {Pi Pe : Program} {Le Le' : List LambdaEntry}
+    (hLe : ∀ ps b ctx, mem_lambda ps b ctx Le = true → mem_lambda ps b ctx Le' = true)
+    {ps : List Param} {b : Expr} {ctx : List Param} {tys : List TypeBinding} {ps' : List Param} {b' : Expr}
+    {tys' : List TypeBinding} (h : QLt O N S Pi Pe Le ps b ctx tys ps' b' tys') :
+    QLt O N S Pi Pe Le' ps b ctx tys ps' b' tys' :=
+  ⟨⟨h.1.1, hLe _ _ _ h.1.2⟩, h.2⟩
+
 /-! ## The lambdas of the input, with or without type parameters -/
 
 section
@@ -750,10 +758,16 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (h
     {Cp : List (LambdaEntry × List Id × LamCert)} (hlp : lamsPolyCheck C g R0 Re Gi Ge Le Cp = true)
     (hLS : ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ Cp →
       LamSubst C.names R0.program Re.program Gi ps b ctx c)
-    (hL : O.LamsIn R0.program (Cc.map Prod.fst ++ Cp.map Prod.fst))
+    {Li : List LambdaEntry}
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas R0.program) = true →
+      LambdaEntry.LambdaEntry ps b ctx ∈ Cc.map Prod.fst ++ Cp.map Prod.fst ∨ LambdaEntry.LambdaEntry ps b ctx ∈ Li)
     (har : sortArityCheck C R0 = true) (hcmp : ∀ ks ∈ C.sig.cmpArgs, argKindsOk C ks = true) {gt : List Inst}
-    (hgt : instances_ok R0.program gt gt = true) :
-    LamsEnc O C R0 gt (QLDS O R0.program Re.program Le R0.sorts C.names (sigOf C)) := by
+    (hgt : instances_ok R0.program gt gt = true)
+    {Le' : List LambdaEntry} (hLe : ∀ ps b ctx, mem_lambda ps b ctx Le = true → mem_lambda ps b ctx Le' = true)
+    (hLi : ∀ ps b tys, declared_params R0.sorts (env_subst O tys) = true →
+      LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Li
+        (QLDS O R0.program Re.program Le' R0.sorts C.names (sigOf C)) ps b tys) :
+    LamsEnc O C R0 gt (QLDS O R0.program Re.program Le' R0.sorts C.names (sigOf C)) := by
   intro ps b tys hd
   have hel : elemsOk C.plain = true := by
     have h' := h
@@ -769,9 +783,14 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (h
   have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  refine lamEnc_mono (fun ctx _ _ _ _ hq => ⟨qLt_qLD hO hF.declEnc hq, qLt_qLS hq⟩) ?_
+  intro ctx0 ts0 u0 hm0 hd0 hpts0 hty0
+  rcases hL ps b ctx0 hm0 with hmc0 | hmi0
+  swap
+  · exact hLi ps b tys hd ctx0 ts0 u0 (mem_lambda_iff.2 hmi0) hd0 hpts0 hty0
+  refine lamEnc_mono (L := Cc.map Prod.fst ++ Cp.map Prod.fst)
+    (fun ctx _ _ _ _ hq => ⟨qLt_qLD hO hF.declEnc (qLt_monoL hLe hq), qLt_qLS (qLt_monoL hLe hq)⟩) ?_ ctx0 ts0 u0 (mem_lambda_iff.2 hmc0) hd0 hpts0 hty0
   intro ctx ts u hm hd' hpts hty
-  rcases List.mem_append.1 (hL ps b ctx hm) with hm1 | hm2
+  rcases List.mem_append.1 (mem_lambda_iff.1 hm) with hm1 | hm2
   · obtain ⟨⟨e, c⟩, hmc, he⟩ := List.mem_map.1 hm1
     simp only at he; subst he
     exact lamsCheckT_sound (L := [.LambdaEntry ps b ctx]) hO (sigOf_grows hfa)

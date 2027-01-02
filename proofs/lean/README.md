@@ -139,4 +139,4 @@ import all Inox.Semantics
 - [Which clauses of Inox the checker is proved to accept](doc/accepted-rules.md): for each kind of rule of the unrolling, the theorem that says so, or what is missing.
 - [The lowering of the input to the query](doc/lowering.md): what expressions, types and values are lowered to, the theorems about it, and how the link reads and checks it.
 - [Plan, status and next steps](doc/plan.md): the state of the work on these proofs.
-- [What is not proved yet](doc/not-proved.md): what the theorems leave out: the rules, the input and the encoders, the link between the proof and the script.
+- [What is not proved yet](doc/not-proved.md): what the theorems assume, of Logos, of the oracle, of the functions of the input that assume propositions about function values (`AssumptionsAlike`) and of the interpretations, and what they leave out: the rules, the input and the encoders, the link between the proof and the script.

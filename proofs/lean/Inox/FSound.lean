@@ -168,10 +168,17 @@ theorem sub_apply_of (hpred : 0 < n → ∀ e env,
     | Stuck => exact Sub.stuck _
     | OutOfFuel => exact Sub.oof _
 
+/-- Where the assignment says that the invariant of a value holds, the answers do too. -/
+theorem guard_ok_contra {A : Asm} {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool}
+    (hG : g = true → GuardOk A O qa P) {penv : Env} {t : Expr} (ha : A.as penv t = some true) (hg : g = true)
+    (hn : ¬qa (.assumption_holds (Program.Program P.1 P.2 P.3 P.4 P.5 P.6) (capture penv t) t) = true) : False :=
+  hn (by cases P; exact hG hg _ _ ha)
+
 set_option hygiene false in
 /-- One step of the proof of `feval_sound`: the subexpressions are smaller than `s`. -/
 macro "sub_auto" : tactic => `(tactic| repeat' (first
   | exact Sub.refl _
+  | (exfalso; exact guard_ok_contra hG ‹_› ‹_› ‹_›)
   | exact Sub.stuck _
   | exact Sub.oof _
   | exact ih _ (by omega) _

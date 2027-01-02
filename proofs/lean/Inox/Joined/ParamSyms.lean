@@ -182,7 +182,7 @@ theorem refPar_arg {L : Link} {R : InputRead} {T : Ty} (h : L.refPar R T = true)
   simpa only [Link.refPar, Link.fnPar, Bool.or_eq_true] using h
 
 /-- An argument of a parameter of a type of `Link.freePar` is of the type. -/
-theorem has_type_freePar {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem has_type_freePar {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {L : Link} {T : Ty} (hf : L.freePar R T = true) {v : Value} (hv : ArgOf O R v (erase T))
     (hfv : isFnTy T = true → L.argTyped R (erase T) = true →
       ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) (E : List Binding) :
@@ -193,7 +193,7 @@ theorem has_type_freePar {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
   · exact typed_of_freeFnTy hO hTW (totalFns_program R ▸ hfr) (hfv (fnPar_isFnTy hf) ha E)
 
 /-- Arguments of parameters of types of `Link.freePar` are of the types of the parameters. -/
-theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {L : Link} : ∀ {ps : List Param} {vs : List Value} {E : List Binding},
       List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
         L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
@@ -306,7 +306,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
           obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
-          exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
+          exact param_typed_fn hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hgt hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
             (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
@@ -341,7 +341,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
             LK.eqB_eq _ _ hke] at hk
           obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (instsOf_ok hO hTW) hdo
-          exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
+          exact param_typed_deep hD (foData_of_plain hQ) hO hTW (nf := !R.exact) (fun h => InterpsOk.noOpaque (O := O) (R := R) (by simpa using h)) (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
             (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hfA hLt hat hrA hty hSk

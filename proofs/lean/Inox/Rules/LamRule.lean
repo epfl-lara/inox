@@ -58,21 +58,137 @@ set_option linter.concreteInstances false
 
 /-! ## The facts -/
 
+/-- The definitions of constants, which hold everywhere. -/
+def _root_.Inox.Bridge.Paths.eqLits (p : Paths) : List (SmtTerm × Bool) :=
+  p.defs.map fun d => (.eq d.1 d.2, true)
+
+/-- The terms that are known under `prem`, with the definitions of constants. -/
+def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
+  p.under prem ++ p.eqLits
+
+/-- The conjuncts of `g` are definitions of constants, which hold everywhere. -/
+def _root_.Inox.Bridge.Paths.settled (p : Paths) (g : SmtTerm) : Bool :=
+  conjunctsTrueIn p.eqLits (.Boolean true) g
+
+/-- The literals of `K`, or the equations of `Paths.eqLits`, make each conjunct of `g` true under `prem`: only the
+conjuncts that are equations are looked up in these, and `K` is read for those that they aren't. -/
+def knownIn (p : Paths) (K : Thunk (List (SmtTerm × Bool))) (prem g : SmtTerm) : Bool :=
+  ((conjuncts g).all fun c => decide (c = .Boolean true) || decide (c = prem) ||
+    (match c with
+      | .eq a b => p.defs.contains (a, b)
+      | _ => false) || K.get.contains (c, true)) && decide (__smtx_typeof g = SmtType.Bool)
+
+theorem contains_eqLits (p : Paths) (c : SmtTerm) :
+    p.eqLits.contains (c, true) = match c with
+      | .eq a b => p.defs.contains (a, b)
+      | _ => false := by
+  rw [Bool.eq_iff_iff, List.contains_iff_mem, Inox.Bridge.Paths.eqLits, List.mem_map]
+  split
+  · rw [List.contains_iff_mem]
+    constructor
+    · rintro ⟨d, hd, h⟩; cases h; exact hd
+    · exact fun h => ⟨_, h, rfl⟩
+  · next h =>
+    refine ⟨?_, fun h => by cases h⟩
+    rintro ⟨d, -, hd⟩
+    cases hd
+    exact absurd rfl (h _ _)
+
+theorem knownIn_eq (p : Paths) (K : List (SmtTerm × Bool)) (prem g : SmtTerm) :
+    knownIn p (Thunk.mk fun _ => K) prem g = conjunctsTrueIn (K ++ p.eqLits) prem g := by
+  unfold knownIn conjunctsTrueIn
+  rw [Bool.and_comm]
+  congr 2
+  funext c
+  rw [termTrueIn, ← contains_eqLits, List.contains_append, Bool.or_assoc, Bool.or_comm (p.eqLits.contains _)]
+  rfl
+
+/-- `Paths.settled`, by `knownIn`. -/
+def settledFast (p : Paths) (g : SmtTerm) : Bool := knownIn p (Thunk.mk fun _ => []) (.Boolean true) g
+
+@[csimp] theorem settled_eq_fast : @Inox.Bridge.Paths.settled = @settledFast := by
+  funext p g
+  rw [settledFast, knownIn_eq]
+  rfl
+
+/-- The calls `J`, without the guards that are definitions of constants (`Paths.settled`). -/
+def settledCalls (p : Paths) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  J.map fun q => if p.settled q.1 then (.Boolean true, q.2) else q
+
+/-- The term `g` is the negation of definitions of constants (`Paths.settled`), which holds nowhere. -/
+def _root_.Inox.Bridge.Paths.never (p : Paths) (g : SmtTerm) : Bool := match g with
+  | .not g => p.settled g
+  | _ => false
+
 /-- `call` is called where `prem` holds: evaluation goes through it, or it is a call of a start
 that holds. -/
 def reachedIn (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
   callReached p J prem call ||
-    J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.under prem) prem j.1
+    J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.underDefs prem) prem j.1
 
-/-- The terms that are known under `prem`, with the definitions of constants. -/
-def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
-  p.under prem ++ p.defs.map fun d => (.eq d.1 d.2, true)
+/-- What of `reachedIn` reads the calls of `J` alone, where `K` is what `prem` makes known. -/
+def reachedQuick (p : Paths) (J : List (SmtTerm × SmtTerm)) (K : Thunk (List (SmtTerm × Bool)))
+    (prem call : SmtTerm) : Bool :=
+  J.any fun j => decide (j.2 = call) && (decide (j.1 = prem) || knownIn p K prem j.1)
+
+theorem reachedQuick_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) :
+    reachedQuick p J (Thunk.mk fun _ => p.under prem) prem call = (J.contains (prem, call) ||
+      J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.underDefs prem) prem j.1) := by
+  rw [Bool.eq_iff_iff]
+  simp only [reachedQuick, knownIn_eq, Inox.Bridge.Paths.underDefs, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, List.contains_iff_mem]
+  constructor
+  · rintro ⟨j, hj, rfl, rfl | h⟩
+    · exact .inl hj
+    · exact .inr ⟨j, hj, rfl, h⟩
+  · rintro (h | ⟨j, hj, rfl, h⟩)
+    · exact ⟨_, h, rfl, .inl rfl⟩
+    · exact ⟨j, hj, rfl, .inr h⟩
+
+/-- `reachedIn`, which asks the calls of `J` before evaluation is followed (`reachedBy`), and reads what `prem` makes
+known once. -/
+def reachedInK (p : Paths) (J : List (SmtTerm × SmtTerm)) (K : Thunk (List (SmtTerm × Bool)))
+    (prem call : SmtTerm) : Bool :=
+  reachedQuick p J K prem call || reachedBy p.eqs p.base p.alls J K.get call
+
+theorem reachedInK_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) :
+    reachedInK p J (Thunk.mk fun _ => p.under prem) prem call = reachedIn p J prem call := by
+  simp only [reachedInK, reachedQuick_eq, reachedIn, callReached]
+  exact Bool.or_right_comm _ _ _
+
+/-- `reachedIn`, by `reachedInK`. -/
+def reachedInFast (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
+  reachedInK p J (Thunk.mk fun _ => p.under prem) prem call
+
+@[csimp] theorem reachedIn_eq_fast : @reachedIn = @reachedInFast := by
+  funext p J prem call
+  exact (reachedInK_eq p J prem call).symm
 
 /-- Under `prem`, the lambda of `q` is known and `u` is its code, or a constant that a definition
 makes it. -/
 def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : LamCode) : Bool :=
   conjunctsTrueIn (p.underDefs prem) prem q.guard && lamCodeB D S q && valueSortB q.code &&
     (termEqIn (p.under prem) u q.code || p.defs.contains (u, q.code))
+
+/-- `lamIsB`, where `K` is what `prem` makes known. -/
+def lamIsK (p : Paths) (D : List Data) (S : List Sig) (K : Thunk (List (SmtTerm × Bool))) (prem u : SmtTerm)
+    (q : LamCode) : Bool :=
+  (decide (u = q.code) || p.defs.contains (u, q.code) || termEqIn K.get u q.code) &&
+    (knownIn p K prem q.guard && (lamCodeB D S q && valueSortB q.code))
+
+theorem lamIsK_eq (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : LamCode) :
+    lamIsK p D S (Thunk.mk fun _ => p.under prem) prem u q = lamIsB p D S prem u q := by
+  rw [Bool.eq_iff_iff]
+  simp only [lamIsK, lamIsB, knownIn_eq, Inox.Bridge.Paths.underDefs, termEqIn, Thunk.get, Bool.and_eq_true, Bool.or_eq_true]
+  tauto
+
+/-- `lamIsB`, by `lamIsK`. -/
+def lamIsFast (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : LamCode) : Bool :=
+  lamIsK p D S (Thunk.mk fun _ => p.under prem) prem u q
+
+@[csimp] theorem lamIsB_eq_fast : @lamIsB = @lamIsFast := by
+  funext p D S prem u q
+  exact (lamIsK_eq p D S prem u q).symm
 
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
 is the body with the terms of its constants in place, or a constant that a definition makes it, or the
@@ -90,33 +206,30 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
       (reachedIn p J prem (q.call D (q.code :: us)) || reachedIn p J prem lhs)
   | [] => false
 
-/-- What of `reachedIn` reads the calls of `J` alone. -/
-def reachedQuick (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
-  J.contains (prem, call) || J.any fun j => decide (j.2 = call) && conjunctsTrueIn (p.under prem) prem j.1
-
-/-- `lamUnfoldAtB`, where `h` is the head of the applications of the lambda of `q`. The calls of `J` are asked
-before evaluation is followed (`reachedBy`). -/
+/-- `lamUnfoldAtB`, where `h` is the head of the applications of the lambda of `q` and `K` is what `prem` makes known. The
+calls of `J` are asked before evaluation is followed (`reachedBy`). -/
 def lamUnfoldAtH (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
-    (prem lhs rhs : SmtTerm) (q : LamCode) (h : SmtTerm) : Bool :=
+    (K : Thunk (List (SmtTerm × Bool))) (prem lhs rhs : SmtTerm) (q : LamCode) (h : SmtTerm) : Bool :=
   match smtArgs lhs with
   | u :: us =>
-    decide (lhs = spine h (u :: us)) && lamIsB p D S prem u q &&
+    decide (lhs = spine h (u :: us)) && lamIsK p D S K prem u q &&
       paramsB q.eq.params (q.code :: us) &&
       (let b := q.bodyT D S
        noBinder b &&
         (let b' := substSmt (q.subst D us) b
-         decide (rhs = b') || p.defs.contains (rhs, b') || p.same (p.under prem) rhs b')) &&
+         decide (rhs = b') || p.defs.contains (rhs, b') || p.same K.get rhs b')) &&
       (let c := q.call D (q.code :: us)
-       (reachedQuick p J prem lhs || reachedQuick p J prem c) ||
-        (reachedBy p.eqs p.base p.alls J (p.under prem) c || reachedBy p.eqs p.base p.alls J (p.under prem) lhs))
+       (reachedQuick p J K prem lhs || reachedQuick p J K prem c) ||
+        (reachedBy p.eqs p.base p.alls J K.get c || reachedBy p.eqs p.base p.alls J K.get lhs))
   | [] => false
 
 theorem lamUnfoldAtH_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) :
-    lamUnfoldAtH p J D S prem lhs rhs q (q.head D) = lamUnfoldAtB p J D S prem lhs rhs q := by
+    lamUnfoldAtH p J D S (Thunk.mk fun _ => p.under prem) prem lhs rhs q (q.head D) =
+      lamUnfoldAtB p J D S prem lhs rhs q := by
   unfold lamUnfoldAtH lamUnfoldAtB
   split
-  · simp only [reachedQuick, reachedIn, callReached, Bool.and_assoc]
+  · simp only [lamIsK_eq, ← reachedInK_eq, reachedInK, Bool.and_assoc]
     congr 5
     ac_rfl
   · rfl
@@ -124,7 +237,7 @@ theorem lamUnfoldAtH_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Da
 /-- `lamUnfoldAtB`, by `lamUnfoldAtH`. -/
 def lamUnfoldAtFast (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
-  lamUnfoldAtH p J D S prem lhs rhs q (q.head D)
+  lamUnfoldAtH p J D S (Thunk.mk fun _ => p.under prem) prem lhs rhs q (q.head D)
 
 @[csimp] theorem lamUnfoldAtB_eq_fast : @lamUnfoldAtB = @lamUnfoldAtFast := by
   funext p J D S prem lhs rhs q
@@ -269,7 +382,7 @@ def lamAssumesAtK (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
     | u :: us =>
       decide (j.2 = spine h (u :: us)) &&
         assumesW D S (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) K.get ψ (bodyOf q.eq) &&
-        lamIsB p D S prem u q && paramsB q.eq.params (q.code :: us) && reachedIn p J prem j.2
+        lamIsK p D S K prem u q && paramsB q.eq.params (q.code :: us) && reachedInK p J K prem j.2
     | [] => false
 
 /-- `lamUnfoldB'`, which reads what the premise makes known and the heads of the applications once. -/
@@ -277,11 +390,11 @@ def lamUnfoldOnce (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
     (qs : List LamCode) : Term → Bool :=
   impB fun prem conc =>
     let hs := qs.map fun q => (q, q.head D)
+    let K := Thunk.mk fun _ => p.under prem
     (match unfoldConc conc with
-      | some (lhs, rhs) => hs.any fun q => lamUnfoldAtH p J D S prem lhs rhs q.1 q.2
+      | some (lhs, rhs) => hs.any fun q => lamUnfoldAtH p J D S K prem lhs rhs q.1 q.2
       | none => false) ||
     (noBinder conc &&
-      let K := Thunk.mk fun _ => p.under prem
       hs.any fun q => lamAssumesAtK p J D S prem conc K q.1 q.2)
 
 @[csimp] theorem lamUnfoldB'_eq_once : @lamUnfoldB' = @lamUnfoldOnce := by
@@ -296,6 +409,7 @@ def lamUnfoldOnce (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
     funext q
     unfold lamAssumesAtB lamAssumesAtK
     rw [List.any_map]
+    simp only [lamIsK_eq, reachedInK_eq]
     rfl
   simp only [h]
   cases noBinder conc <;> simp
@@ -543,6 +657,37 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
+theorem kSound_eqLits {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) : KSound M p.eqLits := by
+  intro d hd
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
+  exact hctx.defs e he
+
+theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
+  intro d hd
+  exact (List.mem_append.mp hd).elim (hK d) (kSound_eqLits hctx d)
+
+theorem settled_eval (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) {g : SmtTerm}
+    (h : p.settled g = true) : __smtx_model_eval M g = SmtValue.Boolean true :=
+  eval_of_conjunctsTrueIn hty hctx.wf (kSound_eqLits hctx) (by simp [__smtx_model_eval]) h
+
+theorem never_eval (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) {g : SmtTerm}
+    (h : p.never g = true) : __smtx_model_eval M g ≠ SmtValue.Boolean true := by
+  unfold Inox.Bridge.Paths.never at h
+  split at h
+  · rw [__smtx_model_eval, settled_eval hty hctx h]
+    simp [__smtx_model_eval_not, native_not]
+  · cases h
+
+/-- The calls of `settledCalls` have values where those of `J` do. -/
+theorem inv_settledCalls [G.Reads] (hty : LogosTyping) {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) : Inv G O P D S M (settledCalls p J) := by
+  intro q hq hg
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hq
+  split at hg
+  · next h => rw [ite_eq_left h]; exact hJ j hj (settled_eval hty hctx h)
+  · next h => rw [ite_eq_right h]; exact hJ j hj hg
+
 theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
     {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) {prem call : SmtTerm}
@@ -552,15 +697,7 @@ theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : 
   have hTW := C.hTW
   rcases h with h | ⟨j, hj, rfl, h⟩
   · exact called_of_callReached C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hq h
-  · exact hJ j hj (eval_of_conjunctsTrueIn C.hty hctx.wf (kSound_under_prem C.hty hctx hq) hq h)
-
-theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
-    {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
-  intro d hd
-  rcases List.mem_append.mp hd with hd | hd
-  · exact hK d hd
-  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
-    exact hctx.defs e he
+  · exact hJ j hj (eval_of_conjunctsTrueIn C.hty hctx.wf (kSound_underDefs hctx (kSound_under_prem C.hty hctx hq)) hq h)
 
 /-- What `lamIsB` says in a model of the paths. -/
 theorem lamIs_spec (hty : LogosTyping) (hD : dataCheck D = true) {p : Paths} {M : SmtModel}

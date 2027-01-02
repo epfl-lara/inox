@@ -244,7 +244,7 @@ theorem fails_sound [G.Reads] {f : Id} {args : List Expr} (ht : HasTy D S Γ (.F
       (fun p hp => ev hO hty hS hPD hct (hargs p hp)) ha
     simp only [tr, hs', trs_eq]
     rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
-    exact hc.2.2 s' (findSig_spec hs').1 hf v vs hvsT
+    exact hc.2.2.1 s' (findSig_spec hs').1 hf v vs hvsT
   | _ => cases he
 
 /-- Each value of the solver is equal to itself. -/

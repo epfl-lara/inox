@@ -709,22 +709,68 @@ theorem readInput_withVarDecls (certificate : Sexp) (sk gd ps : Bool) :
     · rfl
   rw [this]
 
+/-- The atoms of `s`, and those of `acc`. -/
+partial def atomsInto (acc : Std.HashSet String) : Sexp → Std.HashSet String
+  | .atom a => acc.insert a
+  | .expr es => es.foldl atomsInto acc
+
+/-- The proof `cpc` without the assumptions that none of its steps mentions: the solver states all the asserts of its script,
+also those that its proof doesn't use. -/
+def dropUnused (cpc : List Sexp) : List Sexp :=
+  let steps := cpc.filter fun
+    | .expr (.atom "step" :: _) | .expr (.atom "step-pop" :: _) => true
+    | _ => false
+  if steps.isEmpty then cpc else
+  let used := steps.foldl atomsInto {}
+  cpc.filter fun
+    | .expr (.atom "assume" :: .atom name :: _) => used.contains name
+    | _ => true
+
+/-- `certificate` without the assumptions that its proof doesn't use (`dropUnused`), marked so that the facts of its script that
+aren't among the others needn't hold (`usedSteps`). -/
+def withUsed (certificate : Sexp) : Sexp :=
+  mapSections (fun
+    | "cpc", items => usedMark :: dropUnused items
+    | _, items => items) certificate
+
+theorem readInput_withUsed (certificate : Sexp) (sk gd ps : Bool) :
+    readInput (withUsed certificate) sk gd ps = readInput certificate sk gd ps := by
+  unfold readInput
+  rw [show readInputKinds (withUsed certificate) = readInputKinds certificate from readInputKinds_mapSections _ certificate]
+
 /-- The certificates to read for `certificate`, which have its input: with templates for the functions that have none
 (`withDefs`), if there are such functions, and without. The script declares the functions and the variables of the input
 (`withVarDecls`), and the types of tuples whose components the script gives the same sorts
-share a datatype in them (`shareTuples`). -/
+share a datatype in them (`shareTuples`). Those whose proofs only assume what they use (`withUsed`) need fewer facts of the
+script to hold. Those with all the facts may still be accepted where they aren't, as one fact can follow from another that the
+proof doesn't use. The former are first where the certificate has quotients, bags or lambdas, as their facts are slow to show, and last otherwise,
+as the search for a fact that needs one left out may take long: this only changes the time. -/
 def certificatesOf (certificate : Sexp) : List Sexp :=
   let c := withVarDecls (shareTuples certificate)
-  ((withDefs c).map withVarDecls).toList ++ [c]
+  let cs := ((withDefs c).map withVarDecls).toList ++ [c]
+  if (atomsInto {} certificate).toList.any (fun a => a == "quotient" || a == "lambda" || a == "Bag" || a.startsWith "bag.") then cs.map withUsed ++ cs else cs ++ cs.map withUsed
 
 theorem readInput_certificatesOf {certificate c : Sexp} (h : c ∈ certificatesOf certificate) (sk gd ps : Bool) :
     readInput c sk gd ps = readInput certificate sk gd ps := by
   have hc : readInput (withVarDecls (shareTuples certificate)) sk gd ps = readInput certificate sk gd ps :=
     (readInput_withVarDecls _ _ _ _).trans (readInput_shareTuples _ _ _ _)
-  rcases List.mem_append.mp h with h | h
-  · obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp h)
-    exact ((readInput_withVarDecls _ _ _ _).trans (readInput_withDefs hd _ _ _)).trans hc
-  · cases List.mem_singleton.mp h
-    exact hc
+  have key : ∀ c ∈ ((withDefs (withVarDecls (shareTuples certificate))).map withVarDecls).toList ++
+      [withVarDecls (shareTuples certificate)], readInput c sk gd ps = readInput certificate sk gd ps := by
+    intro c h
+    rcases List.mem_append.mp h with h | h
+    · obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp h)
+      exact ((readInput_withVarDecls _ _ _ _).trans (readInput_withDefs hd _ _ _)).trans hc
+    · cases List.mem_singleton.mp h
+      exact hc
+  have key' : ∀ {c}, c ∈ (((withDefs (withVarDecls (shareTuples certificate))).map withVarDecls).toList ++
+      [withVarDecls (shareTuples certificate)]).map withUsed → readInput c sk gd ps = readInput certificate sk gd ps := by
+    intro c h
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp h
+    exact (readInput_withUsed _ _ _ _).trans (key d hd)
+  unfold certificatesOf at h
+  dsimp only at h
+  split at h
+  · exact (List.mem_append.mp h).elim key' (key c)
+  · exact (List.mem_append.mp h).elim (key c) key'
 
 end Inox.Certify

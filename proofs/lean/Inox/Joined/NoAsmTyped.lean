@@ -263,7 +263,9 @@ theorem admitNeed_of_admitted {O : Oracle} {P : Program} (hTW : O.TypingWF P) {t
   rcases h.2 with hi | ha
   · obtain ⟨tys, bs⟩ := e
     exact .inr (.inr (by simp [noAsmV, hi]))
-  · exact (hTW.admits_iff _ _).1 ha
+  · by_cases hN : O.NoOpaque P
+    · exact (hTW.admits_iff hN _ _).1 ha
+    · exact .inl (.inr hN)
 
 /-- A value that an oracle of the typings types with the open answers, at a type of `tcvTy`, is
 one that the typings need. -/
@@ -272,7 +274,7 @@ theorem admitNeed_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Ty
     (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase (Intended.resolveT tenv T)) = true)
     (h : O.rhsWith (openAns O) (.has_type P (.Env tenv vars) v T) = true) :
     O.AdmitNeed P v := by
-  by_cases hN : O.AdmitsAll P ∨ progPartial P = true
+  by_cases hN : O.AdmitsAny P ∨ progPartial P = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   refine .inr (.inr ?_)
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
@@ -283,14 +285,14 @@ theorem admitNeed_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Ty
 section
 variable {O : Oracle} {P : Program}
 
-theorem admitNeed_or (h : O.AdmitNeed P v) (hN : ¬(O.AdmitsAll P ∨ progPartial P = true)) :
+theorem admitNeed_or (h : O.AdmitNeed P v) (hN : ¬(O.AdmitsAny P ∨ progPartial P = true)) :
     noAsmV (safeAll P) v = true :=
   (h.resolve_left fun h' => hN (.inl h')).resolve_left fun h' => hN (.inr h')
 
 /-- The components of a tuple that the typings need are. -/
 theorem admitNeed_tuple {xs : List Value} (h : O.AdmitNeed P (.TupleV xs)) :
     ∀ x ∈ xs, O.AdmitNeed P x := fun x hx => by
-  by_cases hN : O.AdmitsAll P ∨ progPartial P = true
+  by_cases hN : O.AdmitsAny P ∨ progPartial P = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   have := admitNeed_or h hN
   simp only [noAsmV] at this
@@ -299,7 +301,7 @@ theorem admitNeed_tuple {xs : List Value} (h : O.AdmitNeed P (.TupleV xs)) :
 /-- A tuple of components that the typings need is. -/
 theorem admitNeed_of_tuple {xs : List Value} (h : ∀ x ∈ xs, O.AdmitNeed P x) :
     O.AdmitNeed P (.TupleV xs) := by
-  by_cases hN : O.AdmitsAll P ∨ progPartial P = true
+  by_cases hN : O.AdmitsAny P ∨ progPartial P = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   refine .inr (.inr ?_)
   simp only [noAsmV]
@@ -310,7 +312,7 @@ they need, with any answers. -/
 theorem admitNeed_apply (hO : O.SoundRest) {qa : Question → Bool} {g : Bool} {n : Int} {f : Value}
     (hf : O.AdmitNeed P f) {xs : List Value} (hx : ∀ x ∈ xs, O.AdmitNeed P x) {r : Value}
     (h : apply_with O qa P g n f xs = .Ok r) : O.AdmitNeed P r := by
-  by_cases hN : O.AdmitsAll P ∨ progPartial P = true
+  by_cases hN : O.AdmitsAny P ∨ progPartial P = true
   · exact hN.elim .inl fun h => .inr (.inl h)
   exact .inr (.inr (apply_with_noAsmV hO (safeIn_safeAll P) (admitNeed_or hf hN)
     (noAsmVs_iff.2 fun x hm => admitNeed_or (hx x hm) hN) h))

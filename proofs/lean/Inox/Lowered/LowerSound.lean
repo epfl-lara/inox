@@ -1189,14 +1189,10 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         exact .call ho hi (argsAt_lowers ihr hes)
       · split at h
         · rename_i g ks k0 hf
-          split at h
-          · rename_i hk
-            simp only [Bool.and_eq_true] at hk
-            simp only [Option.bind_eq_some_iff,
-              Option.some.injEq, Prod.mk.injEq] at h
-            obtain ⟨_, hes, rfl, rfl⟩ := h
-            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
-          · cases h
+          simp only [Option.bind_eq_some_iff,
+            Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨_, hes, rfl, rfl⟩ := h
+          exact .callG hf (argsAt_lowers ihr hes)
         · split at h
           · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
             split at h
@@ -1214,7 +1210,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · split at h
           · next hc =>
             obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => by
+            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => .inl <| by
               cases hi : S.invs c
               · have hi' : (S.at []).invs c = none := hi
                 simp [LSig.invTrue, hi']

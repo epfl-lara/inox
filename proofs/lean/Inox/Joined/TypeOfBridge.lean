@@ -36,10 +36,12 @@ def instL (gt : List Inst) : List (Callee × List Ty × List Ty × Ty) :=
   gt.map fun
     | .Instance g tps ts u => (.DefinedFun g, tps, ts, u)
     | .Interp f tps ts u => (.UninterpretedFun f, tps, ts, u)
+    | .Assumption p sub ctx => (.Assumption p (ctxL sub) (ctxL ctx), [], [], .BooleanType)
 
 /-- The types of the parameters and of the result of an instance. -/
 def instTU : Inst → List Ty × Ty
   | .Instance _ _ ts u | .Interp _ _ ts u => (ts, u)
+  | .Assumption .. => ([], .BooleanType)
 
 theorem find_instance_inst {g : Id} {tps : List Ty} {i : Inst} : ∀ {gt : List Inst},
     find_instance gt g tps = some i → ∃ h us ts u, i = .Instance h us ts u
@@ -50,6 +52,9 @@ theorem find_instance_inst {g : Id} {tps : List Ty} {i : Inst} : ∀ {gt : List 
     · cases hf; exact ⟨_, _, _, _, rfl⟩
     · exact find_instance_inst hf
   | .Interp .. :: gt, hf => by
+    simp only [find_instance] at hf
+    exact find_instance_inst hf
+  | .Assumption .. :: gt, hf => by
     simp only [find_instance] at hf
     exact find_instance_inst hf
 
@@ -64,6 +69,9 @@ theorem find_interp_inst {f : Id} {tps : List Ty} {i : Inst} : ∀ {gt : List In
   | .Instance .. :: gt, hf => by
     simp only [find_interp] at hf
     exact find_interp_inst hf
+  | .Assumption .. :: gt, hf => by
+    simp only [find_interp] at hf
+    exact find_interp_inst hf
 
 @[simp] theorem ctxL_nil : ctxL [] = [] := rfl
 @[simp] theorem ctxL_cons (x : Id) (t : Ty) (ctx : List Param) :
@@ -74,6 +82,14 @@ theorem ctx_type_eq : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = ibVarTy 
   | .Param y t :: rest, x => by
     simp only [ctx_type, ctxL_cons, ibVarTy, ctx_type_eq rest x]
     split <;> simp_all
+
+/-- The variables that a lambda captures, as `tcE` reads them. -/
+theorem free_ctx_eq (e : Expr) (ctx : List Param) :
+    ∀ rest, free_ctx e ctx rest = freeTc e (ctxL ctx) (ctxL rest)
+  | [] => rfl
+  | .Param y t :: rest => by
+    simp only [free_ctx, ctxL_cons, freeTc, ctx_type_eq, free_ctx_eq e ctx rest]
+    rfl
 
 theorem ctx_type_lookup : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = (ctxL ctx).lookup x
   | [], _ => rfl
@@ -263,6 +279,14 @@ theorem find_instance_eq (g : Id) (tps : List Ty) : ∀ gt : List Inst,
       simp
     simp only [this]
     exact ih
+  | .Assumption p sub ctx :: gt => by
+    have ih := find_instance_eq g tps gt
+    unfold findInst findK at ih ⊢
+    simp only [find_instance, instL, List.map_cons, List.find?_cons] at ih ⊢
+    have : (Callee.Assumption p (ctxL sub) (ctxL ctx) == .DefinedFun g && ebeqs (erase_all []) tps) = false := by
+      simp
+    simp only [this]
+    exact ih
 
 theorem find_interp_eq (f : Id) (tps : List Ty) : ∀ gt : List Inst,
     (find_interp gt f tps).map instTU = findInterp (instL gt) f tps
@@ -288,6 +312,14 @@ theorem find_interp_eq (f : Id) (tps : List Ty) : ∀ gt : List Inst,
     simp only [find_interp, instL, List.map_cons, List.find?_cons] at ih ⊢
     have : (Callee.DefinedFun h == .UninterpretedFun f && ebeqs (erase_all us) tps) = false := by
       simp
+    simp only [this]
+    exact ih
+  | .Assumption p sub ctx :: gt => by
+    have ih := find_interp_eq f tps gt
+    unfold findInterp findK at ih ⊢
+    simp only [find_interp, instL, List.map_cons, List.find?_cons] at ih ⊢
+    have : (Callee.Assumption p (ctxL sub) (ctxL ctx) == .UninterpretedFun f && ebeqs (erase_all []) tps) =
+        false := by simp
     simp only [this]
     exact ih
 
@@ -660,6 +692,61 @@ theorem subst_types_map (s : List Param) (ts : List Ty) :
     subst_types s ts = ts.map (esubst fun x => (ctxL s).lookup x) := by
   rw [subst_types_eq, tsubsts_erase_all]
 
+theorem lookup_none_of_not_mem {σ : List (Id × Ty)} {x : Id} (h : x ∉ σ.map (·.1)) : σ.lookup x = none := by
+  induction σ with
+  | nil => rfl
+  | cons p σ ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    have : (x == p.1) = false := beq_eq_false_iff_ne.2 h.1
+    rw [List.lookup_cons, this, ih h.2]
+
+theorem same_subst_eq (sub sub2 : List Param) : same_subst sub sub2 = substSame (ctxL sub) (ctxL sub2) := by
+  rw [Bool.eq_iff_iff]
+  simp only [same_subst, substSame, List.all_eq_true, decide_eq_true_eq, List.mem_append, subst_type_eq,
+    ebeq_iff_l (erase_erase _)]
+  refine ⟨fun h x _ => h x, fun h x => ?_⟩
+  by_cases hx : x ∈ (ctxL sub).map (·.1) ∨ x ∈ (ctxL sub2).map (·.1)
+  · exact h x hx
+  · rw [not_or] at hx
+    simp only [esubst, Inox.Local.tsubst, erase, lookup_none_of_not_mem hx.1, lookup_none_of_not_mem hx.2]
+
+open Classical in
+theorem same_ctx_eq (ctx ctx2 : List Param) (e : Expr) :
+    same_ctx ctx ctx2 e = ctxSame (ctxL ctx) (ctxL ctx2) e := by
+  unfold same_ctx ctxSame
+  rw [Bool.eq_iff_iff]
+  simp only [List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true', ctx_type_eq]
+  have key : ∀ z, ((match ibVarTy (ctxL ctx) z with
+      | some t => match ibVarTy (ctxL ctx2) z with
+        | some u => @decide (erase t = erase u) (Classical.propDecidable _)
+        | none => false
+      | none => false) = true) ↔ (match ibVarTy (ctxL ctx) z, ibVarTy (ctxL ctx2) z with
+      | some T, some T' => ebeq (erase T) (erase T')
+      | _, _ => false) = true := fun z => by
+    rcases ibVarTy (ctxL ctx) z with _ | t <;> rcases ibVarTy (ctxL ctx2) z with _ | u <;> try exact .rfl
+    exact decide_eq_true_iff.trans (ebeq_iff_l (erase_erase _)).symm
+  exact ⟨fun h z hz => (h z).elim (fun h => by rw [fvE_complete e hz] at h; cases h) (key z).1,
+    fun h z => by
+      cases hz : occurs_free z e with
+      | false => exact .inl rfl
+      | true => exact .inr ((key z).2 (h z (fvE_sound e hz)))⟩
+
+open Classical in
+theorem assumed_at_eq (sub ctx : List Param) (p : Expr) : ∀ gt : List Inst,
+    assumed_at gt sub ctx p = assumedAt (instL gt) (ctxL sub) (ctxL ctx) p
+  | [] => rfl
+  | i :: gt => by
+    have ih := assumed_at_eq sub ctx p gt
+    simp only [assumedAt] at ih ⊢
+    simp only [assumed_at, instL, List.map_cons, List.any_cons] at ih ⊢
+    rw [ih]
+    cases i
+    case Assumption q sub2 ctx2 =>
+      simp only [same_subst_eq, same_ctx_eq, Bool.and_assoc]
+      exact congrArg (· || _) (congrArg (· && _)
+        (Bool.eq_iff_iff.mpr (decide_eq_true_iff.trans exprBeq_iff.symm)))
+    all_goals rfl
+
 theorem same_arity_iff : ∀ (xs : List Id) (ts : List Ty),
     same_arity xs ts = true ↔ xs.length = ts.length
   | [], [] => by simp [same_arity]
@@ -882,7 +969,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       ctxL_cons, ctxL_append, ctxL_zip, ctx_type_eq, erase_type_eq, scalar_1_eq, scalar_2_eq,
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
       selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, equality_ok_eq, sort_has_equality_eq,
-      eq_type_eq, eq_types_eq, eq_sorts_eq, fo_type_eq, fo_sorts_eq, comparing_eq, comparing_set, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
+      eq_type_eq, eq_types_eq, eq_sorts_eq, fo_type_eq, fo_sorts_eq, comparing_eq, comparing_set, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq, assumed_at_eq,
       ← find_instance_eq, ← find_interp_eq, set_op_type, bag_op_type, bag_elem_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
     all_goals clear ih IHL
@@ -904,10 +991,154 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
     case succ.FiniteBag es base =>
       rw [IHP _ (by omega) _ _ (erase_erase _) rfl]
       simp only [Bool.and_eq_true]
+    all_goals (try simp only [free_ctx_eq] at *)
     all_goals (repeat' split) <;> (simp_all)
     all_goals clear IHP
     all_goals add_erased
     all_goals (try simp_all [ebeq_eq_l, ebeq_eq_r, ebeqs_eq_l, erase, erase_erase, tysSame, all_same_type_eq, type_at_eq', instTU])
     all_goals grind [find_interp_inst, find_instance_inst]
+
+theorem ctxL_param (sub ps : List Param) : ctxL (param_ctx sub ps) = paramCtx (ctxL sub) ps := by
+  rw [param_ctx, ctxL_zip, subst_types_map, paramCtx]
+
+theorem ctxL_bind (sub : List Param) : ∀ (ps ctx : List Param),
+    ctxL (bind_params sub ctx ps) = (paramCtx (ctxL sub) ps).reverse ++ ctxL ctx
+  | [], _ => rfl
+  | .Param x t :: ps, ctx => by
+    rw [bind_params, ctxL_bind sub ps, ctxL_cons, subst_type_eq]
+    simp only [paramCtx, param_ids, param_types, List.map_cons, erase_all, List.zip_cons_cons,
+      List.reverse_cons, List.append_assoc, List.singleton_append]
+
+/-- The type check of propositions of `semantics.md` is `propTc`. -/
+theorem prop_checks_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is : List Interpretation)
+    (eqs : FunctionEquality) (x : FunctionTypes) (gt : List Inst) (sub : List Param) : ∀ n : Nat,
+    (∀ p ctx, sizeOf p < n → prop_checks (.Program fs cs ss is eqs x) gt sub ctx p =
+      propTc cs ss (instL gt) (ctxL sub) (ctxL ctx) p) ∧
+    (∀ e ctx, sizeOf e < n → operand_checks (.Program fs cs ss is eqs x) gt sub ctx e =
+      operTc cs ss (instL gt) (ctxL sub) (ctxL ctx) e) ∧
+    (∀ es ctx, sizeOf es < n → operands_check (.Program fs cs ss is eqs x) gt sub ctx es =
+      opersTc cs ss (instL gt) (ctxL sub) (ctxL ctx) es) ∧
+    (∀ t ctx, sizeOf t < n → preds_check (.Program fs cs ss is eqs x) gt sub ctx t =
+      tyTc cs ss (instL gt) (ctxL sub) (ctxL ctx) t) ∧
+    (∀ ts ctx, sizeOf ts < n → all_preds_check (.Program fs cs ss is eqs x) gt sub ctx ts =
+      tysTc cs ss (instL gt) (ctxL sub) (ctxL ctx) ts) ∧
+    ∀ ps ctx, sizeOf ps < n → params_check (.Program fs cs ss is eqs x) gt sub ctx ps =
+      paramsTc cs ss (instL gt) (ctxL sub) (ctxL ctx) ps
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨hp, ho, hos, ht, hts, hps⟩ := prop_checks_eq fs cs ss is eqs x gt sub n
+    have hP : ∀ p ctx, sizeOf p < n + 1 → prop_checks (.Program fs cs ss is eqs x) gt sub ctx p =
+        propTc cs ss (instL gt) (ctxL sub) (ctxL ctx) p := fun p ctx h => by
+      cases p <;> (simp at h) <;> first
+        | (simp (disch := omega) only [prop_checks, propTc, ho, hos, hps, ctxL_append, ctxL_param])
+        | rw [prop_checks.eq_def, propTc.eq_def]
+    refine ⟨hP, fun e ctx h => ?_, fun es ctx h => ?_, fun t ctx h => ?_, fun ts ctx h => ?_,
+      fun ps ctx h => ?_⟩
+    · rw [operand_checks, operTc, hP e ctx h, is_type_eq (u := Ty.BooleanType) rfl,
+        type_of_eq fs cs ss is eqs x gt _ e (Nat.lt_succ_self _)]
+    · cases es <;> (simp at h) <;> simp (disch := omega) only [operands_check, opersTc, ho, hos]
+    · cases t <;> (simp at h) <;> first
+        | (simp (disch := omega) only [preds_check, tyTc, ho, ht, hts, hps, ctxL_append, ctxL_param, ctxL_bind,
+            ctxL_cons, subst_type_eq])
+        | rw [preds_check.eq_def, tyTc.eq_def]
+    · cases ts <;> (simp at h) <;> simp (disch := omega) only [all_preds_check, tysTc, ht, hts]
+    · rcases ps with _ | ⟨⟨y, t⟩, ps⟩ <;> (simp at h) <;>
+        simp (disch := omega) only [params_check, paramsTc, ht, hps, ctxL_cons, subst_type_eq]
+
+theorem ctxL_surj : ∀ Γ : List (Id × Ty), ∃ c : List Param, ctxL c = Γ
+  | [] => ⟨[], rfl⟩
+  | (x, t) :: Γ => let ⟨c, h⟩ := ctxL_surj Γ; ⟨.Param x t :: c, by rw [ctxL_cons, h]⟩
+
+theorem same_pairs_iff {c c' : List Param} : ∀ {ps : List IdPair}, same_pairs c c' ps = true ↔
+    ∀ x y, IdPair.IdPair x y ∈ ps → (ibVarTy (ctxL c) x).map erase = (ibVarTy (ctxL c') y).map erase
+  | [] => by simp [same_pairs]
+  | .IdPair a b :: ps => by
+    have he : ∀ o : Option Ty, erase_type o = o.map erase := fun o => by cases o <;> rfl
+    simp only [same_pairs, Bool.and_eq_true, decide_eq_true_eq, same_pairs_iff (ps := ps), he, ctx_type_eq]
+    refine ⟨fun h x y hm => ?_, fun h => ⟨h _ _ List.mem_cons_self, fun x y hm => h x y (List.mem_cons_of_mem _ hm)⟩⟩
+    rcases List.mem_cons.1 hm with hm | hm
+    · cases hm; exact h.1
+    · exact h.2 x y hm
+
+open Classical in
+theorem same_assumption_iff {p q : Expr} {s c s' c' : List Param} : same_assumption p s c q s' c' = true ↔
+    SameAsm p (ctxL s) (ctxL c) q (ctxL s') (ctxL c') := by
+  unfold same_assumption SameAsm
+  rw [decide_eq_true_iff]
+  refine exists_congr fun ta => exists_congr fun tb => ?_
+  have h1 : same_types ta tb s s' = true ↔ ∀ rho t u qs, pair_type ta tb rho t u = some qs →
+      erase (esubst (fun x => (ctxL s).lookup x) t) = erase (esubst (fun x => (ctxL s').lookup x) u) := by
+    unfold same_types
+    simp only [decide_eq_true_eq, Bool.or_eq_true, subst_type_eq]
+    refine forall_congr' fun rho => forall_congr' fun t => forall_congr' fun u => ?_
+    cases pair_type ta tb rho t u with
+    | none => simp
+    | some qs => simp
+  rw [Bool.and_eq_true, h1]
+  cases hp : pair_expr ta tb [] p q with
+  | none => simp
+  | some ps =>
+    simp only [same_pairs_iff, Option.some.injEq]
+    exact ⟨fun h => ⟨ps, h.1, rfl, h.2⟩, fun ⟨_, h1, h2, h3⟩ => by subst h2; exact ⟨h1, h3⟩⟩
+
+/-- The instance of an assumption is consistent as in `semantics.md`. -/
+theorem assumption_ok_iff {P : Program} {gt : List Inst} {p : Expr} {sub ctx : List Param} :
+    instances_ok P gt [.Assumption p sub ctx] = true ↔
+      InstOk P (instL gt) (.Assumption p (ctxL sub) (ctxL ctx), [], [], .BooleanType) := by
+  obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
+  have base : ∀ p sub ctx, assumption_ok (.Program fs cs ss is eqs x) gt [] p sub ctx = true ↔
+      (eqVars cs ss (ctxL ctx) p = false ∧ fnsAssume fs p = true) ∧
+        propTc cs ss (instL gt) (ctxL sub) (ctxL ctx) p = true := fun p sub ctx => by
+    simp only [assumption_ok, Bool.and_eq_true, Bool.not_eq_true', eq_vars_eq,
+      functions_assume_eq, (prop_checks_eq fs cs ss is eqs x gt sub _).1 p ctx (Nat.lt_succ_self _)]
+  simp only [instances_ok, Bool.and_true, InstOk, some_assumption_ok, decide_eq_true_eq]
+  constructor
+  · rintro ⟨steps, h⟩
+    refine ⟨by simp, ?_⟩
+    induction steps generalizing p sub ctx with
+    | nil => obtain ⟨⟨h1, h2⟩, h3⟩ := (base _ _ _).1 h; exact .base h1 h2 h3
+    | cons i rest ih =>
+      cases i with
+      | Assumption q s c =>
+        simp only [assumption_ok, Bool.and_eq_true] at h
+        exact .step (ih h.2) (same_assumption_iff.1 h.1)
+      | _ => simp [assumption_ok] at h
+  · rintro ⟨-, h⟩
+    generalize hs : ctxL sub = σ at h
+    generalize hc : ctxL ctx = Γ at h
+    induction h generalizing sub ctx with
+    | base h1 h2 h3 => subst hs; subst hc; exact ⟨[], (base _ _ _).2 ⟨⟨h1, h2⟩, h3⟩⟩
+    | @step p q σ Γ σ' Γ' _ h ih =>
+      obtain ⟨s, rfl⟩ := ctxL_surj σ'
+      obtain ⟨c, rfl⟩ := ctxL_surj Γ'
+      obtain ⟨steps, hst⟩ := ih rfl rfl
+      subst hs; subst hc
+      refine ⟨.Assumption q s c :: steps, ?_⟩
+      simp only [assumption_ok, Bool.and_eq_true]
+      exact ⟨same_assumption_iff.2 h, hst⟩
+
+/-- An assumption is an instance of a program where it is one of another with the same functions, constructors
+and sorts, if the propositions that type check in one do in the other. -/
+theorem some_assumption_ok_imp {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is is' : List Interpretation} {eq eq' : FunctionEquality} {ft ft' : FunctionTypes} {gt gt' : List Inst}
+    (h : ∀ p sub ctx, prop_checks (.Program fs cs ss is eq ft) gt sub ctx p = true →
+      prop_checks (.Program fs cs ss is' eq' ft') gt' sub ctx p = true) {p : Expr} {sub ctx : List Param}
+    (ha : some_assumption_ok (.Program fs cs ss is eq ft) gt p sub ctx = true) :
+    some_assumption_ok (.Program fs cs ss is' eq' ft') gt' p sub ctx = true := by
+  simp only [some_assumption_ok, decide_eq_true_eq] at ha ⊢
+  obtain ⟨steps, ha⟩ := ha
+  refine ⟨steps, ?_⟩
+  induction steps generalizing p sub ctx with
+  | nil =>
+    simp only [assumption_ok, Bool.and_eq_true] at ha ⊢
+    exact ⟨ha.1, h _ _ _ ha.2⟩
+  | cons i rest ih =>
+    cases i with
+    | Assumption q s c =>
+      simp only [assumption_ok, Bool.and_eq_true] at ha ⊢
+      exact ⟨ha.1, ih ha.2⟩
+    | _ => simp [assumption_ok] at ha
 
 end Inox.Joined

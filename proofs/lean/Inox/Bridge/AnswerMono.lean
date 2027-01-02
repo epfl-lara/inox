@@ -170,6 +170,58 @@ theorem le_apply_of (hnm : n ≤ m)
       · exact Le.refl _
   · exact Le.refl _
 
+/-- Building a value is monotone in the answers to the assumption of its invariant. -/
+theorem le_construct (hA : AnsLe P qa qa')
+    (hcall : ∀ f tps tenv vs, Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs))
+    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    Le (construct_with O qa P g n env c tps vs) (construct_with O qa' P g m env c tps vs) := by
+  rw [construct_with, construct_with]
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  dsimp only
+  cases lookup_ctor cs c with
+  | Ok k =>
+    cases k with
+    | Constructor a s b =>
+      dsimp only
+      cases lookup_sort ss s with
+      | Ok srt =>
+        cases srt with
+        | «Sort» i tp inv eq =>
+          cases inv with
+          | none => exact Le.refl _
+          | some inv =>
+            dsimp only
+            rcases hcall inv tps (env_types env)
+                [Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs] with h | h
+            · rw [h]; exact Or.inl rfl
+            · rw [h]
+              cases call_with O qa (Program.Program fs cs ss is eqs ft) g n inv tps (env_types env)
+                  [Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs] with
+              | Ok r =>
+                cases r with
+                | PropV t penv =>
+                  dsimp only
+                  by_cases hg : g = true
+                  · rw [dite_eq_left hg, dite_eq_left hg]
+                    by_cases h1 : qa (.assumption_holds (Program.Program fs cs ss is eqs ft) (capture penv t) t) = true
+                    · rw [dite_eq_left h1, dite_eq_left ((hA _ _).1 h1)]; exact Le.refl _
+                    · rw [dite_eq_right h1]
+                      by_cases h2 : qa (.assumption_fails (Program.Program fs cs ss is eqs ft) (capture penv t) t) = true
+                      · obtain ⟨h1', h2'⟩ := (hA _ _).2 (Bool.eq_false_iff.mpr h1) h2
+                        rw [dite_eq_left h2, dite_eq_right (by simp [h1']), dite_eq_left h2']
+                        exact Le.refl _
+                      · rw [dite_eq_right h2]; exact Or.inl rfl
+                  · rw [dite_eq_right hg, dite_eq_right hg]; exact Le.refl _
+                | BoolV b => dsimp only; cases b <;> exact Le.refl _
+                | _ => dsimp only; exact Le.refl _
+              | Stuck => exact Le.refl _
+              | OutOfFuel => exact Le.refl _
+      | Stuck => exact Le.refl _
+      | OutOfFuel => exact Le.refl _
+  | Stuck => exact Le.refl _
+  | OutOfFuel => exact Le.refl _
+
 set_option hygiene false in
 /-- One step of the monotonicity proof of `eval`: the subexpressions are smaller than `s`. -/
 macro "mono_auto" : tactic => `(tactic| repeat' (first
@@ -214,7 +266,8 @@ macro "mono_auto" : tactic => `(tactic| repeat' (first
   | exact happ _ _
   | exact le_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
   | exact le_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
-  | rw [construct_with, construct_with]
+  | exact le_construct hA hcall _ _ _ _
+  | le_step (le_construct hA hcall _ _ _ _)
   | split
   | (exfalso; omega)))
 

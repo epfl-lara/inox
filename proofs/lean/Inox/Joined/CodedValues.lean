@@ -4,6 +4,7 @@ module
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
 public import Inox.Joined.TabArgs
+public import Inox.Joined.ToldClasses
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -37,20 +38,6 @@ open Inox.Simplified (OfTy OfTys)
 
 set_option linter.unusedSectionVars false
 variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {dt : Ty → Prop} {br : ByResults}
-
-/-- Values position by position, lowered at any kinds, hold the codes of their function values where
-those of smaller values do. -/
-theorem codedL_of {K : CMap} {CT : DCodes} {n : Nat} {A : LK → Ty → Prop}
-    (ih : ∀ {k T x a}, sizeOf x < n → A k T → TCV O P T x → Own.VK K (codesT O P cd) k x a CT →
-      Coded O P cd K CT dt T x a) :
-    ∀ {Ts : List Ty} {ks : List LK} {xs as : List Value}, (∀ x ∈ xs, sizeOf x < n) →
-      List.Forall₂ A ks Ts → TCVL O P Ts xs → Own.VKs K (codesT O P cd) ks xs as CT →
-      CodedL O P cd K CT dt Ts xs as
-  | _, _, _, as, _, .nil, .nil, h => by cases as <;> simp only [Own.VKs] at h; exact .nil
-  | _, _, _, as, hs, .cons hA hAs, .cons tx txs, h => by
-    cases as <;> simp only [Own.VKs] at h
-    exact .cons (ih (hs _ (.head _)) hA tx h.1)
-      (codedL_of ih (fun v hv => hs v (.tail _ hv)) hAs txs h.2)
 
 /-! ## The kinds of function values of the types of their places -/
 
@@ -227,7 +214,7 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
   | .ADTType s Us, h, k, x, a, tx, h1, ht => by
     simp only [argL, Bool.or_eq_true, Bool.and_eq_true (ds.rich s Us)] at h
     rcases h with h | h
-    · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using h)) h1
+    · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using (Bool.and_eq_true_iff.mp h).1)) h1
     · exact .fo (hfo _ h.2).1 (hfo _ h.2).2 h1 ht
   | .TupleType Ts, h, k, x, a, tx, h1, ht => by
     simp only [argL] at h
@@ -436,6 +423,51 @@ theorem toldTy_of_b {P : Program} {T : Ty} (h : toldB P T = true) : ToldTy P T :
       exact ⟨toldPartsL_mem this.1 hFm, fun q hq => memQ_sound (this.2 q (adtsOfL_mem hFm q hq))⟩
     · cases hF
 
+/-- A value of a kind and a type of `ckT` holds the codes of its function values at the types of their
+places, where those of the kinds and types of `ck` do. -/
+theorem coded_of_ckT {G : Id → Bool} {Fn : LK → Ty → Bool} {D DT : Id → Id → List Ty → Bool} {Td : Ty → Bool}
+    {K : CMap} {CT : DCodes}
+    (hDT : ∀ i s tps, DT i s tps = true → ckTSort P G Fn D DT Td K.kinds i s tps = true)
+    (hTd : ∀ T, Td T = true → ToldTy P T) (hKF : KindsFn K.kinds)
+    (hKt0 : ∀ c tps s ks, K.kinds c tps = some (s, ks) → LK.tabFrees ks = true)
+    (hck : ∀ {k : LK} {U : Ty} {x a : Value}, ck (pCs P) (pSs P) G Fn D k U = true → k.tabFree = true →
+      TCV O P U x → Own.VK K (codesT O P cd) k x a CT → Coded O P cd K CT dt U x a) :
+    ∀ (n : Nat) {k : LK} {U : Ty} {x a : Value}, sizeOf x < n →
+      ckT (pCs P) (pSs P) G Fn D DT Td k U = true → k.tabFree = true → TCV O P U x →
+      Own.VK K (codesT O P cd) k x a CT → Coded O P cd K CT dt U x a := by
+  intro n
+  induction n with
+  | zero => intro k U x a h; omega
+  | succ n ih =>
+    intro k U x a hs hk ht tx h1
+    have ih' : ∀ {k T x a}, sizeOf x < n → (ckT (pCs P) (pSs P) G Fn D DT Td k T = true ∧ k.tabFree = true) →
+        TCV O P T x → Own.VK K (codesT O P cd) k x a CT → Coded O P cd K CT dt T x a :=
+      fun hs h tx h1 => ih hs h.1 h.2 tx h1
+    unfold ckT at hk
+    split at hk
+    · obtain ⟨xs, rfl, tl⟩ := tcv_tuple tx
+      cases a <;> simp only [Own.VK] at h1
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      exact .tuple (.inl rfl) (codedL_of ih' (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+        (forall₂_tabFree (ckTs_forall hk) (by simpa [LK.tabFree] using ht)) tl h1)
+    · next i s tps =>
+      simp only [Bool.or_eq_true] at hk
+      rcases hk with (hk | hk) | hk
+      · obtain ⟨c, xs, Fs, rfl, hF, txs⟩ := tcv_adt tx
+        cases Own.vk_data.mp h1 with | mk hc1 hk1 r1 =>
+        have r1 := Own.vks_rels.mpr r1
+        have hsc := hDT _ _ _ hk
+        obtain ⟨_, hk3, hks⟩ := ckTSort_ctor hsc hF
+        obtain rfl := hKF hk1 hk3
+        rw [hk1] at hk3; cases hk3
+        simp only [Value.ADTV.sizeOf_spec] at hs
+        exact .adt hc1 (ckTSort_noEq hsc) hF
+          (codedL_of ih' (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+            (forall₂_tabFree (ckTs_forall hks) (hKt0 _ _ _ _ hk1)) txs r1)
+      · exact .same (hTd _ hk) h1
+      · exact hck hk ht tx h1
+    · exact hck hk ht tx h1
+
 /-- What `Link.toldArg` checks. -/
 theorem toldArg_spec {s : Id} {Us : List Ty} (h : L.toldArg R s Us = true) :
     L.kdom s Us = true ∧ L.kdOk R = true ∧ ToldTy R.program (erase (.ADTType s Us)) ∧
@@ -477,6 +509,17 @@ theorem coded_of_classOk (hLt : L.kindsTabFree R = true) {k : LK} {U : Ty} (hk :
   · exact key (.inl rfl) hf
   · exact key (.inr ⟨_, rfl⟩) hf
   · cases hf
+
+/-- `coded_of_classOk` for the kinds and types of `Link.classOkT`. -/
+theorem coded_of_classOkT (hLt : L.kindsTabFree R = true) {k : LK} {U : Ty} (hk : L.classOkT R k U = true)
+    (ht : k.tabFree = true) {x a : Value} (tx : TCV O R.program U x)
+    (h1 : Own.VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L)) :
+    Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.jfTy · = true) U x a :=
+  coded_of_ckT (O := O) (P := R.program) (cd := cd) (K := (L.sig R).cmap) (CT := linkCT O cd R L)
+    (G := L.foE R) (Fn := L.fnAt R) (D := L.instAt R (L.classSorts R))
+    (DT := L.instAt R (L.classSortsT R)) (fun _ _ _ => instAtT_ok) (fun _ h => toldTy_of_b h) (fun h1 h2 =>
+      (link_kinds_inv h1).choose_spec.2.2.1.trans (link_kinds_inv h2).choose_spec.2.2.1.symm)
+    (Link.kindsTabFree_spec hLt) (fun hk ht tx h1 => coded_of_classOk hLt hk ht tx h1) _ (Nat.lt_succ_self _) hk ht tx h1
 
 mutual
 /-- An argument of a type that the link applies function values to (`Link.argN`), that is lowered at
@@ -549,7 +592,7 @@ theorem coded_of_argN
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with (hT | ⟨-, hk⟩) | hT
     · exact coded_of_argL (P := R.program) hS (fun _ h => ⟨InputRead.fo_fo h, InputRead.fo_keys h⟩) _ hT tx h1 ht
-    · exact coded_of_classOk hLt hk ht tx h1
+    · exact coded_of_classOkT hLt hk ht tx h1
     · exact .same (toldArg_spec hT).2.2.1 h1
   | .IntegerType, hT, x, a, tx, h1, ht | .BooleanType, hT, x, a, tx, h1, ht | .UnitType, hT, x, a, tx, h1, ht
   | .CharType, hT, x, a, tx, h1, ht | .RealType, hT, x, a, tx, h1, ht | .StringType, hT, x, a, tx, h1, ht

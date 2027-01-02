@@ -132,13 +132,14 @@ argument is lowered to with the stored types of `A` (`rk`), where the key types 
 keys of the kind of the symbol (`tagsB`). -/
 theorem param_typed_deep {s : Mng} {R : InputRead}
     [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {nf : Bool} (hNF : nf = true → O.NoOpaque R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
     {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
-    {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
+    {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) nf opn T = true)
     (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hQ : EqCov R.program (erase T))
     (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
@@ -162,7 +163,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)
     (noFin_hasV hfA hu') (noFin_hasV hfA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (Link.kindsTabFree_spec hLt) (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv
+  exact typed_of_low hO hTW hC hK (Link.kindsTabFree_spec hLt) (gtOk_of_instances_ok hgt) hF hX hNF hT hok hQ hu hv
     ((vk_own codesT_plain).mp huk) (like_tabFree hkk hkt)
     (CT := linkCT O cd R L) (dt := (L.jfTy · = true))
     (coded_of_argN hpl hLt T hN tv ((vk_own codesT_plain).mp hvk) hat) (fun hd => noDflt_ok hd hnd) hc

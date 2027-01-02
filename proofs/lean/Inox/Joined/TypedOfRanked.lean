@@ -98,7 +98,7 @@ the results of their function values have are of smaller ranks. -/
 theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
     (hC : ∀ qa, O.ConsistentC qa → CollsOk A (O.withAnswers qa) P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
     {D : Ty → Value → Prop} (hD : Descends P D)
-    (hadm : ∀ Ts U f, TCVA A P (.FunctionType Ts U) f → D (.FunctionType Ts U) f →
+    (hadm : ∀ n Ts U f, ok n (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) f → D (.FunctionType Ts U) f →
       admitted O P (.FunctionType Ts U) f = true)
     (hres : ∀ n Ts U f, ok n (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) f → D (.FunctionType Ts U) f →
       ∀ qa, O.ConsistentC qa → ∀ vs, qa (.have_types P (.Env [] []) vs Ts) = true → ∀ fuel r,
@@ -122,7 +122,7 @@ theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
     obtain ⟨m, hm, hU⟩ := hR.fn hk
     simp only [Ask.typed]
     have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := tcva_fn_erased h
-    refine typed_fn hO.toSoundRest hT hE h (hadm _ _ _ h hd) (fun qa hq vs hv fuel r hr => ?_)
+    refine typed_fn hO.toSoundRest hT hE h (hadm _ _ _ _ hk h hd) (fun qa hq vs hv fuel r hr => ?_)
       (hfn n _ _ _ hk h).1 (hfn n _ _ _ hk h).2
     have := hC qa hq
     simp only [erase, Ty.FunctionType.injEq] at hE

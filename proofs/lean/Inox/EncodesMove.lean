@@ -252,6 +252,7 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky er) {c
   case mapMerge => apply Encodes.mapMerge <;> mv
   case mapMergeOp => apply Encodes.mapMergeOp <;> mv
   case drop => apply Encodes.drop <;> mv
+  case rebuild => apply Encodes.rebuild <;> mv
   case lambda => apply Encodes.lambda <;> mv
   case app => apply Encodes.app <;> mv
   case forall_ => apply Encodes.forall_ <;> mv

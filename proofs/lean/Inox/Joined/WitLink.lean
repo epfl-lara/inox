@@ -74,7 +74,7 @@ theorem csame_of_canonD [ByResults] {O : Oracle} {P : Program} {T : Ty} (hT : Fo
     (hk : FoKeysB P T) {a b : Value}
     (ha : TCV O P T a) (hb : TCV O P T b) (h : canonD a = canonD b) : CSame O P T a b :=
   .step ⟨selfT_of_tcv ha fun _ => perT_self_fo hT hk ha, selfT_of_tcv hb fun _ => perT_self_fo hT hk hb,
-    .inl (.tr none leafOks_none (.perm hT hk.keys (tcv_valTy ha) (tcv_valTy hb) h)
+    .inl (.tr _ leafOks_self (.perm hT hk.keys (tcv_valTy ha) (tcv_valTy hb) h)
       (.perm hT hk.keys (tcv_valTy hb) (tcv_valTy ha) h.symm))⟩
 
 variable [FunTyping] in

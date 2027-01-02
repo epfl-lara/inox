@@ -1439,7 +1439,7 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P : Program} {D : List Dat
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
@@ -1485,7 +1485,7 @@ private theorem argOkR_spec {G : Graph} {O : Oracle} {P : Program} {D : List Dat
       simp only [hlu, Bool.and_eq_true, decide_eq_true_eq] at hp
       obtain ⟨htyB, huEq⟩ := hp
       obtain rfl := tyBeq_eq B0 B htyB
-      obtain ⟨v, hv⟩ := hbound rfl p.1 B0 hflat hlu
+      obtain ⟨v, hv⟩ := hbound rfl p.1 B0 (flatTy_fixedTy hflat) hlu
       have hvHas : HasV D v B0 := hEnv p.1 B0 hlu v hv
       have hVar : __smtx_model_eval M (.UConst (nm p.1) (trT D B0)) = trV D v :=
         hVars p.1 B0 hlu v hv
@@ -1708,7 +1708,7 @@ private theorem argOkR_list_spec {G : Graph} {O : Oracle} {P : Program} {D : Lis
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M) :
@@ -1773,7 +1773,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} [G.Reads] {O : Oracle} {P : P
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
@@ -1915,7 +1915,7 @@ theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : 
     (hpw : P = programWithR D R eqsP extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
@@ -2016,7 +2016,7 @@ theorem letInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     (hpw : P = programWithR D R eqsP extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
@@ -2047,7 +2047,7 @@ theorem bodyInstNR_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     (hpw : P = programWithR D R eqsP extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
@@ -2126,7 +2126,7 @@ theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D 
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
@@ -2156,7 +2156,7 @@ theorem holds_bodyInstNI {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {typed : Bool}
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)

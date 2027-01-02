@@ -1281,8 +1281,11 @@ def fconstructA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (e
               (match holds with
               | (Value.BoolV true) =>
                 (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
-              | (Value.PropV _ _) =>
-                (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+              | (Value.PropV t penv) =>
+                (match A.as penv t with
+                | Option.some true => (Result.Ok (Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+                | Option.some false => Result.Stuck
+                | Option.none => Result.OutOfFuel)
               | _ =>
                 Result.Stuck)
             | Result.Stuck => Result.Stuck

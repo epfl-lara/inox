@@ -3,7 +3,6 @@ module
 
 public import Inox.Lowered.Representatives
 public import Inox.Quotient.ChosenX
-public import Inox.Quotient.AllKeys
 import all Inox.Semantics
 
 @[expose] public section
@@ -103,7 +102,13 @@ theorem keysIns_all {E : Id → Bool} : ∀ ks : List LK, keysIns E ks = ks.all 
   | [] => rfl
   | k :: ks => by rw [keysIns, keysIns_all ks]; rfl
 
+/-- The types of `infKey` have no sorts. -/
+theorem inS_of_infKey {t : Ty} (h : infKey t = true) : CountsSame.inS (fun _ => false) (erase t) = true := by
+  revert h; unfold infKey
+  cases erase t <;> simp [CountsSame.inS]
+
 /-- The keys of a map stored at a type of `infKey` have a type of `infKey`. -/
+
 theorem infKey_storedAt {A : Option Ty} {A' : Ty} (hA : StoredAt A A') (h : A.any infKey = true) :
     infKey A' = true := by
   cases A with
@@ -152,7 +157,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
   | .mset _ e => .set (kShape σ D e)
-  | .mmap _ _ k w => .map (kShape σ D k) (kShape σ D w)
+  | .mmap _ _ k w => .map (Quotient.keyTy (kShape σ D k)) (kShape σ D k) (kShape σ D w)
   | _ => .base .none
 /-- `kShape` of each kind. -/
 def kShapes (σ : Id → Id) (D : Id → List Ty) : List LK → List Shape
@@ -183,6 +188,11 @@ theorem keysOk_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (h
   cases k <;> simp [keyKindInf] at hk <;>
     simp [Quotient.KeysOk, Quotient.keyOkS, kShape, Quotient.finShape, h]
 
+/-- The shape of a kind of `keyKindInf` has no `finShape`. -/
+theorem finShape_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} (hk : keyKindInf k = true) :
+    Quotient.finShape (kShape σ D k) = none := by
+  cases k <;> simp [keyKindInf] at hk <;> simp [kShape, Quotient.finShape]
+
 section
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
@@ -212,8 +222,9 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (Quotient.keyCnt_of_keysOk (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1)))
+    exact Quotient.hasS_map_of_inf (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1))
+      (finShape_kShape hk.2.2) (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2)
+      (ihd hk.1.2)
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -417,7 +428,7 @@ theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D 
 constructors. -/
 abbrev LowsK (O : Oracle) (Ps : Program) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) : Value → Value → Prop :=
-  Lows Ps some (LowQ Ps some (leastX O Ps F Rep) (repShape O Ps F Rep) fun _ _ => False)
+  Lows Ps Inox.Quotient.FreeKeys some (LowQ Ps Inox.Quotient.FreeKeys some (leastX O Ps F Rep) (repShape O Ps F Rep) fun _ _ => False)
 
 mutual
 /-- A value with its representatives is its lowering to the least members of the classes. -/
@@ -451,7 +462,8 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
       obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) rfl
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh)
+        ⟨rfl, inS_of_infKey (infKey_storedAt hA hk.2.1)⟩
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
@@ -542,12 +554,12 @@ theorem cmp_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     (hy : RepV (chosenRep O Ps F Rep) b y) (hX : HasX O Ps F Rep (kShape σ D k) a)
     (hY : HasX O Ps F Rep (kShape σ D k) b) : AgreeX O Ps P a x b y := by
   have hkeep := Inox.Quotient.keepsEqX_lowQ (K := some) (P := P) (J := fun _ _ => False)
-    (RS := repShape O Ps F Rep) hO hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
+    (RS := repShape O Ps F Rep) hO hne Inox.Quotient.keysKept_free (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
     (choiceX_least hO hL) (fun f tps S x h hx => Inox.Quotient.hasX_of_hasS (repShape_spec h hx))
     (fun c f tps S x y hc h hx hy e => hcongr c f tps x y hc hx hy
       ((Inox.Quotient.xeq_iff_veq hO hL (repShape_spec h hx) (repShape_spec h hy)).1 e))
     (fun _ _ _ _ _ _ _ h => h.elim) (fun _ _ _ _ _ _ _ _ _ _ _ _ h => h.elim)
-  exact Inox.Quotient.lows_xeq hO hL hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
+  exact Inox.Quotient.lows_xeq hO hL hne Inox.Quotient.keysKept_free (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
     hX hY (lows_of_repV hO hQ hS hL hx hk ha) (lows_of_repV hO hQ hS hL hy hk hb)
 
 /-- The least members of the classes are representatives as the lowering needs them, where the
@@ -595,127 +607,5 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
   clo := hcl
 
 end
-
-/-! ## All-types quotient representation kinds (no `infKey` / `keyKindInf` whitelist) -/
-
-mutual
-/-- All-types generalization of `repKind`: accepts lowered maps over **any** key type `A = some T`
-(including ADTs/enums, recursive ADTs, sets, maps, tuples, floating-point types, type parameters,
-and infinite primitives) as long as the key and value kinds are themselves `repKindA`. -/
-def repKindA (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .str | .char | .wrap _ => true
-  | .bv _ w | .sbv w => decide (0 < w)
-  | .data s => E s
-  | .tuple ks => repKindsA E ks
-  | .mset _ e => repKindA E e
-  | .mmap A _ k w => repKindA E k && repKindA E w && A.isSome
-  | _ => false
-/-- `repKindA` of each kind. -/
-def repKindsA (E : Id → Bool) : List LK → Bool
-  | [] => true
-  | k :: ks => repKindA E k && repKindsA E ks
-end
-
-theorem repKindsA_all {E : Id → Bool} : ∀ ks : List LK, repKindsA E ks = ks.all (repKindA E)
-  | [] => rfl
-  | k :: ks => by rw [repKindsA, repKindsA_all ks]; rfl
-
-theorem repKindA_tuple {E : Id → Bool} {ks : List LK} :
-    repKindA E (.tuple ks) = ks.all (repKindA E) := repKindsA_all ks
-
-mutual
-/-- `repKindA` strictly generalizes `repKind`. -/
-theorem repKindA_of_repKind {E : Id → Bool} : ∀ {k : LK}, repKind E k = true → repKindA E k = true
-  | .tuple ks, h => repKindsA_of_repKinds (ks := ks) h
-  | .mset _ e, h => repKindA_of_repKind (k := e) h
-  | .mmap A _ k w, h => by
-    simp only [repKind, repKindA, Bool.and_eq_true] at h ⊢
-    refine ⟨⟨repKindA_of_repKind h.1.1, repKindA_of_repKind h.1.2⟩, ?_⟩
-    cases A with
-    | none => simp at h
-    | some _ => rfl
-  | .int, h | .bool, h | .real, h | .str, h | .char, h | .wrap _, h
-  | .bv _ _, h | .sbv _, h | .data _, h => h
-  | .unit, h | .fp _ _, h | .rm, h | .prim, h | .any, h | .code _, h
-  | .fn _ _, h | .tupd _ _, h => by simp [repKind] at h
-theorem repKindsA_of_repKinds {E : Id → Bool} : ∀ {ks : List LK}, repKinds E ks = true →
-    repKindsA E ks = true
-  | [], _ => rfl
-  | k :: ks, h => by
-    simp only [repKinds, repKindsA, Bool.and_eq_true] at h ⊢
-    exact ⟨repKindA_of_repKind h.1, repKindsA_of_repKinds h.2⟩
-end
-
-mutual
-/-- All-types `AShape` of a lowered kind, carrying the erased stored map key type. -/
-def kShapeA (σ : Id → Id) (D : Id → List Ty) : LK → Quotient.AShape
-  | .int => .base .int
-  | .bool => .base .bool
-  | .real => .base .real
-  | .str => .base .str
-  | .bv s w => .base (.bv s w)
-  | .char => .base .char
-  | .sbv w => .base (.bv true w)
-  | .wrap w => .base (.generic w.1)
-  | .data s => .adt (σ s) (D s)
-  | .tuple ks => .tuple (kShapesA σ D ks)
-  | .mset _ e => .set (kShapeA σ D e)
-  | .mmap A _ k w => .map (erase (A.getD .UnitType)) (kShapeA σ D k) (kShapeA σ D w)
-  | _ => .base .none
-/-- `kShapeA` of each kind. -/
-def kShapesA (σ : Id → Id) (D : Id → List Ty) : List LK → List Quotient.AShape
-  | [] => []
-  | k :: ks => kShapeA σ D k :: kShapesA σ D ks
-end
-
-/-- `StoredAt` gives `KeyOkA` between `A.getD .UnitType` and the map value's stored key type `A'`
-for **every** key type (since their erasures match). -/
-theorem keyOkA_storedAt {Ps : Program} {A : Option Ty} {A' : Ty}
-    (hA : StoredAt A A') (h : A.isSome = true) :
-    Quotient.KeyOkA Ps (erase (A.getD .UnitType)) A' := by
-  cases A with
-  | none => cases h
-  | some T =>
-    intro _
-    simp [Option.getD_some, ← hA T rfl, erase_erase]
-
-/-- All-types analogue of `RepKinds` for `Quotient.AHasS`. -/
-structure RepKindsA (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
-    (E : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (F : Id → List Ty → Option (List Quotient.AShape))
-    (Rep : Id → List Ty → Value → Prop) : Prop where
-  shape : ∀ {s : Id} {v : Value}, E s = true → Has T Cd (.data s) v →
-    Quotient.AHasS O Ps F Rep (.adt (σ s) (D s)) v
-
-/-- Every value of a `repKindA` kind satisfies `Quotient.AHasS` at `kShapeA`, for **all** map key
-types (no `infKey` / `keyKindInf` / `sortFreeTy` restriction). -/
-theorem RepKindsA.ahasS {O : Oracle} {Ps : Program} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Vals} {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
-    {F : Id → List Ty → Option (List Quotient.AShape)} {Rep : Id → List Ty → Value → Prop}
-    (hS : RepKindsA O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
-    (hk : repKindA E k = true) (h : Has T Cd k v) :
-    Quotient.AHasS O Ps F Rep (kShapeA σ D k) v := by
-  induction h with
-  | data hc h hd => exact hS.shape hk (.data hc h hd)
-  | int | bool | real | str | wrap => exact .base rfl rfl
-  | bv h | sbv h =>
-    exact .base rfl (by
-      simp only [Quotient.inRangeAll, Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨h.2.1, by rw [Inox.Prim.Valid.pow2_toNat _ _ rfl (by omega)]; exact h.2.2⟩)
-  | char h => exact .base rfl (by simp [Quotient.inRangeAll, h.1, h.2])
-  | tupleNil => exact .tuple rfl fun _ h => by cases h
-  | tupleCons _ _ ih ihr =>
-    simp only [repKindA, repKindsA, Bool.and_eq_true] at hk
-    cases ihr hk.2 with
-    | tuple hl hs =>
-      exact .tuple (congrArg (· + 1) hl) fun p hp => by
-        rcases List.mem_cons.mp hp with rfl | hp
-        · exact ih hk.1
-        · exact hs p hp
-  | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
-  | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
-    simp only [repKindA, Bool.and_eq_true] at hk
-    exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (keyOkA_storedAt (Ps := Ps) hA hk.2)
-  | _ => simp [repKindA] at hk
 
 end Inox.Lowered

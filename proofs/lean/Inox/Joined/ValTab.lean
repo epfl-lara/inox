@@ -73,6 +73,7 @@ theorem callCT_eq (J : List (SmtTerm × SmtTerm)) : callCT (callTab J) = callC J
   simp only [callCT, callC, callTab_getD]
   rfl
 
+set_option maxHeartbeats 1000000 in
 /-- `valC`, where `k` gives the conditions of the calls. -/
 def valCW (D : List Data) (S : List Sig) (k : SmtTerm → List SmtTerm) (Rs : List Id) (Γ : List (Id × Ty))
     (w : SmtTerm → SmtTerm) : Expr → List SmtTerm
@@ -100,6 +101,10 @@ def valCW (D : List Data) (S : List Sig) (k : SmtTerm → List SmtTerm) (Rs : Li
   | .And es => chainC true (es.map fun e => (w (tr D S Γ e), valCW D S k Rs Γ w e))
   | .Or es => chainC false (es.map fun e => (w (tr D S Γ e), valCW D S k Rs Γ w e))
   | .Assume p b => valCW D S k Rs Γ w p ++ .not (w (tr D S Γ p)) :: valCW D S k Rs Γ w b
+  | .Let x a b => valCW D S k Rs Γ w a ++ if noVarB (tr D S Γ a) then
+        valCW D S k Rs ((x, tyE D S Γ a) :: Γ)
+          (letW D S Γ x a w) b
+      else [.Boolean true]
   | .Tuple es | .ADT _ _ es => es.flatMap (valCW D S k Rs Γ w)
   | .FunctionInvocation f _ es => es.flatMap (valCW D S k Rs Γ w) ++
       match findSig S f with
@@ -124,7 +129,12 @@ theorem valCW_eq (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) 
     | rfl
     | (exact List.flatMap_congr fun e he => by simp only [*])
     | (refine congrArg _ (List.map_congr_left fun e he => ?_); simp only [*])
-    | (rw [List.flatMap_congr (g := valC D S J Rs Γ w) ‹∀ x ∈ _, _›]; rfl)
+    | (congr 1
+       refine List.flatMap_congr fun e he => ?_
+       simp only [*])
+    | (congr 2
+       refine List.flatMap_congr fun e he => ?_
+       simp only [*])
 
 /-- `valC`, from the table of the calls. -/
 def valCT (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (Γ : List (Id × Ty)) (w : SmtTerm → SmtTerm)

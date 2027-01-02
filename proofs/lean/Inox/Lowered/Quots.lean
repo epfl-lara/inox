@@ -38,6 +38,8 @@ structure Quots where
   /-- the functions that the typings of the query state of the parts of a variable that are of a datatype,
   as the invariants of the input that hold there: the function, the variable and the datatype -/
   invs : List (Id × Id × Id) := []
+  /-- the constructors whose class functions get stuck where the invariant of the sort fails (`LSig.partInv`) -/
+  part : List Id := []
 
 /-- The class function of the constructor `c` at `tps`, which no other entry has. -/
 def Quots.absAt (Q : Quots) (c : Id) (tps : List Ty) : Option Id :=

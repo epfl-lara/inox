@@ -345,7 +345,7 @@ theorem eval_defineGuarded_only {G : Graph} {O : Oracle} {P : Program} {D : List
     (ht : __smtx_typeof (__eo_to_smt c) = .Bool)
     (hg : __smtx_model_eval M (__eo_to_smt g) = .Boolean false) :
     __smtx_model_eval M (__eo_to_smt c) = .Boolean true :=
-  hI.2 _ hst ht hg
+  hI.2.1 _ hst ht hg
 
 theorem eval_defineGuardedR_bool_of_sat {r : TermSteps} {assums : List Term} {M : SmtModel}
     (hsat : Satisfies M assums) (hsub : extend r.base r.fresh ⊆ assums)

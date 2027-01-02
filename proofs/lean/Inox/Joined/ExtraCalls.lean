@@ -206,27 +206,28 @@ def dropTrivial (r : TermSteps) : TermSteps :=
   let keep := fun t => !trivialB (__eo_to_smt t)
   { r with base := r.base.filter keep, query := r.query.filter keep }
 
-/-- The steps `r`, and these with the functions of `factEqvs` among the functions of the query, where there
-are some. Only the steps with them have the clauses about the equivalences, and the link has to lower the
+/-- The steps `r` with the functions of `factEqvs` among the functions of the query, where there are some, and then the
+steps `r` as they are. Only the steps with them have the clauses about the equivalences, and the link has to lower the
 bodies of these. Then the same without the trivial source expressions (`dropTrivial`), where there are some. -/
 def withFactEqvs (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List TermSteps :=
-  let rs := r :: match factEqvs certificate checked r with
-    | [] => []
-    | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }]
+  let rs := match factEqvs certificate checked r with
+    | [] => [r]
+    | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }, r]
   if r.query.any fun t => trivialB (__eo_to_smt t) then rs ++ rs.map dropTrivial else rs
 
 /-- The functions that are added don't change what Logos reads of the certificate. -/
 theorem withFactEqvs_same {certificate : Logos.Sexp} {checked : Checked} {r r' : TermSteps}
     (h : r' ∈ withFactEqvs certificate checked r) : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
-  have h0 : ∀ {r'}, (r' ∈ r :: match factEqvs certificate checked r with
-      | [] => []
-      | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }]) →
+  have h0 : ∀ {r'}, (r' ∈ match factEqvs certificate checked r with
+      | [] => [r]
+      | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }, r]) →
       r'.assums = r.assums ∧ r'.trusted = r.trusted := by
     intro r' h
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨rfl, rfl⟩
-    · split at h
-      · cases h
+    split at h
+    · cases List.mem_singleton.mp h
+      exact ⟨rfl, rfl⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨rfl, rfl⟩
       · cases List.mem_singleton.mp h
         exact ⟨rfl, rfl⟩
   unfold withFactEqvs at h

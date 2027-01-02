@@ -42,6 +42,88 @@ open Inox.Semantics
 
 set_option linter.unusedSectionVars false
 
+/-! ## Instances of assumed quantifiers, where a body assumes something -/
+
+/-- `Paths.bodyInst`, which reads what the guard makes known once, and only where a body assumes something. -/
+def bodyInstOnce (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
+  | .imp g ψ =>
+    (decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool)) &&
+      let es := p.eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty
+      !es.isEmpty &&
+      let K := p.under g
+      J.any fun q => decide (known K q.1 = some true) &&
+        (bodyInstB D S es K ψ q.2 || match ψ with
+          | .imp h ψ' => decide (__smtx_typeof h = .Bool) && bodyInstB D S es K ψ' q.2
+          | _ => false)
+  | _ => false
+
+theorem bodyInstB_filter (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
+    (ψ c : SmtTerm) : bodyInstB D S (eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty) K ψ c =
+      bodyInstB D S eqs K ψ c := by
+  unfold bodyInstB
+  rw [List.any_filter]
+  congr 2
+  funext e
+  cases topAssumes (bodyOf e) <;> simp
+
+@[csimp] theorem bodyInst_eq_once : @Paths.bodyInst = @bodyInstOnce := by
+  funext p D S J φ
+  unfold Paths.bodyInst bodyInstOnce
+  split
+  · dsimp only
+    simp only [bodyInstB_filter]
+    congr 1
+    cases h : (p.eqs.filter fun e => !(topAssumes (bodyOf e)).isEmpty) with
+    | cons => rfl
+    | nil =>
+      have hn (K ψ c) : bodyInstB D S p.eqs K ψ c = false := by
+        rw [← bodyInstB_filter, h]; simp [bodyInstB]
+      simp only [hn, Bool.and_false, Bool.false_or, List.isEmpty_nil, Bool.not_true, Bool.false_and]
+      rw [List.any_eq_false]
+      intro q _
+      split <;> simp
+  · next h => split <;> first | rfl | exact absurd rfl (h _ _)
+
+/-- `Paths.bodyInst2`, which reads what the guard makes known once, and only where a body assumes something. -/
+def bodyInst2Once (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : SmtTerm → Bool
+  | .imp g ψ =>
+    (decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool)) &&
+      let es := p.eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty
+      !es.isEmpty &&
+      let K := p.under g
+      J.any fun q => decide (known K q.1 = some true) &&
+        (bodyInst2B D S es K ψ q.2 || match ψ with
+          | .imp h ψ' => decide (__smtx_typeof h = .Bool) && bodyInst2B D S es K ψ' q.2
+          | _ => false)
+  | _ => false
+
+theorem bodyInst2B_filter (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (SmtTerm × Bool))
+    (ψ c : SmtTerm) : bodyInst2B D S (eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty) K ψ c =
+      bodyInst2B D S eqs K ψ c := by
+  unfold bodyInst2B
+  rw [List.any_filter]
+  congr 2
+  funext e
+  cases bodyAssumes (bodyOf e) <;> simp
+
+@[csimp] theorem bodyInst2_eq_once : @Paths.bodyInst2 = @bodyInst2Once := by
+  funext p D S J φ
+  unfold Paths.bodyInst2 bodyInst2Once
+  split
+  · dsimp only
+    simp only [bodyInst2B_filter]
+    congr 1
+    cases h : (p.eqs.filter fun e => !(bodyAssumes (bodyOf e)).isEmpty) with
+    | cons => rfl
+    | nil =>
+      have hn (K ψ c) : bodyInst2B D S p.eqs K ψ c = false := by
+        rw [← bodyInst2B_filter, h]; simp [bodyInst2B]
+      simp only [hn, Bool.and_false, Bool.false_or, List.isEmpty_nil, Bool.not_true, Bool.false_and]
+      rw [List.any_eq_false]
+      intro q _
+      split <;> simp
+  · next h => split <;> first | rfl | exact absurd rfl (h _ _)
+
 /-- What `coveredITX` reads from the certificate alone. -/
 structure CoverIT where
   /-- the facts of the sources -/
@@ -225,7 +307,8 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
       exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
       substClauses r cov ++
-      asmClauses p D S Γ qs Rf.isEmpty ++ X
+      asmClauses p D S Γ qs Rf.isEmpty ++
+      (if Rf.isEmpty then bodyCxClauses D S p J r.fresh else []) ++ X
   { src, reached, enables, query
     clauses := Thunk.mk fun _ => entailCache [] chains.get r.baseLits
     chains

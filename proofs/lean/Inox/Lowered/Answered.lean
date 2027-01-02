@@ -52,7 +52,7 @@ def CallsLowered (A : Id → Bool) : Prop :=
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT → ∀ n,
       (∀ v, fcall Gs O Ps n f tps tenv vs = .Ok v →
         Has S.kinds Cd k v ∧ ∃ v' m, VK S.cmap C k v v' CT ∧ fcall G O P m g [] [] vs' = .Ok v') ∧
-      (partialFns Ps = true → fcall Gs O Ps n f tps tenv vs = .Stuck → ∃ m, fcall G O P m g [] [] vs' = .Stuck)
+      (partialFns Ps = true → S.isPartial = true → fcall Gs O Ps n f tps tenv vs = .Stuck → ∃ m, fcall G O P m g [] [] vs' = .Stuck)
 end
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
@@ -78,10 +78,10 @@ theorem ansGraph_ok {g : Id} (h : A g = true) : ∃ gg, ansGraph Gs G O Ps P S C
 theorem ansGraph_call (hO : O.Sound) (hL : CallsLowered Gs G O Ps P S C Cd CT A) {f g : Id}
     {o : Option (List Ty)} {ks : List LK} {k : LK} (hf : S.funs f o = some (g, ks, k))
     (h : A g = true) :
-    AnsCall Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps S.kinds Cd S.cmap C CT f o g ks k := by
+    AnsCall S.isPartial Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps S.kinds Cd S.cmap C CT f o g ks k := by
   refine ⟨_, by simp only [ansGraph, h, ite_true]; rfl, fun Θ tps tenv vs vs' hT hθ hv hvs n => ?_⟩
   obtain ⟨h1, h2⟩ := hL f o g ks k hf h Θ tps tenv vs vs' hT hθ hv hvs n
-  refine ⟨fun v hc => ?_, fun hp hc => ?_⟩
+  refine ⟨fun v hc => ?_, fun hp hsp hc => ?_⟩
   · obtain ⟨hk, v', m, hvk, hm⟩ := h1 v hc
     refine ⟨hk, v', hvk, ?_⟩
     have hF : FromInput Gs O Ps S C Cd CT g vs' ∧ ∃ w m, fcall G O P m g [] [] vs' = .Ok w :=
@@ -91,7 +91,7 @@ theorem ansGraph_call (hO : O.Sound) (hL : CallsLowered Gs G O Ps P S C Cd CT A)
     have e := (Inox.FMono.fcall_mono_all hO (Int.le_max_left m m') _ _ _ _).ok hm
     rw [(Inox.FMono.fcall_mono_all hO (Int.le_max_right m m') _ _ _ _).ok hm'] at e
     exact e
-  · obtain ⟨m, hm⟩ := h2 hp hc
+  · obtain ⟨m, hm⟩ := h2 hp hsp hc
     have hF : ¬ (FromInput Gs O Ps S C Cd CT g vs' ∧ ∃ w m, fcall G O P m g [] [] vs' = .Ok w) := by
       rintro ⟨-, w, m', hm'⟩
       have e := (Inox.FMono.fcall_mono_all hO (Int.le_max_left m m') _ _ _ _).stuck hm
@@ -105,7 +105,7 @@ theorem ansGraph_calls (hO : O.Sound) (hL : CallsLowered Gs G O Ps P S C Cd CT A
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none) :
     ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       ansGraph Gs G O Ps P S C Cd CT A g = none ∨
-        AnsCall Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps S.kinds Cd S.cmap C CT f o g ks k := by
+        AnsCall S.isPartial Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps S.kinds Cd S.cmap C CT f o g ks k := by
   intro f o g ks k hf hn
   cases h : A g with
   | false => exact .inl (by rw [ansGraph_none h, hG f o g ks k hf hn])
@@ -125,7 +125,8 @@ quantifiers, which may call these, hold on it as the types say (`hq`). -/
 theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G O Ps P S C Cd CT)
     (hl : ∀ f, S.lemmas f = none)
     (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
-    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
+    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
+    (hip : ∀ c, S.invPred c = none) :
     Source Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT where
   inl := h.inl
   inv := h.inv
@@ -142,11 +143,16 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
   abs c tps g s k ha :=
     let ⟨h1, h2, gg, h3, h4⟩ := h.abs c tps g s k ha
     ⟨h1, h2, gg, ansGraph_some hA h3, h4⟩
+  part c tps g s k ha hp :=
+    let ⟨gg, h1, h2⟩ := h.part c tps g s k ha hp
+    ⟨gg, ansGraph_some hA h1, h2⟩
+  partOk := h.partOk
   read := h.read
   selRead := h.selRead
   qty := hq
   uconst f θ c g k hu hg :=
     let ⟨gc, h1, h2⟩ := h.uconst f θ c g k hu hg
     ⟨gc, ansGraph_some hA h1, h2⟩
+  invP := invPOk_none hip
 
 end Inox.Lowered

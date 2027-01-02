@@ -287,6 +287,81 @@ variable {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : 
   {Rep : Id → List Ty → Value → Prop} {ch : Value → Value} {A : Id → Option (List Ty)} {G : Graph}
   {F I : Value → Prop} {E : Value → Value → Prop} [S.Applies (classGraph O Ps ch A F)] [G.Unfolds] {Bs : List Inox.Quotient.Built}
 
+/-- **The solver may read any member of the classes in an expression of a function that `BuiltWith`
+has**: where the expression has a value, its lowering has the lowering of this value, with the lowerings of any members for
+the variables of the reads. -/
+theorem built_piece [ByResults] [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A F) G O Ps P S C Cd CT)
+    (hsrc : Source (classGraph O Ps ch A F) G O Ps P S C Cd CT)
+    (hAp : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT)
+    (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Inox.Quotient.Built} (hm : B ∈ Bs) {rs : NamedReads}
+    (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
+    {body1 : Expr} (hb : readNamed Ps rs B.body = some body1)
+    (hap : ∀ r ∈ rs, ∀ r' ∈ rs, occurs_free r.1.1 r'.1.2.1 = false)
+    {vs : List Value} {bs : List Binding}
+    (hvs : TypedArgs O Ps B.fn B.targs B.tenv vs) (hI : ∀ v ∈ vs, Within I v) (hbs : bind_all params vs = .Ok bs)
+    (hrd : ∀ r ∈ B.reads, ∀ m v sel, feval (classGraph O Ps ch A F) O Ps m
+      (.Env (bind_types tparams B.targs B.tenv) bs) r.2.1 = .Ok v → Inox.Quotient.ReadSel Ps r.2.2 sel →
+      ∃ l, readRep Ps sel v = .Ok l)
+    {ms : List (Value × Value)}
+    (hms : List.Forall₂ (fun r p => ReadAs O Ps Rep ch (classGraph O Ps ch A F)
+      (bind_types tparams B.targs B.tenv) bs r p.1 p.2) B.reads ms) {bl bm : List Binding}
+    (hbl : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.1) ++ vs) = .Ok bl)
+    (hbm : bind_all (B.reads.map (·.1) ++ params) (ms.map (·.2) ++ vs) = .Ok bm)
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e' : Expr} {k : LK}
+    (hl : Lowers (S.at Θ) Γ B.body e' k) {N : Int} {env' : Env}
+    (hE : EnvOk G O P S.cmap C S.kinds Cd N Γ (.Env (bind_types tparams B.targs B.tenv) bm) env' CT)
+    (hT : TyOk O Θ (.Env (bind_types tparams B.targs B.tenv) bm)) {n : Int} {v : Value}
+    (h1 : feval (classGraph O Ps ch A F) O Ps n (.Env (bind_types tparams B.targs B.tenv) bs) body1 = .Ok v) :
+    ∃ w w' m, E v w ∧ Has S.kinds Cd k w ∧ VK S.cmap C k w w' CT ∧
+      ∀ m', m ≤ m' → feval G O P m' env' e' = .Ok w' := by
+  -- the body with the representations of the chosen members for the variables of its reads
+  have hlen : (B.reads.map (·.1)).length = (ms.map (·.1)).length := by
+    simp [hms.length_eq]
+  obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
+  cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
+  -- the expressions that the body reads have values from some fuel on
+  have hread : ∃ K0, ∀ K, K0 ≤ K → List.Forall₂ (fun (r : (Id × Expr × Id) × List Ty) (p : Value × Value) =>
+      ∃ v, feval (classGraph O Ps ch A F) O Ps K (.Env (bind_types tparams B.targs B.tenv) bs) r.1.2.1 = .Ok v ∧
+        ReadsTo (classGraph O Ps ch A F) Ps r.1.2.2 v p.1) rs ms := by
+    have hmem : ∀ r ∈ rs, r.1 ∈ B.reads := fun r hr => hrs ▸ List.mem_map_of_mem hr
+    rw [← hrs, List.forall₂_map_left_iff] at hms
+    revert hmem
+    clear hlen hbz hbl hbm hrs hb hap
+    induction hms with
+    | nil => exact fun _ => ⟨0, fun _ _ => .nil⟩
+    | @cons r p rs' ps' h _ ih =>
+    intro hmem
+    obtain ⟨K1, hK1⟩ := ih fun r hr => hmem r (.tail _ hr)
+    obtain ⟨n0, c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
+    obtain ⟨l0, hl0⟩ := hrd r.1 (hmem r (.head _)) _ _ sel h2 h3
+    refine ⟨max n0 K1, fun K hK => .cons ⟨_, (Inox.FMono.feval_mono_all hO (by omega : n0 ≤ K) _ _).ok h2, ?_⟩
+      (hK1 K (by omega))⟩
+    unfold ReadsTo
+    rcases h3 with h3 | ⟨h3, rfl, h5⟩
+    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = true := by rw [Inox.Quotient.readB_eq, h3]; rfl
+      simp only [hc, ↓reduceIte]
+      refine ⟨readChosen Ps ch sel, by simp [classGraph, readGraph, h3], ?_⟩
+      simp only [readChosen, hl0, h4]
+    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = false := by rw [Inox.Quotient.readB_eq, h3]; rfl
+      simp only [hc, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨selChosen Ps ch r.1.2.2, by simp [classGraph, readGraph, h5], ?_⟩
+      simp only [selChosen, hl0, h4]
+  obtain ⟨K0, hK0⟩ := hread
+  have h1 := (Inox.FMono.feval_mono_all hO (le_max_left (max n 1) K0) _ _).ok
+    ((Inox.FMono.feval_mono_all hO (Int.le_max_left n 1) _ _).ok h1)
+  have h5 := body_readNamed (O := O) (P := Ps) (n := max (max n 1) K0) (by omega)
+    (tys := bind_types tparams B.targs B.tenv) hb hap
+    (List.forall₂_map_right_iff.mpr (hK0 _ (le_max_right _ _))) (bl := bz)
+    (by rw [← hbz, ← hrs, List.map_map]; rfl)
+  rw [← h5] at h1
+  -- and with those of any others
+  obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm
+  cases hk1.symm.trans hlk
+  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs hI hbs ms hms _ bm hbl hbm).1 _ v h1
+  obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hAp hl hE hT h6
+  exact ⟨w, w', N', h7, h8, h9, h10⟩
+
 /-- **The solver may read any member of the classes of the arguments of a function that `BuiltWith`
 has**: where a call has a value, the lowering of its body has the lowering of this value, with the
 lowerings of any members for the variables of the reads. -/
@@ -321,53 +396,8 @@ theorem built_lowered [ByResults] [G.Reads] [S.Selects (classGraph O Ps ch A F)]
     exact ⟨_, _, hlk⟩
   obtain ⟨-, bs1, hbs1, h1⟩ := fcall_inv hG hf hv
   cases hbs1.symm.trans hbs
-  -- the body with the representations of the chosen members for the variables of its reads
-  have hlen : (B.reads.map (·.1)).length = (ms.map (·.1)).length := by
-    simp [hms.length_eq]
-  obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
-  cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
-  -- the expressions that the body reads have values from some fuel on
-  have hread : ∃ K0, ∀ K, K0 ≤ K → List.Forall₂ (fun (r : (Id × Expr × Id) × List Ty) (p : Value × Value) =>
-      ∃ v, feval (classGraph O Ps ch A F) O Ps K (.Env (bind_types tparams B.targs B.tenv) bs) r.1.2.1 = .Ok v ∧
-        ReadsTo (classGraph O Ps ch A F) Ps r.1.2.2 v p.1) rs ms := by
-    have hmem : ∀ r ∈ rs, r.1 ∈ B.reads := fun r hr => hrs ▸ List.mem_map_of_mem hr
-    rw [← hrs, List.forall₂_map_left_iff] at hms
-    revert hmem
-    clear hlen hbz hbl hbm hrs hb hap
-    induction hms with
-    | nil => exact fun _ => ⟨0, fun _ _ => .nil⟩
-    | @cons r p rs' ps' h _ ih =>
-    intro hmem
-    obtain ⟨K1, hK1⟩ := ih fun r hr => hmem r (.tail _ hr)
-    obtain ⟨n0, c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
-    obtain ⟨l0, hl0⟩ := hrd r.1 (hmem r (.head _)) _ _ sel h2 h3
-    refine ⟨max n0 K1, fun K hK => .cons ⟨_, (Inox.FMono.feval_mono_all hO (by omega : n0 ≤ K) _ _).ok h2, ?_⟩
-      (hK1 K (by omega))⟩
-    unfold ReadsTo
-    rcases h3 with h3 | ⟨h3, rfl, h5⟩
-    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = true := by rw [Inox.Quotient.readB_eq, h3]; rfl
-      simp only [hc, ↓reduceIte]
-      refine ⟨readChosen Ps ch sel, by simp [classGraph, readGraph, h3], ?_⟩
-      simp only [readChosen, hl0, h4]
-    · have hc : (Inox.Quotient.readB Ps r.1.2.2).isSome = false := by rw [Inox.Quotient.readB_eq, h3]; rfl
-      simp only [hc, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨selChosen Ps ch r.1.2.2, by simp [classGraph, readGraph, h5], ?_⟩
-      simp only [selChosen, hl0, h4]
-  obtain ⟨K0, hK0⟩ := hread
-  have h1 := (Inox.FMono.feval_mono_all hO (le_max_left (max (n - 1) 1) K0) _ _).ok
-    ((Inox.FMono.feval_mono_all hO (Int.le_max_left (n - 1) 1) _ _).ok h1)
-  have h5 := body_readNamed (O := O) (P := Ps) (n := max (max (n - 1) 1) K0) (by omega)
-    (tys := bind_types tparams B.targs B.tenv) hb hap
-    (List.forall₂_map_right_iff.mpr (hK0 _ (le_max_right _ _))) (bl := bz)
-    (by rw [← hbz, ← hrs, List.map_map]; rfl)
-  rw [Inox.SameBody.sameBody_eval hsb (bind_bound hbs)] at h5
-  rw [← h5] at h1
-  -- and with those of any others
-  obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm
-  cases hk1.symm.trans hlk
-  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs hI hbs ms hms _ bm hbl hbm).1 _ v h1
-  obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hAp hl hE hT h6
-  exact ⟨w, w', N', h7, h8, h9, h10⟩
+  rw [← Inox.SameBody.sameBody_eval hsb (bind_bound hbs)] at h1
+  exact built_piece hO hTW H hsrc hAp hB hm hrs hlk hb hap hvs hI hbs hrd hms hbl hbm hl hE hT h1
 
 end
 

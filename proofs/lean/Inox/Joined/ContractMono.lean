@@ -35,6 +35,9 @@ variable {cs : List Constructor} {ss : List ADTSort}
 theorem predCheck_mono (hA : InstAgree GT GT') {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) : predCheck cs ss GT' Γ p = true := by
   unfold predCheck at h ⊢
+  rw [Bool.and_eq_true] at h ⊢
+  refine ⟨?_, h.2⟩
+  replace h := h.1
   split at h
   · next hT =>
     simp only [Bool.true_and] at h
@@ -74,9 +77,9 @@ theorem envCheckP_mono (hA : InstAgree GT GT') : ∀ (ps : List Param) {Γ : Lis
 end
 
 mutual
-theorem ctCheck_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (T : Ty) {er both same : Bool}
-    {Γ : List (Id × Ty)}, ctCheck cs ss GT total er opn both same Γ T = true →
-      ctCheck cs ss GT' total er opn both same Γ T = true
+theorem ctCheck_mono (hA : InstAgree GT GT') {total nf opn : Bool} : ∀ (T : Ty) {er both same : Bool}
+    {Γ : List (Id × Ty)}, ctCheck cs ss GT total nf er opn both same Γ T = true →
+      ctCheck cs ss GT' total nf er opn both same Γ T = true
   | .RefinementType x B p, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true] at h ⊢
     exact ⟨⟨ctCheck_mono hA B h.1.1, predCheck_mono hA h.1.2⟩, h.2⟩
@@ -104,16 +107,16 @@ theorem ctCheck_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (T : Ty) {
   | .TypeParameter _, _, _, _, _, h | .SetType _, _, _, _, _, h | .BagType _, _, _, _, _, h
   | .MapType _ _, _, _, _, _, h | .ADTType _ _, _, _, _, _, h | .PropType, _, _, _, _, h => by
     simpa only [ctCheck] using h
-theorem ctChecks_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (Ts : List Ty)
-    {er both same : Bool} {Γ : List (Id × Ty)}, ctChecks cs ss GT total er opn both same Γ Ts = true →
-      ctChecks cs ss GT' total er opn both same Γ Ts = true
+theorem ctChecks_mono (hA : InstAgree GT GT') {total nf opn : Bool} : ∀ (Ts : List Ty)
+    {er both same : Bool} {Γ : List (Id × Ty)}, ctChecks cs ss GT total nf er opn both same Γ Ts = true →
+      ctChecks cs ss GT' total nf er opn both same Γ Ts = true
   | [], _, _, _, _, _ => by simp only [ctChecks]
   | T :: Ts, _, _, _, _, h => by
     simp only [ctChecks, Bool.and_eq_true] at h ⊢
     exact ⟨ctCheck_mono hA T h.1, ctChecks_mono hA Ts h.2⟩
-theorem ctCheckP_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (ps : List Param)
-    {er both same : Bool} {Γ : List (Id × Ty)}, ctCheckP cs ss GT total er opn both same Γ ps = true →
-      ctCheckP cs ss GT' total er opn both same Γ ps = true
+theorem ctCheckP_mono (hA : InstAgree GT GT') {total nf opn : Bool} : ∀ (ps : List Param)
+    {er both same : Bool} {Γ : List (Id × Ty)}, ctCheckP cs ss GT total nf er opn both same Γ ps = true →
+      ctCheckP cs ss GT' total nf er opn both same Γ ps = true
   | [], _, _, _, _, _ => by simp only [ctCheckP]
   | .Param x T :: ps, _, _, _, _, h => by
     simp only [ctCheckP, Bool.and_eq_true] at h ⊢
@@ -121,14 +124,14 @@ theorem ctCheckP_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (ps : Lis
 end
 
 /-- `ctOk` accepts a type with any list of instances that has those of `GT`. -/
-theorem ctOk_mono (hA : InstAgree GT GT') {total opn : Bool} {T : Ty}
-    (h : ctOk cs ss GT total opn T = true) : ctOk cs ss GT' total opn T = true :=
+theorem ctOk_mono (hA : InstAgree GT GT') {total nf opn : Bool} {T : Ty}
+    (h : ctOk cs ss GT total nf opn T = true) : ctOk cs ss GT' total nf opn T = true :=
   ctCheck_mono hA T h
 
 mutual
 /-- `deepOk` accepts a type with any list of instances that has those of `GT`. -/
-theorem deepOk_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (T : Ty),
-    deepOk cs ss GT total opn T = true → deepOk cs ss GT' total opn T = true
+theorem deepOk_mono (hA : InstAgree GT GT') {total nf opn : Bool} : ∀ (T : Ty),
+    deepOk cs ss GT total nf opn T = true → deepOk cs ss GT' total nf opn T = true
   | .RefinementType x B p, h => by
     simp only [deepOk, Bool.and_eq_true] at h ⊢
     exact ⟨deepOk_mono hA B h.1, predCheck_mono hA h.2⟩
@@ -147,8 +150,8 @@ theorem deepOk_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (T : Ty),
   | .PiType _ _, h | .SigmaType _ _, h => by
     simp only [deepOk] at h ⊢
     exact ctOk_mono hA h
-theorem deepOks_mono (hA : InstAgree GT GT') {total opn : Bool} : ∀ (Ts : List Ty),
-    deepOks cs ss GT total opn Ts = true → deepOks cs ss GT' total opn Ts = true
+theorem deepOks_mono (hA : InstAgree GT GT') {total nf opn : Bool} : ∀ (Ts : List Ty),
+    deepOks cs ss GT total nf opn Ts = true → deepOks cs ss GT' total nf opn Ts = true
   | [], _ => by simp only [deepOks]
   | T :: Ts, h => by
     simp only [deepOks, Bool.and_eq_true] at h ⊢
@@ -159,15 +162,15 @@ end
 whichever the classes go by. -/
 def tyGtU (R : InputRead) (T : Ty) : List Inst := lamGtU R (.And (tyPreds T))
 
-theorem ctOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total opn : Bool}
-    (h : ctOk cs ss (instL (tyGtU R T0)) total opn T = true) :
-    ∃ gt, instances_ok R.program gt gt = true ∧ ctOk cs ss (instL gt) total opn T = true := by
+theorem ctOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total nf opn : Bool}
+    (h : ctOk cs ss (instL (tyGtU R T0)) total nf opn T = true) :
+    ∃ gt, instances_ok R.program gt gt = true ∧ ctOk cs ss (instL gt) total nf opn T = true := by
   obtain ⟨gt, h1, h2, -⟩ := hX _ (lamGtU_ok R _)
   exact ⟨gt, h1, ctOk_mono h2 h⟩
 
-theorem deepOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total opn : Bool}
-    (h : deepOk cs ss (instL (tyGtU R T0)) total opn T = true) :
-    ∃ gt, instances_ok R.program gt gt = true ∧ deepOk cs ss (instL gt) total opn T = true := by
+theorem deepOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total nf opn : Bool}
+    (h : deepOk cs ss (instL (tyGtU R T0)) total nf opn T = true) :
+    ∃ gt, instances_ok R.program gt gt = true ∧ deepOk cs ss (instL gt) total nf opn T = true := by
   obtain ⟨gt, h1, h2, -⟩ := hX _ (lamGtU_ok R _)
   exact ⟨gt, h1, deepOk_mono h2 _ h⟩
 

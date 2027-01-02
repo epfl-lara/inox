@@ -449,7 +449,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
 theorem repsOfTy_chosen [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
     (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
-    (hN : FlatTys P N) (hq : QuotTys P G N) :
+    (hN : FlatShape P N) (hq : QuotTys P G N) :
     RepsOfTy (pCs P) (pSs P) G
       (chosenRep O P (Inox.Quotient.fieldShapes P) (LinkRep E O P)) := by
   intro T c tps vs hG hv
@@ -460,10 +460,10 @@ theorem repsOfTy_chosen [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hT : O.T
     obtain ⟨-, c', env, s', args, hf', ht⟩ := hy
     cases hinj hf' hf
     obtain ⟨s, fs, he, hc⟩ := ofTy_adt_erase hv
-    refine ofTy_of_tcv (A := .admitted O P) ?_
+    refine ofTy_of_valTy_erase _ _ ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
-    refine tcv_of_hasE hO hT hN ?_ (.flat rfl) (hq c s fs tps hc (by simp [hf]) hG)
+    refine valTy_of_hasE (O := O) hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
     rw [Intended.resolveT] at this
     simp only [erase] at this ⊢
     cases this with
@@ -593,7 +593,7 @@ theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {
       (LinkRep E O (.Program fns cs ss is eqm ft)))
     (hinj : ∀ {c d f : Id}, sort_equality (.Program fns cs ss is eqm ft) c = some f →
       sort_equality (.Program fns cs ss is eqm ft) d = some f → c = d)
-    (hN : FlatTys (.Program fns cs ss is eqm ft) N) (hq : QuotTys (.Program fns cs ss is eqm ft) G N)
+    (hN : FlatShape (.Program fns cs ss is eqm ft) N) (hq : QuotTys (.Program fns cs ss is eqm ft) G N)
     (hW : Inox.Quotient.DetFields O (.Program fns cs ss is eqm ft) W)
     (hI : Inox.Quotient.InvDet O (.Program fns cs ss is eqm ft) W)
     (hMq : QuotTysClosed (.Program fns cs ss is eqm ft) W M) :

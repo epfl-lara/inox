@@ -136,10 +136,10 @@ def collCands (r : TermSteps) (L : Link) : List CollWit :=
 
 /-- The witnesses that the model of the query takes, where the sets and the maps that the typing symbols
 are called on aren't of their types. -/
-def collsOf (R : InputRead) (r : TermSteps) (L : Link) : List CollWit :=
+def collsOf [TypedLams] (R : InputRead) (r : TermSteps) (L : Link) : List CollWit :=
   takeColls R r L (witNames r) (witsOf R r L) (collCands r L)
 
-theorem collsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+theorem collsOf_interps [TypedLams] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     collsOf { R with interps := is } r L = collsOf R r L := by
   have h : ∀ names ws es,
       takeColls { R with interps := is } r L names ws es = takeColls R r L names ws es := by

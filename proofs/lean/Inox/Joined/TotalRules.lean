@@ -424,6 +424,44 @@ def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List 
       freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Rs Cf)
     if A.isEmpty && B.isEmpty then K1 else totalIter R r L fs T Rs Ca Cd Cf ls J n (K1 ++ B)
 
+/-- `f` from `a`, until it says that it is done or `n` times over. -/
+def untilDone {α : Type} (f : α → α × Bool) : Nat → α → α
+  | 0, a => a
+  | n + 1, a => match f a with
+    | (b, true) => b
+    | (b, false) => untilDone f n b
+
+theorem untilDone_step {α : Type} {f : α → α × Bool} {n : Nat} {a b c : α} {p : Bool}
+    (h : f a = if p then (b, true) else (c, false)) :
+    untilDone f (n + 1) a = if p then b else untilDone f n c := by
+  cases p <;> simp [untilDone, h]
+
+/-- One pass of `totalIter`, which is done where it finds no calls. It doesn't recurse, so that the checker reads the
+certificate once for all passes (`Inox/ReadOnce.lean`). -/
+def totalStep [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T Rs : List Id)
+    (Ca Cd Cf : List SmtTerm) (ls : List TRef) (J K : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) × Bool :=
+  let A := weakest (J ++ K) (totalApps R r L ls Ca (J ++ K))
+  let K1 := K ++ A
+  let V := linkVals R r L (J ++ K1)
+  let B := weakest (J ++ K1) (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Rs Cd ++
+    freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Rs Cf)
+  if A.isEmpty && B.isEmpty then (K1, true) else (K1 ++ B, false)
+
+/-- `totalIter`, in passes of `totalStep`. -/
+def totalIterOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T Rs : List Id)
+    (Ca Cd Cf : List SmtTerm) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) (n : Nat)
+    (K : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  untilDone (totalStep R r L fs T Rs Ca Cd Cf ls J) n K
+
+@[csimp] theorem totalIter_eq_once : @totalIter = @totalIterOnce := by
+  funext _ R r L fs T Rs Ca Cd Cf ls J n K
+  unfold totalIterOnce
+  induction n generalizing K with
+  | zero => rfl
+  | succ n ih =>
+    simp only [totalIter, ih]
+    exact (untilDone_step rfl).symm
+
 /-- The functions of the query with their bodies: those of its equations, and those of `fs`, which no
 equation defines, with the checks of the refinements of their results apart (`splitRefs`), where the
 bodies under these are of the types of the results. -/

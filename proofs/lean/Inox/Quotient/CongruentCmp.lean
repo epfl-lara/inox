@@ -148,9 +148,13 @@ theorem argRel_iff_cmp : ∀ {t : Ty}, cmpArgC (cmpSorts P) t = true → ∀ {a 
   | .ADTType s tps, h, a, b => by
     simp only [cmpArgC] at h
     simp only [ArgRel, ArgRelC, h, ite_true]
+  | .TupleType ts, h, a, b => by
+    simp only [cmpArgC] at h
+    have h1 : fnFreeA ts = true := by simpa only [fnFreeT] using fnFree_of_cmpT h
+    simp only [ArgRel, ArgRelC, h1, show adtsCmpA P ts = true from adtCmp_of_cmpT h, Bool.and_self, ite_true]
   | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
   | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _
-  | .RoundingModeType, _, _, _ | .TypeParameter _, _, _, _ | .TupleType _, _, _, _ | .SetType _, _, _, _
+  | .RoundingModeType, _, _, _ | .TypeParameter _, _, _, _ | .SetType _, _, _, _
   | .BagType _, _, _, _ | .MapType _ _, _, _, _ | .RefinementType _ _ _, _, _, _ | .PropType, _, _, _
   | .PiType _ _, _, _, _ | .SigmaType _ _, _, _, _ => by simp only [ArgRel, ArgRelC]
 /-- `argRel_iff_cmp` position by position. -/
@@ -231,6 +235,10 @@ theorem goodArg_iff_cmp {t : Ty} (h : cmpArgC (cmpSorts P) t = true) {a : Value}
   case ADTType s tps =>
     simp only [cmpArgC] at h
     simp only [GoodArg, GoodArgC, h, ite_true]
+  case TupleType ts =>
+    simp only [cmpArgC] at h
+    have h1 : fnFreeA ts = true := by simpa only [fnFreeT] using fnFree_of_cmpT h
+    simp only [GoodArg, GoodArgC, h1, show adtsCmpA P ts = true from adtCmp_of_cmpT h, Bool.and_self, ite_true]
   all_goals exact Iff.rfl
 
 mutual
@@ -238,10 +246,10 @@ theorem cmpArg_of_C {E : Bool → Id → Bool} : ∀ {t : Ty}, cmpArgC E t = tru
   | .FunctionType ts u, h => by
     simp only [cmpArgC, Bool.and_eq_true] at h
     simp only [cmpArg, cmpArgs_of_C h.1, h.2, Bool.and_self]
-  | .ADTType _ _, _ => rfl
+  | .ADTType _ _, _ | .TupleType _, _ => rfl
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h
   | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h | .SetType _, h
+  | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .RefinementType _ _ _, h | .PropType, h
   | .PiType _ _, h | .SigmaType _ _, h => by simpa only [cmpArg, cmpArgC] using h
 theorem cmpArgs_of_C {E : Bool → Id → Bool} : ∀ {ts : List Ty}, cmpArgsC E ts = true → cmpArgs E ts = true

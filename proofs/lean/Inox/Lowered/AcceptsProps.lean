@@ -48,10 +48,10 @@ theorem ctxAt_foralls {S : LSig} {Δ : Id → Option Ty} {Γ : Id → Option (Ex
     · simp only [bindPs, bindTy] at hU
       simp only [param_ids, forallsCtx, forallCtx]
       split at hU
-      · next hz => cases hU; exact ⟨.Variable x', k, by simp [hz], hk.1⟩
+      · next hz => cases hU; exact ⟨(.Variable x', k), .Variable x', k, by simp [hz], bitsOf_kindAt hk.1, hk.1⟩
       · next hz =>
-        obtain ⟨a, k0, ha, hk0⟩ := ih z U hU
-        exact ⟨a, k0, by simp [hz, ha, hx z a k0 ha x' (by simp)], hk0⟩
+        obtain ⟨⟨a, ka⟩, a', k0, ha, hb, hk0⟩ := ih z U hU
+        exact ⟨(a, ka), a', k0, by simp [hz, ha, hx z a ka ha x' (by simp)], hb, hk0⟩
     · simp only [List.mem_singleton] at hw; subst hw
       simp only [List.mem_cons, not_or] at hy
       simp only [param_ids, forallsCtx, forallCtx] at hz

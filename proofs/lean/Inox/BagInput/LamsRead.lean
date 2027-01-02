@@ -6,6 +6,7 @@ public import Inox.BagInput.UnintTypes
 public import Inox.Joined.LamInstances
 public import Inox.Joined.ProgLamsCheck
 public import Inox.Lams
+public import Inox.Joined.ExactInhab
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -49,6 +50,9 @@ def inputLams (R : InputRead) : List LambdaEntry :=
     Inox.Lams.tysLams (boundTy R) [] (R.vars.map Prod.snd) ++
     Inox.Lams.exprsLams (boundTy R) vars R.query ++ Inox.Lams.exprsLams (boundTy R) vars R.final).map
       fun (ps, b, ctx) => .LambdaEntry ps b (eraseCtx ctx)
+
+/-- The lambdas of the input `R`, with the variables that they may capture. -/
+def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)
 
 /-- The calls in the bodies of the lambdas `Ls`. -/
 def lamCalls (R : InputRead) (Ls : List LambdaEntry) : List (Id × List Ty) :=
@@ -103,26 +107,82 @@ its context and of its body. -/
 def entryTps (R0 : InputRead) (Gi : List Inst) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
   (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
 
-/-- The lambdas of `R` that its certificate lists: those that the oracle of the semantics lists (`progLamsC`)
-and, where quantifiers range over functions or functions take functions, those of `inputLams`. -/
-def certLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
-  (progLamsC R).map lamEntry ++ if (exactFns C).isEmpty then [] else inputLams R
+/-- The lambdas of the functions of `R`, which the oracle of the semantics lists. -/
+def funLamsC (R : InputRead) : List LambdaEntry := (progLamsC R).map lamEntry
+
+/-- The lambdas of `R` that are of none of its functions, where quantifiers range over functions or functions take
+functions: no oracle lists them, but its lambdas are typed. -/
+def moreLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
+  if (exactFns C).isEmpty then [] else
+    (inputLams R).filter fun | .LambdaEntry ps b ctx => !entryIn ps b ctx (funLamsC R)
+
+/-- The lambdas of `R` that its certificate lists. -/
+def certLams (C : Coverage) (R : InputRead) : List LambdaEntry := funLamsC R ++ moreLams C R
 
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
-  let L0 := certLams C R0
-  let Le := certLams C Re
+  let L0 := funLamsC R0
+  let Le := funLamsC Re
+  let M0 := moreLams C R0
+  let Me := Le ++ moreLams C Re
   -- with the functions with type parameters, whose instances `instsFitCheck` types (`genCopyCheck`)
-  let Gi := instsOf R0 (lamCalls R0 L0 ++ (funCalls R0).filter (!·.2.isEmpty))
+  let Gi := instsOf R0 (lamCalls R0 (L0 ++ M0) ++ (funCalls R0).filter (!·.2.isEmpty))
   let Gs := Gi ++ sigInsts (inSigs C R0)
-  let cert ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
+  let cert Le ps b ctx := (lamCertOf C R0 Gs Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩
   { entries := Le
     certs := (L0.filter fun | .LambdaEntry ps b ctx => entryClosed ps b ctx).map fun
-      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert ps b ctx)
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert Le ps b ctx)
     poly := (L0.filter fun | .LambdaEntry ps b ctx => !entryClosed ps b ctx).map fun
-      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert ps b ctx)
+      | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, entryTps R0 Gs ps b ctx, cert Le ps b ctx)
+    more := M0.map fun | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx, cert Me ps b ctx)
     inst := Gi
-    instE := instsOf Re (lamCalls Re Le) }
+    instE := instsOf Re (lamCalls Re Me) }
+
+/-- The certificates of the constant lambdas of the quantifier steps of the input (`Inox.Joined.constLamsOf`), each
+with the encoding of its lambda among those of the encoded input. -/
+def constCerts (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) : List (LambdaEntry × LamCert) :=
+  let Le := LC.entries ++ Inox.Joined.constLamsOf (Re.simps.map Prod.fst)
+  (Inox.Joined.constLamsOf (R0.simps.map Prod.fst)).map fun
+    | .LambdaEntry ps b ctx => (.LambdaEntry ps b ctx,
+        (lamCertOf C R0 (LC.inst ++ sigInsts (inSigs C R0)) Le ps b ctx).getD ⟨[], ps, b, [], false, false⟩)
+
+theorem constCerts_fst (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) :
+    (constCerts C R0 Re LC).map Prod.fst = Inox.Joined.constLamsOf (R0.simps.map Prod.fst) := by
+  simp only [constCerts, List.map_map]
+  conv => rhs; rw [← List.map_id (Inox.Joined.constLamsOf _)]
+  congr 1
+
+/-- Each entry of the input of a certificate with its encoding, those with type parameters too: an entry
+with type parameters is encoded at the substitution `[]`, where its type parameters stay, so that its
+closures that capture values of these type parameters (`GenericV`) encode as those of an entry without. The other
+lambdas of the input are among them. -/
+def LamsCert.allCerts (LC : LamsCert) : List (LambdaEntry × LamCert) :=
+  LC.certs ++ LC.poly.map (fun p => (p.1, p.2.2)) ++ LC.more
+
+/-- The lambdas of the encoded input `Re` whose closures the oracle of the encoding admits, where it admits only
+encodings (`exactFns`): those that encode a lambda of the input. The simplifier may make others of these, as it
+runs after the encoder, which the values of the encoded input need not have. Nothing here reads the
+interpretations of the inputs (`admEntries_interps`). -/
+def admEntries (C : Coverage) (R0 Re : InputRead) : List LamEntry :=
+  if (exactFns C).isEmpty then lamEntries Re else
+    let Cc := (lamsCertOf C { R0 with interps := [] } { Re with interps := [] }).allCerts
+    (lamEntries Re).filter fun e => Cc.any fun c => paramsBeq c.2.ps' e.1 && exprBeq c.2.body' e.2.1
+
+theorem admEntries_interps (C : Coverage) (R0 Re : InputRead) (is js : List Interpretation) :
+    admEntries C { R0 with interps := is } { Re with interps := js } = admEntries C R0 Re := rfl
+
+/-- The encoded input `Re` that says of the uninterpreted functions whose interpretations check the refinements
+of their results (`guardCheck`) that their results are refined at all arguments (`InputRead.refined`), and which
+closures the oracle of the encoding admits, where it doesn't admit all of them (`exactFns`). -/
+def refinedIn (C : Coverage) (R0 Re : InputRead) : InputRead :=
+  { Re with
+    refined := (Re.unintTys.map (·.1)).filter (guardCheck C R0 Re),
+    exact := !(exactFns C).isEmpty || Re.exact, admLams := admEntries C R0 Re }
+
+/-- `refinedIn`, where the oracle of the encoding admits all closures. -/
+theorem refinedIn_of_nil {C : Coverage} (h : exactFns C = []) (R0 Re : InputRead) :
+    refinedIn C R0 Re = { Re with refined := (refinedIn C R0 Re).refined, admLams := (refinedIn C R0 Re).admLams } := by
+  simp [refinedIn, h]
 
 end Inox.BagInput

@@ -38,7 +38,7 @@ structure ChoiceX (O : Oracle) (P : Program) (F : Id → List Ty → Option (Lis
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
-  {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id} {ch : Value → Value}
+  {Rep : Id → List Ty → Value → Prop} {RK : Ty → Ty → Prop} {K : Id → Option Id} {ch : Value → Value}
   {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop}
 
 open Classical in
@@ -46,7 +46,7 @@ open Classical in
 the values. The representations without a shape are lowered as `J` relates them: a representation to
 equal lowered values, and representations of which the equivalence doesn't hold to different ones. -/
 theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : GLaws O Ps Rep)
+    (hRK : KeysKept Ps P RK) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : GLaws O Ps Rep)
     (hch : ChoiceX O Ps F Rep ch)
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
     (hcongr : ∀ c f tps T x y, sort_equality Ps c = some f → RS f tps = some T → Rep f tps x →
@@ -54,8 +54,8 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
     (hJ1 : ∀ f tps x x' x'', RS f tps = none → Rep f tps x → J x x' → J x x'' → Veq O P x' x'' true)
     (hJ2 : ∀ c f tps x y x' y', sort_equality Ps c = some f → RS f tps = none → Rep f tps x →
       Rep f tps y → J x x' → J y y' → ¬ EqvH O Ps f tps x y → Veq O P x' y' false) :
-    KeepsEqX O Ps P F Rep (LowQ Ps K ch RS J) := by
-  have key : ∀ N, KeepsEqXBelow O Ps P F Rep (LowQ Ps K ch RS J) N := by
+    KeepsEqX O Ps P F Rep (LowQ Ps RK K ch RS J) := by
+  have key : ∀ N, KeepsEqXBelow O Ps P F Rep (LowQ Ps RK K ch RS J) N := by
     intro N
     induction N with
     | zero => exact fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _)
@@ -115,7 +115,7 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
           rw [h1] at h2; cases h2
           have sx := hRS _ _ _ _ h1 r1
           have sy := hRS _ _ _ _ h1 r2
-          obtain ⟨r2', a1, a2⟩ := lows_xeq_below hO hL hne hK N ih T x x' y y' zx zy sx sy l1 l2
+          obtain ⟨r2', a1, a2⟩ := lows_xeq_below hO hL hne hRK hK N ih T x x' y y' zx zy sx sy l1 l2
           refine ⟨fun e => ?_, fun hn => ?_⟩
           · subst e
             cases a2.1 (xeq_refl hO hL sx)
@@ -401,7 +401,7 @@ theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 => exact .map ih1 ih2 ih3 i1 hC tx
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 (hB.boolRep h2 h3)
 
@@ -413,7 +413,7 @@ theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
+  | map _ _ _ i1 hC tx ih1 ih2 ih3 => exact .map ih1 ih2 ih3 i1 hC tx
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3.1
 
@@ -466,7 +466,7 @@ end
 
 section
 variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}
-  {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id}
+  {Rep : Id → List Ty → Value → Prop} {RK : Ty → Ty → Prop} {K : Id → Option Id}
   {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop}
 
 /-- Every value of a shape is lowered, where the constructors of the program are, and the
@@ -475,12 +475,14 @@ representations without a shape. The elements of bags and the keys and values of
 theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
     (hK : ∀ c s, ctorSort Ps c = some s → ∃ c', K c = some c')
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
-    (hJ : ∀ f tps x, RS f tps = none → Rep f tps x → ∃ x', J x x') :
+    (hJ : ∀ f tps x, RS f tps = none → Rep f tps x → ∃ x', J x x')
+    (hM : ∀ {kt : Ty} {A B : Shape} {v : Value}, HasX O Ps F Rep (.map kt A B) v →
+      ∀ {a b xs d}, v = .MapV a b xs d → ∃ a', RK a a') :
     ∀ (N : Nat) (T : Shape) (a : Value), sizeOf a < N → HasX O Ps F Rep T a →
-      ∃ a', Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) a a'
+      ∃ a', Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) a a'
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, T, a, sa, ha => by
-    have ih := lowQX_exists hO hL hK hRS hJ N
+    have ih := lowQX_exists hO hL hK hRS hJ hM N
     have hA := ha
     cases ha with
     | base h => exact ⟨_, .base h⟩
@@ -498,14 +500,14 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
       | @bag _ b xs h _ =>
         obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
           (R := fun e (e' : BagEntry) => ∃ x x' n, e = .BagEntry x n ∧ e' = .BagEntry x' n ∧
-            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x')
+            Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) x x')
           fun e he => by
             obtain ⟨x, n⟩ := e
             obtain ⟨x', hx'⟩ := ih S x (Nat.lt_of_lt_of_le (size_bag he) (Nat.le_of_lt_succ sa))
               (hasX_of_hasS (h x n he))
             exact ⟨_, x, x', n, rfl, rfl, hx'⟩
         obtain ⟨qs, hq, hr⟩ : ∃ qs : List ((Value × Value) × Int), bagL qs = xs ∧
-            ∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.1.1 q.1.2 := by
+            ∀ q ∈ qs, Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) q.1.1 q.1.2 := by
           refine ⟨ps.map fun p => match p with
             | (.BagEntry x n, .BagEntry x' _) => ((x, x'), n), ?_, ?_⟩
           · rw [← hps, bagL, List.map_map]
@@ -518,13 +520,14 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
             obtain ⟨p1, p2⟩ := p; cases e1; cases e2; exact l
         subst hq
         exact ⟨_, .bag (b' := b) hr⟩
-    | @map A B _ h0 =>
+    | @map kt0 A B _ h0 =>
       cases h0 with
-      | @map _ _ kt vt xs d hk hv hd ik =>
+      | @map _ _ _ kt vt xs d hk hv hd i1 hC tx =>
+        obtain ⟨kt', hfree⟩ := hM hA rfl
         obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
           (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
-            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x' ∧
-            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) w w')
+            Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) x x' ∧
+            Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) w w')
           fun e he => by
             obtain ⟨x, w⟩ := e
             obtain ⟨x', hx'⟩ := ih A x
@@ -535,8 +538,8 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
         obtain ⟨d', hd'⟩ := ih B d (Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa))
           (hasX_of_hasS hd)
         obtain ⟨qs, hq, h1, h2⟩ : ∃ qs : List ((Value × Value) × (Value × Value)), mapL qs = xs ∧
-            (∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.1.1 q.1.2) ∧
-            ∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.2.1 q.2.2 := by
+            (∀ q ∈ qs, Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) q.1.1 q.1.2) ∧
+            ∀ q ∈ qs, Lows Ps RK K (LowQ Ps RK K (leastX O Ps F Rep) RS J) q.2.1 q.2.2 := by
           refine ⟨ps.map fun p => match p with
             | (.MapEntry x w, .MapEntry x' w') => ((x, x'), (w, w')), ?_, ?_, ?_⟩
           · rw [← hps, mapL, List.map_map]
@@ -549,7 +552,7 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
             obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
             obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
         subst hq
-        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' rfl⟩
+        exact ⟨_, .map (a' := kt') (b' := vt) h1 h2 hd' hfree⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by

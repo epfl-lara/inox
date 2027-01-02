@@ -707,7 +707,7 @@ theorem varAsms {P0 : Program} {G : Ty → Kind → Prop}
 /-- `varOracle` admits the encodings of the functions of the types of `foPosTyCheck`, and these have
 encodings, in environments of the types of elements. -/
 theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
-    (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
     {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys') {S : Sig} {ok : Ty → Prop}
     {K : Kind → Prop} {X : Ty → Kind → Prop} {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} (hY : ∀ b s args k, Y b s args k →
@@ -746,7 +746,7 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     rw [← er] at hg
     rw [had1] at ha1
     rw [← hrel, ← hveq] at hr
-    exact varOracle_adm hO hTW hR hTWF hok hne hg ee ha1 (encOracle_fits.1 hf1) hr hc
+    exact varOracle_adm hO hTW hR hTWF hok hng hne hg ee ha1 (encOracle_fits.1 hf1) hr hc
   · rw [er] at hf1 ee htd ⊢
     rw [had1] at hf1
     obtain ⟨w, f', q, h1, h2, h3⟩ := hf _ _ hg ee f (.inr hf1)
@@ -825,7 +825,7 @@ def ExactAdmits (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List Lambd
 
 /-- `varOracle` admits the encodings of the functions that the input admits at the types of functions of `exactFns`,
 and no others. -/
-theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok) (hng : hasGenUnints R0 = false)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry}
     (hf : FnsForward O C R0 Re Ls) (hx : exactFns C ≠ []) {t : Ty} {k : Kind}
@@ -848,7 +848,7 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
       exact const_rel h⟩) (S := sigOf C) (L := Ls) (t := t) (k := k)
   rw [← hrel, ← hveq]
   unfold varOracle at hfa ⊢
-  rw [ex] at hfa ⊢
+  rw [exactSet_of_nil hng, ex] at hfa ⊢
   exact this hfa
 
 /-- The functions of the encoded program are the encodings of those of the input (`ExactAdmits`), at the types of
@@ -1080,7 +1080,7 @@ theorem dropTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat �
 /-- The values of the types of `foPosTyCheck` have encodings under `varOracle`, in environments of the
 types of elements, and what relates to a value of such a type and is admitted is of the encoded type. -/
 theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -1104,7 +1104,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hcov := tysAt_cover hO1 hT1 hok h hi hc (Q := (sigOf C).quant)
-  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hT S ok K X Y D
+  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hng hne _ hf _ _ _ hTe hT S ok K X Y D
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
@@ -1146,7 +1146,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
 
 /-- The values of the sorts `dataSorts` have encodings under `varOracle`. -/
 theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -1180,7 +1180,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
-  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hcov S ok K X Y D
+  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hng hne _ hf _ _ _ hTe hcov S ok K X Y D
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X Y hY ts u ks k
   generalize varOracle O C R0 Re Ls = O1 at *

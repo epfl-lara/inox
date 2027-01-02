@@ -34,14 +34,21 @@ variable [Inox.Bridge.FunTyping]
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Encoded (IsPrim)
 
+mutual
 /-- The kinds of values that the lowering keeps as they are: the scalars of `PK` but the signed
-bit-vectors, sets and maps of these, and the values of datatypes. -/
+bit-vectors, sets, maps and tuples of these, and the values of datatypes. -/
 def selfK : LK → Bool
   | .int | .bool | .real | .str | .data _ => true
   | .bv s _ => !s
   | .mset _ e => selfK e
   | .mmap _ _ k w => selfK k && selfK w
+  | .tuple ks => selfKs ks
   | _ => false
+/-- `selfK` of each kind. -/
+def selfKs : List LK → Bool
+  | [] => true
+  | k :: ks => selfK k && selfKs ks
+end
 
 /-- The fields `ps` of the values of the instance `i` are of the kinds of their types: neither `i`
 nor the datatypes of the fields are of `Link.rich` (`Link.plainKinds`), or `i` is, and the kinds of
@@ -72,13 +79,24 @@ theorem fieldKind_rich {L : Link} {R : InputRead} {i f : Id} {T : Ty} (hi : L.ri
 
 /-! ## The kinds of the types of the fields that `fieldPair` matches -/
 
-/-- The types whose values are scalars, sets and maps of these, or of datatypes. -/
+/-- The types whose values are scalars, sets and maps of these, tuples of scalars (`scalarTups`), or
+of datatypes. -/
 def eraseSimple : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ | .ADTType _ _ => true
   | .SetType A => eraseSimple A
   | .MapType A B => eraseSimple A && eraseSimple B
+  | .TupleType Ts => scalarTups Ts
   | _ => false
 
+theorem setElemTy_eraseSimple : ∀ {A : Ty}, setElemTy A = true → eraseSimple A = true ∧ erase A = A
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ =>
+    ⟨rfl, rfl⟩
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .RefinementType _ _ _, h => by simp [setElemTy] at h
+
+mutual
 /-- The kind of a type whose erasure is of `eraseSimple` is that of its erasure, where the datatypes are
 named alike at the erasures of their type arguments. -/
 theorem kA_erase {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
@@ -95,11 +113,39 @@ theorem kA_erase {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id
   | .MapType A B, h => by
     simp only [erase, eraseSimple, Bool.and_eq_true] at h ⊢
     simp only [kA, kA_erase hd hn A h.1, kA_erase hd hn B h.2, erase_erase]
+  | .TupleType Ts, h => by
+    simp only [erase, eraseSimple] at h ⊢
+    simp only [kA, kAs_erase hd hn Ts h]
+  | .SigmaType ps U, h => by
+    rw [erase_sigma] at h ⊢
+    simp only [eraseSimple] at h
+    rw [kA_sigma]
+    simp only [kA, kAs_erase hd hn (param_types ps ++ [U]) h]
   | .ADTType s tps, _ => by simp only [erase, kA, hd, hn]
   | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ => rfl
   | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .TupleType _, h | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h => by simp [erase, eraseSimple] at h
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h => by
+    simp [erase, eraseSimple] at h
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals sigma_dec
+/-- `kA_erase` of each type of a tuple of `scalarTups`. -/
+theorem kAs_erase {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
+    {cg : Ty → Option Id} (hd : ∀ s tps, dom s (erase_all tps) = dom s tps)
+    (hn : ∀ s tps, nm s (erase_all tps) = nm s tps) :
+    ∀ Ts : List Ty, scalarTups (erase_all Ts) = true →
+      kAs τ dom nm cg (erase_all Ts) = kAs τ dom nm cg Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [erase_all] at h ⊢
+    obtain ⟨h1, h2⟩ := scalarTups_cons h
+    have hT : eraseSimple (erase T) = true := by
+      rcases h2 with h2 | ⟨As, h3, h4⟩
+      · exact (setElemTy_eraseSimple h2).1
+      · rw [h3]; exact h4
+    simp only [kAs, kA_erase hd hn T hT, kAs_erase hd hn Ts h1]
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals sigma_dec
+end
 
 /-- `kA` goes through refinements. -/
 theorem kA_baseTy {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
@@ -173,14 +219,6 @@ theorem fieldPair_base {F : List FunDef} {M : List (Id × List Ty × Id)} :
     rw [fieldPair_ref_right (by simp) h]
     exact h
 
-theorem setElemTy_eraseSimple : ∀ {A : Ty}, setElemTy A = true → eraseSimple A = true ∧ erase A = A
-  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ =>
-    ⟨rfl, rfl⟩
-  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .TupleType _, h | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h
-  | .RefinementType _ _ _, h => by simp [setElemTy] at h
-
 /-- The types that `fieldPair` matches with types of Logos have erasures of `eraseSimple`. -/
 theorem fieldPair_eraseSimple {F : List FunDef} {M : List (Id × List Ty × Id)} {T T' : Ty}
     (h : fieldPair F M T T' = true) : eraseSimple (erase T) = true := by
@@ -208,6 +246,13 @@ theorem fieldPair_eraseSimple {F : List FunDef} {M : List (Id × List Ty × Id)}
       obtain ⟨h1, h2⟩ := setElemTy_eraseSimple hA
       obtain ⟨h3, h4⟩ := setElemTy_eraseSimple hB
       simp only [erase, eraseSimple, h2, h1, h3, h4, Bool.and_self]
+    | _ => simp [fieldPair] at h
+  | TupleType As =>
+    cases B' with
+    | TupleType As' =>
+      simp only [fieldPair] at h
+      obtain ⟨rfl, hs⟩ := scalarTupPairs_eq _ _ h
+      simp only [erase, eraseSimple, scalarTups_erase _ hs, hs]
     | _ => simp [fieldPair] at h
   | RefinementType y U p => exact absurd rfl (hnr y U p)
   | _ => cases B' <;> simp [fieldPair] at h
@@ -351,7 +396,7 @@ theorem pk_mmap_vk {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option
       fun a ha => ?_, ⟨d, pk_own_vk.mpr ⟨hd, rfl⟩⟩,
       fun a b hab => ⟨b, pk_own_vk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩)
     · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
-    · exact Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩)
+    · exact .inl (Own.vk_tab_mem (K := K) (C := C) (CT := CT) hL (pk_own_vk.mpr ⟨hk a ha, rfl⟩))
 
 /-- A value of a kind of `PK` is of that kind. -/
 theorem has_pk {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
@@ -375,6 +420,45 @@ theorem self_scalar {O : Oracle} (hO : O.Sound) {P : Program} (hTQ : O.TypingWF 
   refine ⟨pk_vk.mpr ⟨h, rfl⟩, has_pk h, fun c tps vs he => ?_⟩
   subst he
   simpa [IsPrim] using pk_isPrim h
+
+/-- A tuple of the query of types of `scalarTups`, of kinds of `selfK`, is lowered from itself at these
+kinds, and is of them. -/
+theorem self_tup {O : Oracle} (hO : O.Sound) {P : Program} (hTQ : O.TypingWF P)
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
+    {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id}
+    {env : Env} : ∀ (As : List Ty) (ks : List LK) (vs : List Value), scalarTups As = true →
+      kAs τ dom nm cg As = some ks → selfKs ks = true →
+      List.Forall₂ (fun v t => O.has_type P env v t = true) vs As →
+      VKs K C ks vs vs CT ∧ Has T Cd (.tuple ks) (.TupleV vs)
+  | [], ks, vs, _, hk, _, hf => by
+    simp only [kAs, Option.some.injEq] at hk
+    subst hk
+    cases hf
+    exact ⟨by simp only [VKs], .tupleNil⟩
+  | A :: As, ks, vs, hsc, hk, hs, hf => by
+    cases hf with
+    | cons hv hvs =>
+    rename_i v vs
+    simp only [kAs] at hk
+    split at hk
+    · next k ks' hka hkas =>
+      cases hk
+      simp only [selfKs, Bool.and_eq_true] at hs
+      obtain ⟨hsc1, hsc2⟩ := scalarTups_cons hsc
+      have ih := self_tup hO hTQ (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) As ks' vs hsc1
+        hkas hs.2 hvs
+      rcases hsc2 with hA | ⟨Bs, rfl, hB⟩
+      · obtain ⟨a, b, -⟩ := self_scalar hO hTQ (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT)
+          hA hv hka hs.1
+        exact ⟨⟨a, ih.1⟩, .tupleCons b ih.2⟩
+      · simp only [kA, Option.map_eq_some_iff] at hka
+        obtain ⟨ks2, hks2, rfl⟩ := hka
+        obtain ⟨ws, rfl, hws⟩ := (Inox.Lowered.has_type_tuple hO hTQ).1 hv
+        have hs1 : selfKs ks2 = true := by simpa only [selfK] using hs.1
+        obtain ⟨a, b⟩ := self_tup hO hTQ (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) Bs ks2 ws hB
+          hks2 hs1 hws
+        exact ⟨⟨by simpa only [VK] using a, ih.1⟩, .tupleCons b ih.2⟩
+    · cases hk
 
 /-- A value of the query of a type that `fieldPair` matches with a type `B` of the input other than a
 datatype or a refinement, of a kind of `B` of `selfK`, is lowered from itself at this kind, and is of
@@ -456,9 +540,21 @@ theorem self_pair {O : Oracle} (hO : O.Sound) {P Ps : Program} (hTQ : O.TypingWF
     cases T' <;> simp [fieldPair] at hp
     obtain ⟨rfl, rfl⟩ := hp
     exact self_scalar hO hTQ rfl hv hk hs
+  | .TupleType As, T', env, v, hp, _, _, hv, k, hk, hs => by
+    cases T' with
+    | TupleType As' =>
+      simp only [fieldPair] at hp
+      obtain ⟨rfl, hsc⟩ := scalarTupPairs_eq _ _ hp
+      simp only [kA, Option.map_eq_some_iff] at hk
+      obtain ⟨ks, hks, rfl⟩ := hk
+      obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTQ).1 hv
+      obtain ⟨h1, h2⟩ := self_tup hO hTQ (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) As ks vs hsc
+        hks (by simpa only [selfK] using hs) hvs
+      exact ⟨by simpa only [VK] using h1, h2, by simp⟩
+    | _ => simp [fieldPair] at hp
   | .UnitType, T', _, _, hp, _, _, _, _, _, _ | .CharType, T', _, _, hp, _, _, _, _, _, _
   | .FPType _ _, T', _, _, hp, _, _, _, _, _, _ | .RoundingModeType, T', _, _, hp, _, _, _, _, _, _
-  | .TypeParameter _, T', _, _, hp, _, _, _, _, _, _ | .TupleType _, T', _, _, hp, _, _, _, _, _, _
+  | .TypeParameter _, T', _, _, hp, _, _, _, _, _, _
   | .BagType _, T', _, _, hp, _, _, _, _, _, _ | .FunctionType _ _, T', _, _, hp, _, _, _, _, _, _
   | .PropType, T', _, _, hp, _, _, _, _, _, _ | .PiType _ _, T', _, _, hp, _, _, _, _, _, _
   | .SigmaType _ _, T', _, _, hp, _, _, _, _, _, _ => by

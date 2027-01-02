@@ -24,18 +24,18 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Quotient (HasQuotients NoFn cmpSorts detB detBs inList allCtors fieldTysB ctorSort)
 
-/-- What says that `b` fails. -/
-def notE (b : Expr) : Expr := if onlyBool b then .Not b else .PropNot b
+/-- What says that `b` fails: a Boolean where `bo` and `b` is one. -/
+def notE (bo : Bool) (b : Expr) : Expr := if bo && onlyBool b then .Not b else .PropNot b
 
-/-- What says that all of `qs` hold. -/
-def allE (qs : List Expr) : Expr := if qs.all onlyBool then .And qs else .PropAnd qs
+/-- What says that all of `qs` hold: a Boolean where `bo` and they are. -/
+def allE (bo : Bool) (qs : List Expr) : Expr := if bo && qs.all onlyBool then .And qs else .PropAnd qs
 
 /-- The constraint `q` with what says that the body of the quantifier `t` fails, for its conjuncts that say
-that `t` does, `n` deep. -/
-def openNeg (t : Expr) : Nat → Expr → Expr
+that `t` does, `n` deep: as Booleans where they are and `bo`, and else as propositions. -/
+def openNeg (bo : Bool) (t : Expr) : Nat → Expr → Expr
   | 0, q => q
-  | n + 1, .PropAnd qs => allE (qs.map (openNeg t n))
-  | _ + 1, .PropNot (.Forall ps b) => if exprEq 1000 (.Forall ps b) t then notE b else .PropNot (.Forall ps b)
+  | n + 1, .PropAnd qs => allE bo (qs.map (openNeg bo t n))
+  | _ + 1, .PropNot (.Forall ps b) => if exprEq 1000 (.Forall ps b) t then notE bo b else .PropNot (.Forall ps b)
   | _ + 1, q => q
 
 /-- The values of the type `T` hold no function: the instances of sorts that it reaches have fields of
@@ -48,37 +48,39 @@ def fnFreeB (P : Program) (T : Ty) : Bool :=
 
 /-- The variables of the parameters `ps` can be ones of the input `R`: they are none of its variables, nor in
 its constraints and in the types of its variables, and their types are ones that don't mention others, of values
-without functions. -/
-def negOk [ByResults] (R : InputRead) (ps : List Param) : Bool :=
-  !ps.isEmpty && (param_types ps).all (fun T => inTy R.program T && fnFreeB R.program T) &&
+without functions where `nf`. -/
+def negOk [ByResults] (nf : Bool) (R : InputRead) (ps : List Param) : Bool :=
+  !ps.isEmpty && (param_types ps).all (fun T => inTy R.program T && (!nf || fnFreeB R.program T)) &&
     (param_ids ps).all fun w => !(R.vars.map Prod.fst).contains w && (R.funTys.lookup w).isNone &&
       R.query.all (fun q => !occurs_free w q) && R.vars.all fun p => !occurs_free_type w (R.tyOf p.1 p.2)
 
-/-- The input `R` with the variables of the first quantifier that its constraints negate. -/
-def InputRead.openFirst [ByResults] (R : InputRead) : Option InputRead :=
+/-- The input `R` with the variables of the first quantifier that its constraints negate, of values without functions
+where `nf`. -/
+def InputRead.openFirst [ByResults] (nf : Bool) (R : InputRead) : Option InputRead :=
   (R.query.flatMap (conjNegs 100)).findSome? fun t => match t with
-    | .Forall ps b => if negOk R ps then
+    | .Forall ps b => if negOk nf R ps then
         some { R.addVars (param_ids ps) (param_types ps) with
-          query := R.query.map (openNeg (.Forall ps b) 100) } else none
+          query := R.query.map (openNeg nf (.Forall ps b) 100) } else none
     | _ => none
 
 /-- `InputRead.openFirst`, at most `n` times. -/
-def InputRead.openAll [ByResults] : Nat → InputRead → InputRead
+def InputRead.openAll [ByResults] (nf : Bool) : Nat → InputRead → InputRead
   | 0, R => R
-  | n + 1, R => match R.openFirst with
-    | some R' => R'.openAll n
+  | n + 1, R => match R.openFirst nf with
+    | some R' => R'.openAll nf n
     | none => R
 
 /-- The input `R` after its simplifications, with the variables of the quantifiers that its constraints
 negate among its own. -/
 def InputRead.negated [ByResults] (R : InputRead) : InputRead :=
-  InputRead.openAll 100 { R with query := R.final, simps := [] }
+  InputRead.openAll true 100 { R with query := R.final, simps := [] }
 
 /-- The input `R` has constraints that negate quantifiers whose variables can be its own, and the input that has
 these has no other function values. The types of its variables are ones whose constraints are lowered after
 their simplifications (`final_of_solution`). -/
 def negCheck [ByResults] (R : InputRead) : Bool :=
   R.negated.vars.length != R.vars.length && R.funTysOk && (!R.negated.hasFns || R.hasFns) &&
+    (!R.negated.cmpVars (cmpSorts R.program) || R.cmpVars (cmpSorts R.program)) &&
     R.vars.all (fun p => isFoTy p.2 || isFunArrow p.2 && !R.loose p.2) && cmpSortsB R.program &&
     (Inox.Quotient.ctors R.program).any fun k => (sort_equality R.program (Inox.Quotient.ctorId k)).isSome
 
@@ -127,27 +129,29 @@ theorem params_closed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
 /-! ## The constraints -/
 
 section
-variable {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
+variable {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {bo : Bool}
 
 theorem notE_true {b : Expr} (h : ftruth G O P m env b = .Ok false) :
-    ftruth G O P m env (notE b) = .Ok true := by
+    ftruth G O P m env (notE bo b) = .Ok true := by
   unfold notE
   split
   · next hb =>
-    have := Inox.FMono.ftruth_bool h fun v hv => onlyBool_ok hb hv
+    rw [Bool.and_eq_true] at hb
+    have := Inox.FMono.ftruth_bool h fun v hv => onlyBool_ok hb.2 hv
     refine Inox.FMono.ftruth_of_bool ?_
     rw [fevalA]; simp [feval_boolA, this]
   · rw [ftruthA, h]; rfl
 
 theorem allE_true {qs : List Expr} (h : ∀ q ∈ qs, ftruth G O P m env q = .Ok true) :
-    ftruth G O P m env (allE qs) = .Ok true := by
+    ftruth G O P m env (allE bo qs) = .Ok true := by
   unfold allE
   split
   · next hb =>
+    rw [Bool.and_eq_true] at hb
     refine Inox.FMono.ftruth_of_bool ?_
     rw [fevalA]
     exact feval_and_all fun q hq => Inox.FMono.ftruth_bool (h q hq) fun v hv =>
-      onlyBool_ok (List.all_eq_true.mp hb q hq) hv
+      onlyBool_ok (List.all_eq_true.mp hb.2 q hq) hv
   · rw [ftruthA]
     clear * - h
     induction qs with
@@ -158,7 +162,7 @@ theorem allE_true {qs : List Expr} (h : ∀ q ∈ qs, ftruth G O P m env q = .Ok
 
 theorem openNeg_true {ps : List Param} {b : Expr} (hb : ftruth G O P m env b = .Ok false) :
     ∀ {n : Nat} {q : Expr}, ftruth G O P m env q = .Ok true →
-      ftruth G O P m env (openNeg (.Forall ps b) n q) = .Ok true
+      ftruth G O P m env (openNeg bo (.Forall ps b) n q) = .Ok true
   | 0, _, h => h
   | n + 1, q, h => by
     unfold openNeg
@@ -182,11 +186,11 @@ end
 /-! ## The solutions -/
 
 /-- A solution of the input extends to one of the input with the variables of a quantifier that its
-constraints negate, whose values hold no function. -/
-theorem inputSolution_openFirst [ByResults] {O : Oracle} (hO : O.Sound) {R R' : InputRead}
+constraints negate, whose values hold no function where `nf`. -/
+theorem inputSolution_openFirst [ByResults] {O : Oracle} (hO : O.Sound) {nf : Bool} {R R' : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
-    (h : R.openFirst = some R') {vs : List Value} (hsol : InputSolution O R vs) :
-    R'.program = R.program ∧ ∃ xs, InputSolution O R' (vs ++ xs) ∧ ∀ x ∈ xs, NoFn x := by
+    (h : R.openFirst nf = some R') {vs : List Value} (hsol : InputSolution O R vs) :
+    R'.program = R.program ∧ ∃ xs, InputSolution O R' (vs ++ xs) ∧ (nf = true → ∀ x ∈ xs, NoFn x) := by
   unfold InputRead.openFirst at h
   obtain ⟨t, ht, h⟩ := List.exists_of_findSome?_eq_some h
   split at h
@@ -245,15 +249,15 @@ theorem inputSolution_openFirst [ByResults] {O : Oracle} (hO : O.Sound) {R R' : 
     refine ⟨max n m1, openNeg_true ?_ ?_⟩
     · exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_right n m1) _ _).ok hbf
     · exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n m1) _ _).ok hn
-  · intro x hx
+  · intro hnf x hx
     have := (Inox.Lowered.have_types_iff hO hTW).1 hxs
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hx
     have hi' : i < (param_types ps).length := this.length_eq ▸ hi
     have hT := hTs _ (List.getElem_mem hi')
-    exact fnFreeB_ok hTW hO hT.2 (inTy_erase hT.1) (List.forall₂_iff_get.mp this |>.2 i hi hi')
+    exact fnFreeB_ok hTW hO (by simpa [hnf] using hT.2) (inTy_erase hT.1) (List.forall₂_iff_get.mp this |>.2 i hi hi')
 
 /-- The variables of a quantifier that a constraint negates change only the variables and the constraints. -/
-theorem openFirst_shape [ByResults] {R R' : InputRead} (h : R.openFirst = some R') :
+theorem openFirst_shape [ByResults] {nf : Bool} {R R' : InputRead} (h : R.openFirst nf = some R') :
     ∃ qs vars, R' = { R with query := qs, vars := vars } := by
   unfold InputRead.openFirst at h
   obtain ⟨t, -, h⟩ := List.exists_of_findSome?_eq_some h
@@ -263,10 +267,10 @@ theorem openFirst_shape [ByResults] {R R' : InputRead} (h : R.openFirst = some R
     · cases h
   · cases h
 
-theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) : ∀ {n : Nat} {R : InputRead}
+theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) {nf : Bool} : ∀ {n : Nat} {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
     ∀ {vs : List Value}, InputSolution O R vs →
-    (R.openAll n).program = R.program ∧ ∃ xs, InputSolution O (R.openAll n) (vs ++ xs) ∧ ∀ x ∈ xs, NoFn x
+    (R.openAll nf n).program = R.program ∧ ∃ xs, InputSolution O (R.openAll nf n) (vs ++ xs) ∧ (nf = true → ∀ x ∈ xs, NoFn x)
   | 0, _, _, _, _, _, _, h => ⟨rfl, [], by simpa [InputRead.openAll] using h, by simp⟩
   | n + 1, R, hK, hI, hTW, hR, vs, h => by
     unfold InputRead.openAll
@@ -276,15 +280,15 @@ theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) : ∀ {n :
       have : KeepsAdmitted O R'.program := hP ▸ hK
       have : InterpsOk O R' := by
         obtain ⟨qs, vars, rfl⟩ := openFirst_shape hR'
-        exact ⟨hI.typed, hI.fit⟩
+        exact ⟨hI.typed, hI.fit, hI.noOpaque, hI.lams, hI.consts⟩
       obtain ⟨hP', ys, hy, hm⟩ := inputSolution_openAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
-      refine ⟨hP'.trans hP, xs ++ ys, by rwa [← List.append_assoc], fun x h => ?_⟩
-      exact (List.mem_append.mp h).elim (hn x) (hm x)
+      refine ⟨hP'.trans hP, xs ++ ys, by rwa [← List.append_assoc], fun hnf x h => ?_⟩
+      exact (List.mem_append.mp h).elim (hn hnf x) (hm hnf x)
     · exact ⟨rfl, [], by simpa using h, by simp⟩
 
 /-- The variables of quantifiers that the constraints negate change only the variables and the constraints. -/
-theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
-    ∃ qs vars, R.openAll n = { R with query := qs, vars := vars }
+theorem openAll_shape [ByResults] {nf : Bool} : ∀ (n : Nat) (R : InputRead),
+    ∃ qs vars, R.openAll nf n = { R with query := qs, vars := vars }
   | 0, R => ⟨R.query, R.vars, rfl⟩
   | n + 1, R => by
     unfold InputRead.openAll
@@ -300,11 +304,11 @@ variables of the quantifiers that its constraints negate. -/
 theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : negCheck R = true) {C : List (Id × Ty) → List Param → Expr → List Ty → Ty → Prop}
-    (hA : HasQuotients R.program → R.QuotientsOk O C) {vs : List Value}
+    {pc : Bool} (hA : HasQuotients R.program → R.QuotientsOk O C pc) {vs : List Value}
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
     R.negated.program = R.program ∧ ∃ vs', InputSolution O R.negated vs' ∧ ∀ v ∈ vs', R.negated.Congruent O v := by
   simp only [negCheck, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨-, hft⟩, hfn⟩, hvT⟩, hcmp⟩, hq⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨-, hft⟩, hfn⟩, hcv⟩, hvT⟩, hcmp⟩, hq⟩ := h
   have hHQ : HasQuotients R.program := by
     obtain ⟨k, -, h⟩ := List.any_eq_true.mp hq
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
@@ -317,15 +321,18 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.E
       exact h) (hA hHQ).quots.choose_spec.2) hsol
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
   have : InterpsOk O { R with query := R.final, simps := [] } :=
-    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
-  obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openAll hO (n := 100)
+    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R), InterpsOk.noOpaque (R := R),
+      InterpsOk.lams (R := R), fun _ _ _ _ h => nomatch h⟩
+  obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openAll hO (nf := true) (n := 100)
     (R := { R with query := R.final, simps := [] }) hTW hR ⟨hsol.1, bs, hbs, hfin⟩
   refine ⟨hP, _, hx, fun v hv f hf hF => ?_⟩
   have hP : R.negated.program = R.program := hP
   rw [hP]
   rcases List.mem_append.mp hv with hv | hv
-  · exact hC hHQ v hv f hf (hfn.resolve_left (by rw [hF]; decide))
-  · exact (noFn_holds hf (hn v hv)).elim
+  · have h := hC hHQ v hv f hf (hfn.resolve_left
+      (by rw [show R.negated.hasFns = true from hF]; decide))
+    exact ⟨h.1, fun hc => h.2 (hcv.resolve_left (by rw [hc]; decide))⟩
+  · exact (noFn_holds hf (hn rfl v hv)).elim
 
 /-! ## The kinds of the functions and the interpretations
 
@@ -335,13 +342,13 @@ uninterpreted functions. -/
 section
 variable [ByResults]
 
-theorem openAll_comm {f : InputRead → InputRead} (hq : ∀ R, (f R).query = R.query)
-    (hn : ∀ R ps, negOk (f R) ps = negOk R ps) (hs : ∀ R ws Ts qs,
+theorem openAll_comm {nf : Bool} {f : InputRead → InputRead} (hq : ∀ R, (f R).query = R.query)
+    (hn : ∀ R ps, negOk nf (f R) ps = negOk nf R ps) (hs : ∀ R ws Ts qs,
       ({ (f R).addVars ws Ts with query := qs } : InputRead) = f { R.addVars ws Ts with query := qs }) :
-    ∀ (n : Nat) (R : InputRead), (f R).openAll n = f (R.openAll n)
+    ∀ (n : Nat) (R : InputRead), (f R).openAll nf n = f (R.openAll nf n)
   | 0, _ => rfl
   | n + 1, R => by
-    have h : (f R).openFirst = R.openFirst.map f := by
+    have h : (f R).openFirst nf = (R.openFirst nf).map f := by
       unfold InputRead.openFirst
       rw [hq]
       induction R.query.flatMap (conjNegs 100) with
@@ -351,7 +358,7 @@ theorem openAll_comm {f : InputRead → InputRead} (hq : ∀ R, (f R).query = R.
         cases t with
         | Forall ps b =>
           have h := hn R ps
-          cases hc : negOk R ps with
+          cases hc : negOk nf R ps with
           | false =>
             rw [hc] at h
             simp only [h, hc, Bool.false_eq_true, ite_false]
@@ -361,7 +368,7 @@ theorem openAll_comm {f : InputRead → InputRead} (hq : ∀ R, (f R).query = R.
             simp only [h, hc, ite_true, hs, Option.map_some]
         | _ => exact ih
     simp only [InputRead.openAll, h]
-    cases R.openFirst with
+    cases R.openFirst nf with
     | none => rfl
     | some R' => exact openAll_comm hq hn hs n R'
 
@@ -403,34 +410,34 @@ theorem negCheck_kinds (R : InputRead) (sigs : List (Id × List LK × LK)) (rd :
   simp only [negated_kinds, compOk_kinds]
   rfl
 
-theorem negated_refined (R : InputRead) (l : List Id) :
-    ({ R with refined := l } : InputRead).negated = { R.negated with refined := l } :=
-  openAll_comm (f := fun R => { R with refined := l }) (fun _ => rfl) (fun _ _ => rfl)
+theorem negated_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ({ R with refined := l, admLams := a } : InputRead).negated = { R.negated with refined := l, admLams := a } :=
+  openAll_comm (f := fun R => { R with refined := l, admLams := a }) (fun _ => rfl) (fun _ _ => rfl)
     (fun _ _ _ _ => rfl) 100 { R with query := R.final, simps := [] }
 
 omit [ByResults] in
 mutual
-theorem compOk_refined (R : InputRead) (l : List Id) :
-    ∀ T : Ty, InputRead.compOk { R with refined := l } T = R.compOk T
-  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_refined R l T]
-  | .SigmaType ps U => by simp only [InputRead.compOk, compsOk_refined R l ps, compOk_refined R l U]
-  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_refined R l Ts]
+theorem compOk_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ T : Ty, InputRead.compOk { R with refined := l, admLams := a } T = R.compOk T
+  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_refined R l a T]
+  | .SigmaType ps U => by simp only [InputRead.compOk, compsOk_refined R l a ps, compOk_refined R l a U]
+  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_refined R l a Ts]
   | .FunctionType _ _ | .PiType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
   | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _
   | .BagType _ | .MapType _ _ | .ADTType _ _ | .PropType => by simp only [InputRead.compOk]; rfl
-theorem compsOk_refined (R : InputRead) (l : List Id) :
-    ∀ ps : List Param, InputRead.compsOk { R with refined := l } ps = R.compsOk ps
+theorem compsOk_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ ps : List Param, InputRead.compsOk { R with refined := l, admLams := a } ps = R.compsOk ps
   | [] => rfl
   | .Param _ T :: ps => by
-    simp only [InputRead.compsOk, compOk_refined R l T, compsOk_refined R l ps]
-theorem compOkAll_refined (R : InputRead) (l : List Id) :
-    ∀ Ts : List Ty, InputRead.compOkAll { R with refined := l } Ts = R.compOkAll Ts
+    simp only [InputRead.compsOk, compOk_refined R l a T, compsOk_refined R l a ps]
+theorem compOkAll_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    ∀ Ts : List Ty, InputRead.compOkAll { R with refined := l, admLams := a } Ts = R.compOkAll Ts
   | [] => rfl
-  | T :: Ts => by simp only [InputRead.compOkAll, compOk_refined R l T, compOkAll_refined R l Ts]
+  | T :: Ts => by simp only [InputRead.compOkAll, compOk_refined R l a T, compOkAll_refined R l a Ts]
 end
 
-theorem negCheck_refined (R : InputRead) (l : List Id) :
-    negCheck { R with refined := l } = negCheck R := by
+theorem negCheck_refined (R : InputRead) (l : List Id) (a : List (List Param × Expr × List Param)) :
+    negCheck { R with refined := l, admLams := a } = negCheck R := by
   unfold negCheck InputRead.funTysOk
   simp only [negated_refined, compOk_refined]
   rfl

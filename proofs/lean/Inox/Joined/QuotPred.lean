@@ -66,7 +66,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -129,7 +129,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -207,7 +207,7 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 local notation "PP" => Program.Program fs cs ss is eqs ft
 
 /-- A held Boolean expression holds or fails on any two graphs alike. -/
-theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
+theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
     {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : Inox.FMono.propForm e = false ∧ leafB e = true ∧ heldE Q B e = true)
@@ -225,7 +225,7 @@ theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs 
 
 /-- A held proposition evaluates alike on any two graphs: to itself where it is a proposition, and as
 a held expression otherwise (`held_graph_eq`). -/
-theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
+theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
     {A A' : Asm} {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {e : Expr} (he : heldTP Q B e = true) {fuel : Int} {env : Env} :
@@ -241,7 +241,7 @@ functions of `B`, where `B` holds the functions that its functions call. The qua
 same truth on both, as their instances do, and these get stuck on both alike, which matters where the
 functions are partial. -/
 theorem ftruth_graphs (hO : O.Sound) (hB : heldFuns Q fs B = true)
-    (hI : CtorsHeld Q B cs ss) :
+    (hI : CtorsHeld Q B fs cs ss) :
     ∀ e, heldTP Q B e = true → ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
       (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
       ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env e = .Ok r →
@@ -368,7 +368,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)

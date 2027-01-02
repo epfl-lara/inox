@@ -26,7 +26,7 @@ def selGuards (k : Id → Option Id) : Nat → Expr → List Expr
     | .ADTSelector a f => selGuards k n a ++ match k f with
       | some c => [.IsConstructor a c]
       | none => []
-    | .TupleSelect a _ => selGuards k n a
+    | .TupleSelect a _ | .Let _ a _ => selGuards k n a
     | .Application f es => selGuards k n f ++ es.flatMap (selGuards k n)
     | .FunctionInvocation _ _ es => es.flatMap (selGuards k n)
     | _ => []

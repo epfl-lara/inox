@@ -256,7 +256,7 @@ theorem cloK_scalar {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} 
 variable [FunTyping] [ByResults]
 
 /-- `csame_adt` of a sort whose equality, if it has one of its own, evaluates on the fields. -/
-theorem csame_adt_ev {O : Oracle} {P : Program} {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+theorem csame_adt_ev {O : Oracle} {P : Program} [EvalAdmits (.admitted O P) P] {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
     (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hp : ByResults.on → perTy P (.ADTType s tps) = true)
     {xs ys : List Value} (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
     CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by

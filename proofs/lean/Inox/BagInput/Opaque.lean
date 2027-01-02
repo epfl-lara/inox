@@ -24,7 +24,7 @@ open Inox.Semantics Inox.Bags Inox.Joined Inox.Equivalent
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
-  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {G : List (Ty × Kind)}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {G : Set (Ty × Kind)}
   {L : List LambdaEntry}
 
 /-- Every closure is opaque at the types of functions where the oracle of the encoded program admits only

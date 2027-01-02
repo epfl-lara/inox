@@ -523,11 +523,31 @@ def valOf (m : LitMap) (t : SmtTerm) : Option Bool :=
     | .Boolean b => some b
     | _ => Refute.decided t
 
+/-- The value of the tester `t` of a constructor applied to a constructor, or to a field of one, whatever
+the sorts of the fields, which `Refute.decided` computes; `other` is that of another term. -/
+def testerU (t : SmtTerm) (other : Unit → Option Bool) : Option Bool :=
+  match t with
+  | .Apply (.DtTester s d i) x =>
+    (ctorHead (selU x)).map fun (s', d', j) => decide (SmtTerm.DtCons s' d' j = .DtCons s d i)
+  | _ => other ()
+
+/-- `valOf` with the values of testers that `testerU` gives. -/
+def valOfU (m : LitMap) (t : SmtTerm) : Option Bool :=
+  match m[t]? with
+  | some b => some b
+  | none => testerU t fun _ => valOf m t
+
+/-- Whether `t` has the other value than `b` once it is reduced (`isOther`), with the values of testers
+that `testerU` gives. -/
+def isOtherU (t : SmtTerm) (b : Bool) : Bool :=
+  testerU t (fun _ => if isOther (red [] t) b then some !b else none) == some !b
+
 /-- The atoms of `T` without a value in `V`, with those that they have by the rules of `ρ` and the
-literals of `m`. -/
-def congAdds (T : Refute.Nodes) (V : Refute.Vals) (ρ : TermMap) (m : LitMap) : List (Nat × Bool) :=
+literals of `m`, which `val` gives. -/
+def congAdds (val : LitMap → SmtTerm → Option Bool) (T : Refute.Nodes) (V : Refute.Vals) (ρ : TermMap)
+    (m : LitMap) : List (Nat × Bool) :=
   (List.range T.size).filterMap fun i => match (T[i]?).map Refute.Node.kind, Refute.valAt V i with
-    | some .atom, none => (valOf m (congN ρ (Refute.termAt T i))).map fun b => (i, b)
+    | some .atom, none => (val m (congN ρ (Refute.termAt T i))).map fun b => (i, b)
     | _, _ => none
 
 /-- `s` with the values that the rules of the nodes give, read from the last to the first and back. -/
@@ -537,8 +557,10 @@ def visitAll (T : Refute.Nodes) (s : Refute.PState) : Refute.PState :=
 
 /-- The values that `V` gives the nodes of `T` can't all hold: by congruence, two atoms say opposite
 things, or one of them reduces to the other value, or so it is with the values that the atoms without
-one then have and those that they give the other nodes, up to `n` times over. -/
-def congClash (T : Refute.Nodes) : Nat → Refute.Vals → Bool
+one then have and those that they give the other nodes, up to `n` times over. `val` gives the values of atoms
+(`valOf`), and `other` tells the atoms that reduce to the other value. -/
+def congClashBy (val : LitMap → SmtTerm → Option Bool) (other : SmtTerm → Bool → Bool)
+    (T : Refute.Nodes) : Nat → Refute.Vals → Bool
   | 0, _ => false
   | n + 1, V =>
     let A := Refute.atomLits T V
@@ -546,11 +568,16 @@ def congClash (T : Refute.Nodes) : Nat → Refute.Vals → Bool
     !ρ.isEmpty &&
       let B := A.map fun p => (congN ρ p.1, p.2)
       let m := litMap B
-      (B.any fun p => m[p.1]? == some !p.2 || isOther (red [] p.1) p.2) ||
-        let l := congAdds T V ρ m
+      (B.any fun p => m[p.1]? == some !p.2 || other p.1 p.2) ||
+        let l := congAdds val T V ρ m
         !l.isEmpty &&
           let s := visitAll T (Refute.PState.assignAll ⟨V, [], false⟩ l)
-          s.bad || congClash T n s.V
+          s.bad || congClashBy val other T n s.V
+
+/-- `congClashBy` with the values that terms have. Most values of a search don't contradict one another, which shows
+without reading the sorts of the fields of constructions (`testerU`), which a tester needs to have its value. -/
+def congClash (T : Refute.Nodes) (n : Nat) (V : Refute.Vals) : Bool :=
+  congClashBy valOfU isOtherU T n V && congClashBy valOf (fun t b => isOther (red [] t) b) T n V
 
 /-! ### `redDefs`, once for each subterm
 
@@ -1213,10 +1240,10 @@ theorem valOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       simp only [__smtx_model_eval]
     · exact Refute.decided_sound hty hwf h
 
-/-- No model has the values of the nodes that `congClash` accepts. -/
-theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
+/-- No model has the values of the nodes that `congClashBy` accepts, by the values that terms have. -/
+theorem congClashBy_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
     (hT : Refute.Wf T) : ∀ (n : Nat) {V : Refute.Vals}, Refute.SoundV M T V →
-      congClash T n V = true → False
+      congClashBy valOf (fun t b => isOther (red [] t) b) T n V = true → False
   | 0, _, _, h => by cases h
   | n + 1, V, hV, h => by
     have hA := Refute.atomLits_sound hV
@@ -1227,7 +1254,7 @@ theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
       obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
       rw [eval_congN hρ]
       exact hA q0 hq0
-    simp only [congClash, Bool.and_eq_true, List.any_eq_true, Bool.or_eq_true,
+    simp only [congClashBy, Bool.and_eq_true, List.any_eq_true, Bool.or_eq_true,
       beq_iff_eq] at h
     obtain ⟨-, ⟨p, hp, he⟩ | ⟨-, h⟩⟩ := h
     · have h1 := hB p hp
@@ -1241,7 +1268,7 @@ theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
         simp at h2
     · have hs := Refute.visits_sound hty hwf hT
         ((List.range T.size).reverse ++ List.range T.size ++ (List.range T.size).reverse)
-        (Refute.assignAll_sound (congAdds T V (congRules (Refute.atomLits T V) 8 ∅) (litMap _))
+        (Refute.assignAll_sound (congAdds valOf T V (congRules (Refute.atomLits T V) 8 ∅) (litMap _))
           (s := ⟨V, [], false⟩) ⟨hV, rfl⟩ fun p hp => by
             simp only [congAdds, List.mem_filterMap] at hp
             obtain ⟨i, -, hi⟩ := hp
@@ -1255,7 +1282,13 @@ theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
         unfold visitAll at h
         rw [h] at this
         cases this
-      · exact congClash_false hty hwf hT n hs.1 h
+      · exact congClashBy_false hty hwf hT n hs.1 h
+
+/-- No model has the values of the nodes that `congClash` accepts. -/
+theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
+    (hT : Refute.Wf T) (n : Nat) {V : Refute.Vals} (hV : Refute.SoundV M T V) (h : congClash T n V = true) :
+    False :=
+  congClashBy_false hty hwf hT n hV (Bool.and_eq_true_iff.mp h).2
 
 /-- A table that gives terms others that have their values in `M`. -/
 def RootsSound (M : SmtModel) (R : RootTab) : Prop :=

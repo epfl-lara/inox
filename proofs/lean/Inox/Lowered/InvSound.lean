@@ -106,10 +106,13 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   call h := by simp [LSig.invB] at h
   own := hSO
   abs _ _ _ _ _ h := by simp [LSig.invB] at h
+  part _ _ _ _ _ h := by simp [LSig.invB] at h
+  partOk _ _ _ _ _ h := by simp [LSig.invB] at h
   read _ _ _ _ h := by simp [LSig.invB] at h
   selRead _ _ _ _ h := by simp [LSig.invB] at h
   qty := qtysOk_none fun _ => rfl
   uconst := uconstsOk_none fun _ _ => rfl
+  invP := invPOk_none fun _ => rfl
 
 /-- The lowering of `S.invB` is sound in `Cd.upTo`: `lowers_eval` and `lowers_stuck` there, where its
 functions have bodies that it lowers (`hF`), which the graph `Gs` doesn't answer and the graph `G`
@@ -132,7 +135,7 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
   have hC' := ctors_invB hC
   have hSrc' : Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := source_invB hO hC hSV hSO hR hq hIF hcoll
   have hG' : ∀ f o g ks k, S.invB.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.invB.kinds (Cd.upTo S.kinds S.quots) S.invB.cmap C CT f o g ks k :=
+      G g = none ∨ AnsCall S.invB.isPartial Gs G O Ps S.invB.kinds (Cd.upTo S.kinds S.quots) S.invB.cmap C CT f o g ks k :=
     fun f o g ks k h _ => .inl (hG f o g ks k h)
   have hApp : ∀ g ks k, S.invB.apps g = some (ks, k) → ∀ w, (Cd.upTo S.kinds S.quots) g w →
       ∀ j B, codesAt CT g C j = some B → B w →

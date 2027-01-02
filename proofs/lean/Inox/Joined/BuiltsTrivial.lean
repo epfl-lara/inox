@@ -1359,24 +1359,33 @@ theorem builtsTrivB_interps (R : InputRead) (is : List Interpretation) :
   exact builtsOkB_congr (isRepB_interps (is := is) (is' := R.interps))
     (readB_interps (is := is) (is' := R.interps)) rfl rfl _
 
+/-- The functions that meet `funTrivB` have no results of datatypes, so that `PieceOf` holds of their bodies alone. -/
+theorem piece_of_ok {P : Program} {S : List Id} (hS : builtsOkB P S = true) {f g : Id} (hf : f ∈ S)
+    {tparams params : List Id} {pts : List Ty} {ret : Ty} {body body0 body1 : Expr}
+    (hl : lookup_fun (Inox.Quotient.funs P) f = .Ok (.FunDef g tparams params pts ret body))
+    {pc : Bool} (h : PieceOf pc ret body0 body1) : body1 = body0 := by
+  rcases h with h | ⟨-, -, s, tps, rfl⟩
+  · exact h
+  · obtain ⟨-, _, _, _, _, _, _, k, hl', -, -, htk, -⟩ := funTrivB_spec (List.all_eq_true.1 hS f hf)
+    rw [hl] at hl'
+    cases hl'
+    simp [tyKd] at htk
+
 /-- **The input meets `QuotientsOk.builts`** where it meets `builtsTrivB`, at any interpretations. -/
 theorem builts_of_trivB {O : Oracle} {R : InputRead} (h : builtsTrivB R = true) (is : List Interpretation)
-    (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) :
-    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B →
+    (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) {pc : Bool} :
+    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O pc B →
       Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O ({ R with interps := is } : InputRead).program v w true) O
         ({ R with interps := is } : InputRead).program
         (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }
           (({ R with interps := is } : InputRead).Answers O)) (fun _ => none) [B]
         (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          Inox.Quotient.CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O
-            ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O
-              ({ R with interps := is } : InputRead).program) f) := by
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }) := by
   intro B hB
-  obtain ⟨hf, -, tparams, params, pts, ret, body, body1, rs, hl, ht, -, hrs, hr, hsb, -⟩ := hB
+  obtain ⟨hf, -, tparams, params, pts, ret, body, body0, body1, rs, hl, ht, -, hrs, hr, hsb, -, -, -, -, -, hpc, -⟩ := hB
   rw [← builtsTrivB_interps R is] at h
+  obtain rfl := piece_of_ok h hf hl hpc
   exact builtWith_of_ok hO hT h (fun _ _ => rfl) hf hl ht hrs hr hsb
 
 /-- The functions of `S` that stay when those that don't meet `funTrivB` at the remaining ones are dropped, `n`
@@ -1393,25 +1402,22 @@ def trivSet (P : Program) (S : List Id) : List Id := trivSetN P (S.length + 1) S
 interpretations. -/
 theorem builts_of_okB {O : Oracle} {R : InputRead} {T : List Id} (h : builtsOkB R.program T = true)
     (is : List Interpretation) (hO : O.Sound) (hT : ∀ Q, O.TypingWF Q) :
-    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O B → B.fn ∈ T →
+    ∀ B, ({ R with interps := is } : InputRead).BuiltForm O pc B → B.fn ∈ T →
       Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O ({ R with interps := is } : InputRead).program v w true) O
         ({ R with interps := is } : InputRead).program
         (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O ({ R with interps := is } : InputRead).program)
         (linkCh (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }
           (({ R with interps := is } : InputRead).Answers O)) (fun _ => none) [B]
         (({ R with interps := is } : InputRead).Answers O)
-        (fun f => ({ R with interps := is } : InputRead).hasFns = true →
-          Inox.Quotient.CongruentAt (cmpSorts ({ R with interps := is } : InputRead).program) O
-            ({ R with interps := is } : InputRead).program
-            (LinkRep (cmpSorts ({ R with interps := is } : InputRead).program) O
-              ({ R with interps := is } : InputRead).program) f) := by
+        (linkI (cmpSorts ({ R with interps := is } : InputRead).program) O { R with interps := is }) := by
   intro B hB hm
-  obtain ⟨-, -, tparams, params, pts, ret, body, body1, rs, hl, ht, -, hrs, hr, hsb, -⟩ := hB
+  obtain ⟨-, -, tparams, params, pts, ret, body, body0, body1, rs, hl, ht, -, hrs, hr, hsb, -, -, -, -, -, hpc, -⟩ := hB
   have h' : builtsOkB ({ R with interps := is } : InputRead).program T = true := by
     simp only [InputRead.program] at h ⊢
     rw [builtsOkB_congr (isRepB_interps (is := is) (is' := R.interps))
       (readB_interps (is := is) (is' := R.interps)) rfl rfl _]
     exact h
+  obtain rfl := piece_of_ok h' hm hl hpc
   exact builtWith_of_ok hO hT h' (fun _ _ => rfl) hm hl ht hrs hr hsb
 
 

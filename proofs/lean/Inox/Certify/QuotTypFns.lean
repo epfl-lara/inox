@@ -50,7 +50,7 @@ def typFnsQuotCheck (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : 
   match L.quots with
   | some Q =>
     let A := plainFns R r L Q es
-    typFnOk R L (linkProgram R r L) (typPairs R r L es) A &&
+    L.typFnsK.isEmpty && typFnOk R L (linkProgram R r L) (typPairs R r L es) A &&
     A.all (fun t => noAnswerB R L t.2.1 && match t.1 with
       | .ADTType s _ => plainSortB R s
       | _ => false) &&
@@ -133,8 +133,8 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
         (quotVals (cmpSorts R.program) O R L es F) (linkCT O (linkCd O R.program) R L) up := by
   unfold typFnsQuotCheck at hT
   rw [hQ] at hT
-  simp only [Bool.and_eq_true, List.all_eq_true] at hT
-  obtain ⟨⟨⟨htf, hA⟩, hP⟩, hOc⟩ := hT
+  simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at hT
+  obtain ⟨⟨⟨⟨hK0, htf⟩, hA⟩, hP⟩, hOc⟩ := hT
   have hW : ∀ t ∈ ownFns R r L Q es, noAnswerB R L t.2.1 = true ∧
       (∀ t' ∈ ownFns R r L Q es, t'.2.2 = t.2.2 → t'.1 = t.1) ∧ (∀ m ∈ quotPairs R r L es, m.2.2 ≠ t.2.2) ∧
         ∀ t' ∈ plainFns R r L Q es, t'.2.2 ≠ t.2.2 := by
@@ -174,7 +174,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
     rw [hQ] at h1
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
     rw [← h2]
-    exact (ansGraph_none h1.1.1.1.1.1.1).symm
+    exact (ansGraph_none h1.1.1.1.1.1.1.1.1).symm
   have hD : DataOk (dataOf r) := by
     unfold sourceCheck at hsrc
     simp only [Bool.and_eq_true] at hsrc
@@ -236,7 +236,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
         (fun t ht => hG t.1 t.2.1 t.2.2 (List.mem_filter.mp ht).1) hGq hm' ht tenv
       exact ⟨b, f0, h1, fun hb => let ⟨v, hv⟩ := h2 hb; hu1 v' T g s' E' v hm' ht hv⟩
     refine ⟨fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_⟩
-    · simp only [Link.sig] at hm
+    · simp only [Link.sig, hK0, List.append_nil] at hm
       cases hp : isOwnFn R r L Q es (T, g, s') with
       | false =>
         exact typing_total hO hTQ htf (fun T g s' h => hG T g s' (List.mem_filter.mp h).1) (sizeOf v' + 1) v' (by omega) T g s' E tenv
@@ -244,7 +244,7 @@ theorem quotPairs_upT (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
       | true =>
         obtain ⟨b, f0, h1, -⟩ := own hm hp h tenv
         exact ⟨b, f0, h1⟩
-    · simp only [Link.sig] at hm
+    · simp only [Link.sig, hK0, List.append_nil] at hm
       cases hp : isOwnFn R r L Q es (T, g, s') with
       | true =>
         obtain ⟨f, tenv, hf⟩ := hf

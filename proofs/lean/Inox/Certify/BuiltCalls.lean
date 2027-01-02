@@ -191,4 +191,39 @@ theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} 
   exact inv_stepCallsLike hty hctx fun a ha =>
     builtCalls_called hO hty hS hP hB hok hvars hctx.wf hC hV (unitsOf_true hX 4) hJ a (List.mem_eraseDups.mp ha)
 
+/-- The calls of the class functions of the quotients `qs` in the bodies of the functions `Bs` at the calls of `J`, whether
+the steps of `r` have them or not. -/
+def builtClassCalls (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) :
+    List (SmtTerm × SmtTerm) :=
+  if Bs.isEmpty then [] else
+  let U := unitsOf (builtX r Bs (leastGuards J)) 4
+  let heads := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map fun k => ClassShape.head (dataOf r) k.sg
+  ((builtCalls (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (distinctTerms (U.flatMap quotSubterms)) Bs U J).filter fun c => heads.contains (smtHead c)).eraseDups.map
+      (.Boolean true, ·)
+
+/-- **The calls of `builtClassCalls` have values**, as those of `builtVals` do. -/
+theorem inv_builtClassCalls [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
+    (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P) {env : Env} {qs : List ClassSig}
+    {Bs : List BuiltSig} (hB : ∀ b ∈ Bs, BuiltOk G O P (dataOf r) (sigsR r) b)
+    (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P (dataOf r) rd.2)
+    (hvars : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some (.ADTType rd.2.d []) →
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType rd.2.d []) ∧
+        ClassOf G O P (dataOf r) rd.2 v v)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    {J : List (SmtTerm × SmtTerm)}
+    (hX : ∀ c ∈ builtX r Bs (leastGuards J), __smtx_model_eval M c = .Boolean true)
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J) :
+    Inv G O P (dataOf r) (sigsR r) M (builtClassCalls r qs Bs J) := by
+  unfold builtClassCalls
+  split
+  · exact fun _ h => by cases h
+  intro q hq _
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hq
+  exact builtCalls_called hO hty hS hP hB hok hvars hw hC hV (unitsOf_true hX 4) hJ c
+    (List.mem_of_mem_filter (List.mem_eraseDups.mp hc))
+
 end Inox.Certify

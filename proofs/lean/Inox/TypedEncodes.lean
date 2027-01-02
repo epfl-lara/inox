@@ -435,6 +435,109 @@ theorem snocs_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {i : N
     have := snocs_encodes hF hT hA0 hk qs (pre ++ [.ExprPair e m]) _ Γ s1 hel' hA
     simpa using this
 set_option maxHeartbeats 4000000 in
+/-- An expression of a type other than propositions is no proposition by its form. -/
+theorem propForm_of_typed {P : Program} {gt : List Inst} {sub ctx : List Param} {b : Expr} {t : Ty}
+    (h : type_of P gt sub ctx b = some t) (ht : t ≠ .PropType) : Inox.FMono.propForm b = false := by
+  cases b <;> try rfl
+  all_goals (rw [type_of] at h; split at h <;> simp_all)
+
+/-- The components of a tuple of the types `us` that the encoder rebuilds are kept, or bags given to the function that
+drops their keys of multiplicity 0 at a type that resolves to the encoding of the type of their elements. -/
+theorem rebuildComps_fit (hF : Fit N S Te K cs ss gt sub) {d : Id} (hd : K.drop = some d) :
+    ∀ us : List Ty, Pairs (RebuildComp S N Te) (kindsOf K us) ((us.map K.elemTy).map (rebuildT N K.dropTys))
+  | [] => .nil
+  | u :: us => by
+    refine .cons ?_ (rebuildComps_fit hF hd us)
+    cases hT : rebuildT N K.dropTys (K.elemTy u) with
+    | none => trivial
+    | some A =>
+      obtain ⟨t, ht, rfl, hdt, hnt⟩ := rebuildT_elem hT
+      refine ⟨K.bag (erase t), kindOf_bagElemOf K ht, hF.dropTys _ hdt, fun O hO T0 tys tys' hT => ?_⟩
+      rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+      simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
+
+/-- The encoding of a tuple whose components at the types of elements `Ts` are given to the function that drops keys
+encodes the tuple, where the encoding of the tuple does. -/
+theorem encodes_dropComps {d : Id} (hS : S.drop = some d) {cl : Bool} {Γ : Id → Option Kind} :
+    ∀ {ks : List Kind} {Ts : List (Option Ty)}, Pairs (RebuildComp S N Te) ks Ts →
+    ∀ {es es' : List Expr}, (∀ (j : Nat) A, Ts[j]? = some (some A) → ∀ e, es[j]? = some e → Inox.FMono.propForm e = false) →
+    Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ks) false →
+    Encodes N S Te cl Γ (.Tuple es) (.Tuple (dropComps d es' Ts)) (.tuple ks) false
+  | [], [], .nil, es, es', _, h => by
+    cases es' with
+    | nil => exact h
+    | cons _ _ => exact h
+  | k :: ks, T :: Ts, .cons hk hr, es, es', hp, h => by
+    cases h with
+    | primOp hp' _ _ => cases hp'
+    | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
+    | @tupleCons _ _ _ e e' es0 es0' _ _ he hrest =>
+      have ih := encodes_dropComps hS hr (fun j A hA e he => hp (j + 1) A (by simpa using hA) e (by simpa using he))
+        hrest
+      refine .tupleCons ?_ ih
+      cases T with
+      | none => exact he
+      | some A =>
+        obtain ⟨i, rfl, hA, ht⟩ := hk
+        exact .drop hS hA ht (hp 0 A rfl e rfl) he
+
+theorem type_of_list_nth {P : Program} {gt : List Inst} {sub ctx : List Param} :
+    ∀ {es : List Expr} {us : List Ty}, type_of_list P gt sub ctx es = some us →
+    ∀ (j : Nat) e, es[j]? = some e → ∃ u, us[j]? = some u ∧ type_of P gt sub ctx e = some u
+  | [], _, _, j, e, he => by simp at he
+  | e0 :: es, us, h, j, e, he => by
+    simp only [type_of_list] at h
+    split at h
+    · rename_i u hu
+      split at h
+      · rename_i ts hts
+        cases h
+        cases j with
+        | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at he; subst he; exact ⟨u, rfl, hu⟩
+        | succ j => simpa using type_of_list_nth hts j e (by simpa using he)
+      · cases h
+    · cases h
+
+/-- The encoding of a body of a lambda that gives tuples whose bags the encoder rebuilds (`tupleBody`) encodes the
+body where its encoding does. -/
+theorem tupleBody_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {Γ : Id → Option Kind}
+    {b : Expr} {us : List Ty} {d : Id} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b = some (.TupleType us))
+    (hd : K.drop = some d) (hdt : dropTuple N K.dropTys (us.map K.elemTy) = true)
+    (eb : Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K (.TupleType us)) false) :
+    Encodes N S Te true Γ b (tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b
+      (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b)) (kindOf K (.TupleType us)) false := by
+  have hR := rebuildComps_fit hF hd us
+  simp only [kindOf] at eb ⊢
+  rcases tupleBody_cases N K (.Program fs cs ss is' eqv ft) gt sub ctx d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b
+    with ⟨es, rfl, h⟩ | ⟨hl, h⟩ <;> rw [h]
+  · simp only [enc] at eb
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => rw [hts] at hT; cases hT
+    | some ts =>
+      rw [hts] at hT
+      simp only [map_tuple_type, Option.some.injEq, Ty.TupleType.injEq] at hT
+      subst hT
+      refine encodes_dropComps (hF.drop _ hd) hR (fun j A hA e he => ?_) eb
+      obtain ⟨u, hu, ht⟩ := type_of_list_nth hts j e he
+      refine propForm_of_typed ht ?_
+      rintro rfl
+      simp only [List.map_map, List.getElem?_map, hu, Option.map_some, Option.some.injEq, Function.comp] at hA
+      obtain ⟨t, ht', -⟩ := rebuildT_elem hA
+      simp [bagElemOf] at ht'
+  · exact .rebuild (hF.drop _ hd) hR (rebuildTs_ne hdt) (propForm_of_typed hT (by simp)) hl eb rfl
+
+/-- The parameters of a quantifier whose types the encoder takes, and their encodings, are parameters of quantifiers
+of the signature, at the kinds of their erased types. -/
+theorem paramsOk_of (hF : Fit N S Te K cs ss gt sub) : ∀ (ps : List Param) (Γ : Id → Option Kind),
+    (∀ t ∈ param_types ps, K.qParamOk t = true) →
+    ParamsOk S N Te true Γ ps (encParams N ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
+  | [], _, _ => by simpa [param_types, subst_types, erase_all, kindsOf, encParams] using ParamsOk.nil
+  | .Param x t :: ps, Γ, h => by
+    simp only [param_types, subst_types, erase_all, kindsOf, encParams]
+    exact .cons (hF.quant t (h t (by simp [param_types])))
+      (paramsOk_of hF ps _ fun t' ht' => h t' (by simp [param_types, ht']))
+
 theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (Γ : Id → Option Kind),
     type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE (gapE K) (nbq N) e = false →
@@ -478,6 +581,27 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
               simp [occurs_free, occurs_free_exprs, encL, hx]))
             (ih (by omega) us hus hg'.2 hbo'.2 (hA'.of fun x hx => by
               simp only [occurs_free, encL, occurs_free_exprs] at hx ⊢; simp [hx]))
+  have IHP : ∀ (es : List Expr), sizeOf es < n → truthsOk (.Program fs cs ss is' eqv ft) gt sub ctx es = true →
+      anyL (gapE K) (nbq N) es = false → bagsOkL K (.Program fs cs ss is' eqv ft) gt sub ctx es = true →
+      Agree K Γ ctx (.Tuple (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) →
+      Encodes N S Te true Γ (.PropAnd es) (.PropAnd (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) .prop false ∧
+      Encodes N S Te true Γ (.PropOr es) (.PropOr (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es)) .prop false := by
+    intro es
+    induction es with
+    | nil => intro _ _ _ _ _; exact ⟨.propAndNil, .propOrNil⟩
+    | cons a es ih =>
+      intro hs' ht hg' hbo' hA'
+      simp only [truthsOk, Bool.and_eq_true] at ht
+      simp only [anyL, Bool.or_eq_false_iff] at hg'
+      simp only [bagsOkL, Bool.and_eq_true] at hbo'
+      simp only [List.cons.sizeOf_spec] at hs'
+      obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ht.1
+      have ea := IH a (by omega) ctx U Γ hU hg'.1 hbo'.1 (hA'.of fun x hx => by
+        simp [occurs_free, occurs_free_exprs, encL, hx])
+      obtain ⟨e1, e2⟩ := ih (by omega) ht.2 hg'.2 hbo'.2 (hA'.of fun x hx => by
+        simp only [occurs_free, encL, occurs_free_exprs] at hx ⊢; simp [hx])
+      simp only [encL]
+      exact ⟨.propAndCons hk ea e1, .propOrCons hk ea e2⟩
   cases e with
   | Plus a b =>
     simp only [type_of] at hT
@@ -1022,7 +1146,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         | nil => exact .andNil
         | cons a es ih =>
           cases ts with
-          | nil => cases ht with | primOp hp => cases hp
+          | nil => cases ht with | primOp hp => cases hp | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
           | cons t ts =>
             simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
             obtain ⟨rfl, hb⟩ := hb
@@ -1030,6 +1154,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases ht with
             | tupleCons he hr => exact .andCons he (ih ts hb hr)
             | primOp hp => cases hp
+            | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
       · cases hT
   | Or es =>
     simp only [type_of] at hT
@@ -1047,7 +1172,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         | nil => exact .orNil
         | cons a es ih =>
           cases ts with
-          | nil => cases ht with | primOp hp => cases hp
+          | nil => cases ht with | primOp hp => cases hp | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
           | cons t ts =>
             simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
             obtain ⟨rfl, hb⟩ := hb
@@ -1055,6 +1180,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             cases ht with
             | tupleCons he hr => exact .orCons he (ih ts hb hr)
             | primOp hp => cases hp
+            | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
       · cases hT
   | Tuple es =>
     simp only [type_of] at hT
@@ -1327,8 +1453,9 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1348,13 +1475,113 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           · exact .callAt hf eh hnb (fun _ => htot)
           · exact .callPoly hf (.inr ⟨he, hts, hk⟩) hnb (fun h => nomatch h) (fun _ => htot) eh
         · cases hT
-  | Forall _ _ => simp [anyE, gapE] at hg
-  | PropAnd _ => simp [anyE, gapE] at hg
-  | PropOr _ => simp [anyE, gapE] at hg
-  | PropImplies _ _ => simp [anyE, gapE] at hg
-  | PropNot _ => simp [anyE, gapE] at hg
-  | PropEquals _ _ => simp [anyE, gapE] at hg
-  | PropIf _ _ _ => simp [anyE, gapE] at hg
+  | Forall ps b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true, List.all_eq_true] at hg
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) hbo.1
+    have hlen := param_tys_length sub ps
+    simp only [enc, kindOf]
+    refine .forall_ (cb := true) (ub := false) (b := true) (fun h => h) (fun _ => rfl) (fun _ => rfl)
+      (paramsOk_of hF ps _ hg.1.2) hk (IH b (by simp at hs; omega) _ U _ hU hg.2.2 hbo.2 ?_)
+    intro x t hx ht
+    rw [ctx_type_zip x _ _ ctx hlen] at ht
+    have hl := lookup_zip K x [] _ _ hlen
+    rw [List.append_nil] at hl
+    by_cases hm : x ∈ param_ids ps
+    · simp only [hm, ↓reduceIte] at ht hl
+      dsimp only; rw [hl, ht]; rfl
+    · simp only [hm, ↓reduceIte, List.lookup_nil] at ht hl
+      dsimp only; rw [hl, Option.none_or]
+      refine hA x t ?_ ht
+      simp only [enc, occurs_free, param_ids_encParams, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+      exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
+  | PropAnd es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    simp only [enc, kindOf]
+    exact (IHP es (by simp at hs; omega) hbo.1
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free] at hx ⊢; simp [hx])).1
+  | PropOr es =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    simp only [enc, kindOf]
+    exact (IHP es (by simp at hs; omega) hbo.1
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free] at hx ⊢; simp [hx])).2
+  | PropImplies a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨ta, tb⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propImplies hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropNot a =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) hbo.1
+    simp only [enc, kindOf]
+    exact .propNot hk (IH a (by simp at hs; omega) _ _ _ hU
+      (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) hbo.2
+      (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropEquals a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨ta, tb⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propEquals hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+  | PropIf c a b =>
+    simp only [type_of] at hT
+    split at hT
+    case isFalse => cases hT
+    simp only [Option.some.injEq] at hT; subst hT
+    simp only [bagsOk, Bool.and_eq_true] at hbo
+    obtain ⟨⟨⟨⟨⟨tc, ta⟩, tb⟩, bc⟩, ba⟩, bb⟩ := hbo
+    obtain ⟨W, hW, hk0⟩ := truthOk_spec (K := K) tc
+    obtain ⟨U, hU, hk⟩ := truthOk_spec (K := K) ta
+    obtain ⟨V, hV, hk'⟩ := truthOk_spec (K := K) tb
+    simp only [enc, kindOf]
+    exact .propIf hk0 (IH c (by simp at hs; omega) _ _ _ hW
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bc
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk (IH a (by simp at hs; omega) _ _ _ hU
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) ba
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
+      hk' (IH b (by simp at hs; omega) _ _ _ hV
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; simp [hg]) bb
+        (hA.of fun x hx => by simp [enc, occurs_free, hx]))
   | PropAssume _ _ => simp [anyE, gapE] at hg
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
@@ -1424,7 +1651,9 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -1448,7 +1677,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       have hpk : (param_types ps).all K.paramOk = true := by
         simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg; exact hg.1
       have hnb : noBagPs N ps = true := noBagPs_of_any (by
@@ -1464,16 +1696,21 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b)
             (kindOf K u) false := by
         intro Γ eb
-        rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩
+        rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩ | ⟨us, d, ht, hd, hdt, h⟩
         · rw [h]; exact eb
         · rw [h]
           have ht' : u = .BagType t := by
             have := hb; rw [ht] at this; exact (Option.some.inj this).symm
           subst ht'
           simp only [kindOf] at eb ⊢
-          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_gapE (gapE_of_anyE hgb)) eb
+          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_typed ht (by simp)) eb
           rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
           simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
+        · rw [h]
+          have ht' : u = .TupleType us := by
+            have := hb; rw [ht] at this; exact (Option.some.inj this).symm
+          subst ht'
+          exact tupleBody_encodes hF ht hd hdt eb
       refine .lambda (ub := false) (cb := true) (by simp [hF.flatFns]) (fun _ => rfl)
         (capKinds K ctx (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda (encParams N ps)
           (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
@@ -1680,15 +1917,18 @@ theorem encLamBody_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {
     (eb : Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false) :
     Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false := by
   have hgb : anyE (gapE K) (nbq N) b = false := by simpa [gapFree] using hg
-  rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub ctx b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩
+  rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub ctx b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩ |
+    ⟨us, d, ht, hd, hdt, h⟩
   · rw [h]; exact eb
   · rw [h]
+    have hT0 := hT
     rw [hT] at ht; cases ht
     simp only [kindOf] at eb ⊢
     refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_)
-      (propForm_of_gapE (gapE_of_anyE hgb)) eb
+      (propForm_of_typed hT0 (by simp)) eb
     rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
     simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
+  · rw [h]; have hT1 := hT; rw [hT] at ht; cases ht; exact tupleBody_encodes hF hT1 hd hdt eb
 
 end Main
 

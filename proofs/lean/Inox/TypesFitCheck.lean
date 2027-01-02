@@ -333,7 +333,8 @@ theorem find_instance_mem {g : Id} {tps : List Ty} : ∀ {gt : List Inst} {i : I
       exact ⟨List.mem_cons_self, us, ts, u, rfl, rfl⟩
     · obtain ⟨hm, rest⟩ := find_instance_mem hf
       exact ⟨List.mem_cons_of_mem _ hm, rest⟩
-  | .Interp .. :: gt, i, hf => by
+  | .Interp .. :: gt, i, hf
+  | .Assumption .. :: gt, i, hf => by
     simp only [find_instance] at hf
     obtain ⟨hm, rest⟩ := find_instance_mem hf
     exact ⟨List.mem_cons_of_mem _ hm, rest⟩
@@ -348,7 +349,8 @@ theorem find_interp_mem {f : Id} {tps : List Ty} : ∀ {gt : List Inst} {i : Ins
       exact ⟨List.mem_cons_self, us, ts, u, rfl, rfl⟩
     · obtain ⟨hm, rest⟩ := find_interp_mem hf
       exact ⟨List.mem_cons_of_mem _ hm, rest⟩
-  | .Instance .. :: gt, i, hf => by
+  | .Instance .. :: gt, i, hf
+  | .Assumption .. :: gt, i, hf => by
     simp only [find_interp] at hf
     obtain ⟨hm, rest⟩ := find_interp_mem hf
     exact ⟨List.mem_cons_of_mem _ hm, rest⟩
@@ -653,6 +655,7 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKc : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKm : ∀ f, K.merge = some f → ∀ k v, erase k = k → erase v = v →
       ∃ nm itps ts u, find_instance gt' f (encTys N (erase_all (subst_types [] [k, v]))) =
         some (.Instance nm itps ts u) ∧
@@ -662,6 +665,8 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       ∃ nm itps ts u, find_interp gt' d [encTy N (erase (subst_type [] (K.elemTy t)))] =
         some (.Interp nm itps ts u) ∧ erase_all ts = [encTy N (.BagType t)] ∧ erase u = encTy N (.BagType t)) :
     TypesFit N K cs ss cs' ss' gt gt' [] U where
+  declEnc := declared_encTy hF.sort ⟨_, _, _, _, hF.wrap.2⟩
+  elemClosed := hKc
   merge := hKm
   drop := hKd
   ucall := hucall
@@ -800,7 +805,7 @@ def bagIs (N : Names) (inv eq same : Id) (L : List Ty) : List Inst :=
 /-- Whether an instance is one of the function `g`. -/
 def isInstOf (g : Id) : Inst → Bool
   | .Instance h _ _ _ => decide (h = g)
-  | .Interp .. => false
+  | .Interp .. | .Assumption .. => false
 
 /-- The instance of the encoded program for an instance of a function of the input: that of `G0` of the
 same function, at the encoded type arguments. -/
@@ -820,7 +825,8 @@ theorem find_instance_append_some {g : Id} {tps : List Ty} {i : Inst} :
     split
     · exact ⟨_, rfl⟩
     · exact find_instance_append_some l1 hf
-  | .Interp .. :: l1, l2, hf => by
+  | .Interp .. :: l1, l2, hf
+  | .Assumption .. :: l1, l2, hf => by
     simp only [List.cons_append, find_instance]
     exact find_instance_append_some l1 hf
 
@@ -833,7 +839,8 @@ theorem find_instance_append_left {g : Id} {tps : List Ty} {i : Inst} :
     split at hf
     · rw [dite_eq_left_of_eq_true (eq_true ‹_›)]; exact hf
     · rw [dite_eq_right_of_eq_false (eq_false ‹_›)]; exact find_instance_append_left l2 hf
-  | .Interp .. :: l1, l2, hf => by
+  | .Interp .. :: l1, l2, hf
+  | .Assumption .. :: l1, l2, hf => by
     simp only [List.cons_append, find_instance] at hf ⊢
     exact find_instance_append_left l2 hf
 
@@ -978,7 +985,8 @@ theorem find_instance_of_mem {g : Id} {us ts : List Ty} {u : Ty} {tps : List Ty}
         obtain ⟨rfl, rfl, rfl, rfl⟩ := h'
         exact absurd ⟨rfl, he⟩ hc
       · exact find_instance_of_mem hm he
-  | .Interp .. :: l, hm, he => by
+  | .Interp .. :: l, hm, he
+  | .Assumption .. :: l, hm, he => by
     rw [find_instance]
     exact find_instance_of_mem ((List.mem_cons.1 hm).resolve_left nofun) he
 
@@ -999,7 +1007,8 @@ theorem find_interp_of_mem {f : Id} {us ts : List Ty} {u : Ty} {tps : List Ty} :
         exact absurd ⟨rfl, he⟩ hc
       · obtain ⟨a, b, c, h1, h2, h3⟩ := find_interp_of_mem hm he
         exact ⟨a, b, c, h1, List.mem_cons_of_mem _ h2, h3⟩
-  | .Instance .. :: l, hm, he => by
+  | .Instance .. :: l, hm, he
+  | .Assumption .. :: l, hm, he => by
     rw [find_interp]
     obtain ⟨a, b, c, h1, h2, h3⟩ := find_interp_of_mem ((List.mem_cons.1 hm).resolve_left nofun) he
     exact ⟨a, b, c, h1, List.mem_cons_of_mem _ h2, h3⟩
@@ -1070,6 +1079,14 @@ theorem tysE_declared {ss : List ADTSort} : ∀ n,
       · simp only [tysP, pure_entries, List.mem_append, Bool.and_eq_true] at h hA
         simp at hs; grind
 
+/-- The type arguments of the calls and constructions of `e` are declared (`tysE`): what the typing of the
+encoding of an expression reads of it, which a pure expression has (`tysDecl_of_pure`), and one with
+quantifiers may have too. -/
+def TysDecl (ss : List ADTSort) (e : Expr) : Prop := ∀ A ∈ tysE e, declared_type ss A = true
+
+theorem tysDecl_of_pure {ss : List ADTSort} {e : Expr} (h : pure_expr ss e = true) : TysDecl ss e :=
+  (tysE_declared _).1 _ (Nat.lt_succ_self _) h
+
 /-- A copy of an instance of a function of the input is accepted with the instances `Gx`, where those
 of `G0` are. -/
 theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 Gx : List Inst}
@@ -1090,7 +1107,8 @@ theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G
   obtain ⟨i1, hf⟩ := Option.isSome_iff_exists.1 hsome
   have hm1 := List.mem_of_find?_eq_some hf
   have hp := List.find?_some hf
-  obtain ⟨h1, us1, ts1, u1⟩ | ⟨_, _, _, _⟩ := i1
+  obtain ⟨h1, us1, ts1, u1⟩ | ⟨_, _, _, _⟩ | ⟨_, _, _⟩ := i1
+  on_goal 2 => simp [isInstOf] at hp
   on_goal 2 => simp [isInstOf] at hp
   simp only [isInstOf, decide_eq_true_eq] at hp
   subst hp
@@ -1115,10 +1133,10 @@ def EncInterp (N : Names) (K : EncCfg) (P P' : Program) (f : Id) (us ts : List T
     ((∃ ge, instances_ok P' ge ge = true ∧ type_of P' ge [] (zip_params ps ts) b' = some (erase u)) ∨
       (∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
         b' = encLamBody N K P gi [] ctx b ∧ encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
-        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true) ∨
+        TysDecl (program_sorts P') (enc N K P gi [] ctx b)) ∨
       ∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
         encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
-        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true ∧
+        TysDecl (program_sorts P') (enc N K P gi [] ctx b) ∧
         ∃ ps0 xs y y0 b0 p0 p' ge2, encLamBody N K P gi [] ctx b = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p0 ∧
           b' = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p' ∧ ps.Nodup ∧ ps0.length = ps.length ∧
           xs.length = ps.length ∧ (∀ x ∈ ps0, x ∉ ps) ∧ (∀ x ∈ xs, x ∉ ps) ∧ y0 ∉ ps ∧ y0 ∉ xs ∧
@@ -1150,6 +1168,7 @@ structure InstsFit (N : Names) (K : EncCfg) (P P' : Program) : Prop where
   refines : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   merge : K.merge = none
+  closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   insts : ∃ (U : InterpSigs), CopiesFit N P P' U ∧
     (∀ f us ts u, InstDecl P (.Interp f us ts u) → declared_types (program_sorts P) us = true →
       (f, encTys N (erase_all us), encTys N (erase_all ts), encTy N (erase u)) ∈ U) ∧
@@ -1206,11 +1225,12 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
     (hgt' : ∀ i ∈ gt', InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKc : ∀ x t, occurs_free_type x (K.elemTy t) = false) (hKm : K.merge = none)
     (hdr : CoversDrops N K gt')
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
-    (hpure : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e) = true)
+    (hpure : TysDecl ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e))
     (hc : CoversCalls N gt gt')
     (hb : CoversBags N inv eq cs' ss' ((tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map
       fun A => erase (subst_type [] A)) gt') :
@@ -1219,11 +1239,11 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
   have hd : ∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e),
       declared_type ss' (erase (subst_type [] A)) = true := fun A hA => by
     rw [erase_subst_nil]
-    exact declared_erase _ _ ((tysE_declared _).1 _ (Nat.lt_succ_self _) hpure A hA)
+    exact declared_erase _ _ (hpure A hA)
   have hTF := typesFit_of (K := K) (U := fun B => declared_type ss' B = true ∧
       B ∈ (tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map fun A => erase (subst_type [] A))
     hF hgt hgt' hc.1 hc.2 (fun _ h => h.1) (fun _ h hc => (hb _ h.2 hc).1) (fun _ h hc => (hb _ h.2 hc).2.1)
-    (fun _ h hc => (hb _ h.2 hc).2.2) hKe hKr hKf (fun f h => by simp [hKm] at h)
+    (fun _ h hc => (hb _ h.2 hc).2.2) hKe hKr hKf hKc (fun f h => by simp [hKm] at h)
     (fun t d hd hdt he => by rw [erase_subst_nil]; exact hdr t d hd hdt he)
   exact ⟨enc_typed_erase (sub := []) hTF hF.bags hF.bagSort hF.wrap hT hg
     (fun A hA => ⟨hd A hA, List.mem_map_of_mem hA⟩), enc_typed (sub := []) hTF hF.bags hF.bagSort hF.wrap hT hg
@@ -1236,24 +1256,31 @@ theorem encLamBody_typed {K : EncCfg} {gt' : List Inst} (hdr : CoversDrops N K g
     (hT : type_of P gt [] ctx b = some T) (he : erase T = T)
     (hb : type_of P' gt' [] ctx' (enc N K P gt [] ctx b) = some (encTy N T)) :
     type_of P' gt' [] ctx' (encLamBody N K P gt [] ctx b) = some (encTy N T) := by
-  rcases encLamBody_cases N K P gt [] ctx b with h | ⟨t, d, ht, hd, hdt, h⟩ <;> rw [h]
-  · exact hb
-  · rw [hT] at ht; cases ht
-    have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at he; exact he
+  have hcall : ∀ d, K.drop = some d → DropCallTyped N K P' gt' [] ctx' d := by
+    intro d hd c t g2 hdt hc
     obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hdr t d hd hdt g2
+    cases P'
     rw [type_of]
     have htps : erase_all (subst_types [] [encTy N (K.elemTy t)]) = [encTy N (erase (K.elemTy t))] := by
       simp [subst_types, erase_all, erase_subst_nil, erase_enc]
-    simp [htps, hfi, type_of_list, hb, hts, hu]
+    simp [htps, hfi, type_of_list, hc, hts, hu]
+  rcases encLamBody_cases N K P gt [] ctx b with h | ⟨t, d, ht, hd, hdt, h⟩ | ⟨us, d, ht, hd, hdt, h⟩ <;> rw [h]
+  · exact hb
+  · rw [hT] at ht; cases ht
+    have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at he; exact he
+    exact hcall d hd _ t g2 hdt hb
+  · rw [hT] at ht; cases ht
+    have g2 : erase_all us = us := by simp only [erase, Ty.TupleType.injEq] at he; exact he
+    exact type_tupleBody (hcall d hd) g2 hb
 
-/-- The types of the elements in the encoding of a pure expression are erased and declared. -/
-theorem elems_of_pure {e : Expr} (h : pure_expr ss' e = true) :
+/-- The types of the elements in an encoding whose type arguments are declared are erased and declared. -/
+theorem elems_of_pure {e : Expr} (h : TysDecl ss' e) :
     ∀ B ∈ (tysE e).map (fun A => erase (subst_type [] A)), erase B = B ∧ declared_type ss' B = true := by
   intro B hB
   obtain ⟨A, hA, rfl⟩ := List.mem_map.1 hB
   refine ⟨erase_erase _, ?_⟩
   rw [erase_subst_nil]
-  exact declared_erase _ _ ((tysE_declared _).1 _ (Nat.lt_succ_self _) h A hA)
+  exact declared_erase _ _ (h A hA)
 
 /-- What the interpretations of the uninterpreted functions `U` need to be typed under instances of the
 encoded program: the types of elements `L`, instances `gi` of the input, and instances `ge` of the encoded
@@ -1297,7 +1324,7 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
         have h1 : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (zip_params ps ts)
             (encLamBody N K (.Program fs cs ss is' eqv ft) gi1 [] ctx b) = some (erase u) := by
           rw [← hctx, ← hT]
-          obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hdr
+          obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr
             hty hg hp hc1 fun A hA => hbg A (List.mem_append_left _ hA)
           exact encLamBody_typed hdr hty he ht
         rw [hlb] at h1
@@ -1324,7 +1351,7 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
       · cases he
         refine hone gt' ?_
         rw [← hctx, ← hT]
-        obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hdr
+        obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr
           hty hg hp hc1 fun A hA => hbg A (List.mem_append_left _ hA)
         exact encLamBody_typed hdr hty he ht
       · exact hall gt' hdt hsub hc2 (fun A hA => hbg A (List.mem_append_right _ hA)) hdr f' us' ts' u' hm
@@ -1337,7 +1364,7 @@ theorem copyFit_mono (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2
       tparams = []) (hhas : ∃ us ts u, Inst.Instance g us ts u ∈ G0) :
     CopyFit N (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) U g := by
   intro gi us ts u hgi hm
-  simp only [relInstsOk, Bool.and_eq_true] at h0
+  simp only [relInstsOk_def, Bool.and_eq_true] at h0
   replace h0 := h0.2
   have hi := Inox.Joined.instances_ok_mem hgi _ hm
   have hc := copyI_ok hF h0 hhas hi htp
@@ -1390,7 +1417,7 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
       · obtain ⟨Gc, h1, h2, h3⟩ := hCF g _ us ts u hgg hj
         exact ⟨Gc, fun _ g' us' ts' u' he => by cases he; exact ⟨h1, h2, h3⟩⟩
       · exact ⟨[], fun h => absurd h hj⟩
-    | Interp => exact ⟨[], fun _ _ _ _ _ he => by cases he⟩
+    | Interp | Assumption => exact ⟨[], fun _ _ _ _ _ he => by cases he⟩
   let Gc : Inst → List Inst := fun j => Classical.choose (hex j)
   have hGc : ∀ g us ts u, Inst.Instance g us ts u ∈ gi ++ gt →
       (∀ i ∈ Gc (.Instance g us ts u), InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i) ∧
@@ -1401,13 +1428,13 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
     fun g us ts u hm => Classical.choose_spec (hex _) hm g us ts u rfl
   let copies := (gi ++ gt).flatMap fun j => match j with
     | .Instance .. => Gc j
-    | .Interp .. => []
+    | .Interp .. | .Assumption .. => []
   have hcm : ∀ i ∈ copies, ∃ g us ts u, Inst.Instance g us ts u ∈ gi ++ gt ∧ i ∈ Gc (.Instance g us ts u) := by
     intro i hi
     obtain ⟨j, hj, hi⟩ := List.mem_flatMap.1 hi
     cases j with
     | Instance g us ts u => exact ⟨g, us, ts, u, hj, hi⟩
-    | Interp => cases hi
+    | Interp | Assumption => cases hi
   let gt' := bagIs N inv eq same L0 ++ (sigInsts U ++ copies ++ ge)
   have hb := bagIs_ok hF hn hE (fun B h => (hLL B (hL0 B h).1).1) (fun B h => (hL0 B h).2)
     (fun B h => (hLL B (hL0 B h).1).2)
@@ -1510,7 +1537,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     {gt : List Inst} (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
-    (hpure : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e) = true) :
+    (hpure : TysDecl ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
       Inox.Joined.FunsOk (.Program fs' cs' ss' is2 eqv2 ft2) gt' ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (encParams N ctx)
@@ -1519,7 +1546,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
   have hL := elems_of_pure (ss' := ss') hpure
   obtain ⟨gt', hok, hcall, hbag, -, hdr⟩ := value_insts hF hK hgt (fun B h => (hL B h).1) (fun B h => (hL B h).2)
   have h := enc_typed_covers hF (instDecl_of_all hgt) (instDecl_of_all hok)
-    hK.elemTy hK.refines hK.fresh hK.merge hdr hT hg hpure hcall hbag
+    hK.elemTy hK.refines hK.fresh hK.closed hK.merge hdr hT hg hpure hcall hbag
   exact ⟨gt', hok, Inox.Joined.funsOk_of_ok hok, h.2, hdr, h.1⟩
 
 

@@ -82,7 +82,8 @@ theorem hasS_mono (h : SameData O O') {S : Shape} {v : Value} (hs : HasS O P F R
   | tuple h1 _ ih => exact .tuple h1 ih
   | set _ ih => exact .set ih
   | bag _ h2 ih => exact .bag ih (by rw [← h.value_eq]; exact h2)
-  | map _ _ _ ik i1 i2 i3 => exact .map i1 i2 i3 ik
+  | map _ _ _ ik hC tx i1 i2 i3 =>
+    exact .map i1 i2 i3 ik (by unfold KeysCount at hC ⊢; rwa [← h.value_eq]) tx
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3
 
@@ -218,7 +219,7 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
     have hK := (cmp_shape hO hL (F := D.F) (Rep := Rep) K).equiv
     exact .map r l h2 h1 i2 i1
       (fun hc => i3 fun hc' => hc (cov_symm (CV := fun _ => True) hK
-        (fun x a m => ⟨(h1 x a m).1, trivial⟩) (fun x a m => ⟨(h2 x a m).1, trivial⟩) hc'))
+        (fun x a m => ⟨(h1 x a m).1.1, trivial⟩) (fun x a m => ⟨(h2 x a m).1.1, trivial⟩) hc'))
       i3r i3l i4 k2 k1
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
@@ -354,7 +355,7 @@ theorem good_mono (h : SameData O O')
     cases hp with
     | base hk => cases hk
     | bag hp h2 => exact .bag (fun x n hx => ih x n hx (hp x n hx)) h2
-  | map _ _ _ ik i1 i2 i3 =>
+  | map _ _ _ _ _ _ i1 i2 i3 =>
     cases hp with
     | base hk => cases hk
     | map p1 p2 p3 =>
@@ -388,7 +389,7 @@ theorem r_mono (h : SameData O O')
   | raw h1 h2 h3 h4 h5 _ ih => exact .raw h1 h2 h3 h4 h5 ih
   | map l r h1 h2 _ _ _ _ _ _ k1 k2 i1 i2 i3 i3l i3r i4 =>
     exact .map l r (hg ▸ h1) (hg ▸ h2) i1 i2 (by rw [← eqB_same h]; exact i3) i3l i3r
-      (by rw [← hasS_same h, ← eqB_same h]; exact i4) k1 k2
+      (by simp only [KeyH]; rw [← hasS_same h, ← eqB_same h]; exact i4) k1 k2
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | opq h => exact .opq h

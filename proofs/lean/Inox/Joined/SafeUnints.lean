@@ -44,7 +44,7 @@ def InputRead.safe (R : InputRead) : Safe := safeNamesU (safeUnints R) R.program
 variable {O : Oracle}
 
 theorem unint_safe (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    [InterpsOk O R] (hN : ¬(O.AdmitsAll R.program ∨ progPartial R.program = true)) :
+    [InterpsOk O R] (hN : ¬(O.AdmitsAny R.program ∨ progPartial R.program = true)) :
     ∀ f ∈ safeUnints R, (safeAll R.program).it f = true := by
   intro g hg
   have hit : R.InterpsTyped O := InterpsOk.typed
@@ -72,7 +72,7 @@ theorem unint_safe (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
 /-- Where Inox admits only the closures that assume nothing, those that call the functions of `R.safe`
 don't. -/
 theorem safe_le (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    [InterpsOk O R] (hN : ¬(O.AdmitsAll R.program ∨ progPartial R.program = true)) :
+    [InterpsOk O R] (hN : ¬(O.AdmitsAny R.program ∨ progPartial R.program = true)) :
     R.safe.Le (safeAll R.program) := safeNamesU_le (unint_safe hO hTW hN)
 
 end Inox.Joined

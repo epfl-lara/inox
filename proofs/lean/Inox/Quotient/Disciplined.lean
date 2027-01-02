@@ -88,7 +88,7 @@ theorem Part.self_rel {T U : ST} {v w : Value}
     intro h
     cases h with
     | adt _ _ hF _ _ h _ _ => rw [h0] at hF; cases hF; exact ih (h _ _ _ _ h1 h2 h2)
-  | get hk _ ih => intro h; exact ih ((r_map_left h).get _ hk)
+  | get hk _ ih => intro h; exact ih ((r_map_left h).get _ ⟨hk, keyTyped_of_keysOk (keysOk_keyTy _) hk⟩)
   | default _ ih => intro h; obtain ⟨_, h⟩ := (r_map_left h).dl; exact ih (hl h)
 
 section

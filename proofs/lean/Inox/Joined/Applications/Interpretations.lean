@@ -399,11 +399,22 @@ theorem heldFacts_interps (R : InputRead) (is : List Interpretation) :
   simp only [InputRead.heldFacts, pathTypings, typings_interps, final_interps, pathsFrom_interps,
     depTy_interps, depsOn_interps]
 
+theorem nsQ_interps (R : InputRead) (is : List Interpretation) : nsQ { R with interps := is } = nsQ R := by
+  unfold nsQ
+  simp only [decided_interps]
+  rfl
+
+theorem sorted_interps (R : InputRead) (is : List Interpretation) :
+    { R with interps := is }.sorted = R.sorted := rfl
+
+theorem qdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    qdOf { R with interps := is } r L = qdOf R r L := rfl
+
 theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     guardOk { R with interps := is } r L = guardOk R r L := by
   funext q'
   unfold guardOk
-  simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
@@ -535,11 +546,23 @@ theorem codeLeaf_freshP {R : InputRead} {L : Link} {Γt tps : List (Id × Ty)}
   · exact he
   · cases he
 
+theorem qLeaf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (A : LetCtx → Expr → Expr → Bool) : ∀ n, qLeaf { R with interps := is } r L A n = qLeaf R r L A n
+  | 0 => by
+    funext c pos e e'
+    unfold qLeaf
+    simp only [sig_interps]
+  | n + 1 => by
+    funext c pos e e'
+    unfold qLeaf
+    simp only [sig_interps, lp_interps, qLeaf_interps R is r L A n]
+    rfl
+
 theorem plowQIn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowQIn { R with interps := is } r L = plowQIn R r L := by
   funext A c q q'
-  unfold plowQIn qLeaf
-  simp only [sig_interps, lp_interps]
+  unfold plowQIn
+  rw [qLeaf_interps]
 
 theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     quantProp { R with interps := is } r L = quantProp R r L := by
@@ -557,16 +580,23 @@ theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     simp only [sig_interps, fkR_interps]
   funext e e'
   unfold quantP
-  simp only [h, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
+  simp only [h, nsQ_interps, qdOf_interps, sig_interps, ctx_interps, lp_interps, lowM_interps, guardElem_interps]
   rfl
+
+theorem instHeld_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    instHeld { R with interps := is } r L = instHeld R r L := by
+  funext e e'
+  unfold instHeld Link.instPs Link.instKey Link.dfltOk
+  simp only [nsQ_interps, sig_interps, ctx_interps, exs_interps, wits_interps, typGuards_interps]
 
 theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [sig_interps, ctx_interps, keptPairs_interps, lp_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps,
     heldFacts_interps, exs_interps, wits_interps, falseQ_interps, typGuards_interps, guardOkN_interps,
-    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps]
+    truthVarOf_interps, lowerQuant_interps, quantProp_interps, quantP_interps, fkR_interps,
+    instHeld_interps]
   rfl
 
 theorem plowTo_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -611,7 +641,7 @@ theorem guardQ_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem pqOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     pqOk { R with interps := is } r L = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.topLeaf Link.pqU Link.pqUfs Link.predSb Link.predPairs
+  unfold pqOk Link.pqLow Link.topLeaf Link.sigP Link.invPreds Link.pqU Link.pqUfs Link.predSb Link.predPairs
   simp only [sig_interps, ctx_interps, fb_interps, guardQ_interps, plowTo_interps]
   rfl
 
@@ -619,20 +649,20 @@ theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermS
     truthDefOk { R with interps := is } r L = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
+  simp only [nsQ_interps, sorted_interps, qdOf_interps, decided_interps, truth_interps, sig_interps, ctx_interps, keptPairs_interps, lp_interps, heldFacts_interps,
     exs_interps, typGuards_interps, lowerQuant_interps, lowM_interps, plowTo_interps]
   rfl
 
-theorem sorted_interps (R : InputRead) (is : List Interpretation) :
-    { R with interps := is }.sorted = R.sorted := rfl
-
-theorem qdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    qdOf { R with interps := is } r L = qdOf R r L := rfl
+theorem typFnsKOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    typFnsKOk { R with interps := is } r L = typFnsKOk R r L := by
+  unfold typFnsKOk
+  simp only [lp_interps, freeElem_interps, keptPairs_interps]
+  rfl
 
 theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typFnsCheck { R with interps := is } r L = typFnsCheck R r L := by
   unfold typFnsCheck
-  rw [lp_interps, show typFnOk { R with interps := is } L = typFnOk R L from rfl]
+  rw [lp_interps, show typFnOk { R with interps := is } L = typFnOk R L from rfl, typFnsKOk_interps]
   rfl
 
 theorem opTyped_interps (R : InputRead) (is : List Interpretation) (L : Link)
@@ -645,6 +675,15 @@ theorem perTy_interps (R : InputRead) (is : List Interpretation) (T : Ty) :
     perTy { R with interps := is }.program T = perTy R.program T := by
   rw [perTy_eq, perTy_eq]
   rfl
+
+theorem perTys_interps (R : InputRead) (is : List Interpretation) :
+    ∀ Ts : List Ty, perTys { R with interps := is }.program Ts = perTys R.program Ts
+  | [] => by simp only [perTys]
+  | T :: Ts => by simp only [perTys, perTy_interps, perTys_interps R is Ts]
+
+theorem giOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    giOk { R with interps := is } r L = giOk R r L := by
+  unfold giOk giCheck; simp only [argC_interps, perTys_interps]; rfl
 
 theorem codeShape_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (Γt : List (Id × Ty)) (T : Ty) :
@@ -692,7 +731,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, guardOkN_interps, droppedOk_interps,
     lowerOk_interps, lowerOkW_interps, plowOk_interps, pqOk_interps, letDefOk_interps, lowM_interps, truthDefOk_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, sorted_interps, qdOf_interps,
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, wits_interps, nsQ_interps, sorted_interps, qdOf_interps,
     typFnsCheck_interps]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl

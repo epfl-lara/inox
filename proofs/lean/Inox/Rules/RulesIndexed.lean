@@ -567,4 +567,301 @@ theorem witnessBM_eq (c : RuleCtx) (r : TermSteps) (t : Term) :
   simp only [witnessBP, witnessBM, dTrueM_eq h, contraM_eq h, boolFromTermM_eq h, witConcM_eq h]
   rfl
 
+/-! ## The clauses of a witness, many at a time
+
+`witnessBM` tries each clause of the query with the literals that it gives. What follows from some literals follows from
+more (`KTab.Le`), so that where nothing does from those of many clauses at once, none of them needs a try. -/
+
+/-- That the literals of `K` are among those of `K'`. -/
+structure KTab.Le (K K' : KTab) : Prop where
+  lits : ∀ p ∈ K.K, p ∈ K'.K
+  holds : ∀ u, K.holds.contains u = true → K'.holds.contains u = true
+  fails : ∀ u, K.fails.contains u = true → K'.fails.contains u = true
+
+theorem KTab.Le.refl (K : KTab) : K.Le K := ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
+
+theorem TermSet.insert_mono {s s' : TermSet} (h : ∀ u, s.contains u = true → s'.contains u = true) (a u : SmtTerm)
+    (hu : (s.insert a).contains u = true) : (s'.insert a).contains u = true := by
+  rw [TermSet.contains_insert, Bool.or_eq_true] at hu ⊢
+  exact hu.imp_right (h u)
+
+theorem TermSet.contains_insert_of {s : TermSet} (a u : SmtTerm) (hu : s.contains u = true) :
+    (s.insert a).contains u = true := by
+  rw [TermSet.contains_insert, hu, Bool.or_true]
+
+theorem KTab.Le.add {K K' : KTab} (h : K.Le K') (p : SmtTerm × Bool) : (K.add p).Le (K'.add p) where
+  lits q hq := by
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (h.lits q hq)
+  holds u hu := by
+    simp only [KTab.add] at hu ⊢
+    cases hp : p.2 <;> simp only [hp, ite_true, Bool.false_eq_true, ite_false] at hu ⊢
+    · exact h.holds u hu
+    · exact TermSet.insert_mono h.holds _ _ hu
+  fails u hu := by
+    simp only [KTab.add] at hu ⊢
+    split at hu
+    · exact TermSet.insert_mono h.fails _ _ hu
+    · exact h.fails u hu
+    · exact TermSet.insert_mono h.fails _ _ hu
+
+theorem KTab.le_add (K : KTab) (p : SmtTerm × Bool) : K.Le (K.add p) where
+  lits _ hq := List.mem_cons_of_mem _ hq
+  holds u hu := by
+    simp only [KTab.add]
+    split
+    · exact TermSet.contains_insert_of _ _ hu
+    · exact hu
+  fails u hu := by
+    simp only [KTab.add]
+    split
+    · exact TermSet.contains_insert_of _ _ hu
+    · exact hu
+    · exact TermSet.contains_insert_of _ _ hu
+
+theorem KTab.Le.trans {K K' K'' : KTab} (h : K.Le K') (h' : K'.Le K'') : K.Le K'' :=
+  ⟨fun p hp => h'.lits p (h.lits p hp), fun u hu => h'.holds u (h.holds u hu),
+    fun u hu => h'.fails u (h.fails u hu)⟩
+
+/-- `K` with the literals `L`. -/
+def KTab.adds (K : KTab) (L : List (SmtTerm × Bool)) : KTab := L.foldr (fun p K => K.add p) K
+
+theorem KTab.le_adds (K : KTab) : ∀ L, K.Le (K.adds L)
+  | [] => .refl K
+  | p :: L => (K.le_adds L).trans (KTab.le_add _ p)
+
+theorem KTab.Le.adds {K K' : KTab} (h : K.Le K') : ∀ L, (K.adds L).Le (K'.adds L)
+  | [] => h
+  | p :: L => (h.adds L).add p
+
+theorem KTab.adds_append (K : KTab) (L L' : List (SmtTerm × Bool)) : K.adds (L ++ L') = (K.adds L').adds L :=
+  List.foldr_append
+
+/-- The literals of one of the lists are among those of all. -/
+theorem KTab.adds_le_flatten (K : KTab) {l : List (SmtTerm × Bool)} : ∀ {L : List (List (SmtTerm × Bool))}, l ∈ L →
+    (K.adds l).Le (K.adds L.flatten)
+  | l' :: L, h => by
+    rw [List.flatten_cons, KTab.adds_append]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact (K.le_adds _).adds _
+    · exact (K.adds_le_flatten h).trans (KTab.le_adds _ _)
+
+section Mono
+
+private theorem or_mono {a a' b b' : Bool} (ha : a = true → a' = true) (hb : b = true → b' = true) :
+    (a || b) = true → (a' || b') = true := by
+  rw [Bool.or_eq_true, Bool.or_eq_true]; exact Or.imp ha hb
+
+private theorem and_mono {a a' b b' : Bool} (ha : a = true → a' = true) (hb : b = true → b' = true) :
+    (a && b) = true → (a' && b') = true := by
+  rw [Bool.and_eq_true, Bool.and_eq_true]; exact And.imp ha hb
+
+private theorem any_mono {α : Type} {xs xs' : List α} {f f' : α → Bool} (hx : ∀ x ∈ xs, x ∈ xs')
+    (hf : ∀ x, f x = true → f' x = true) : xs.any f = true → xs'.any f' = true := by
+  rw [List.any_eq_true, List.any_eq_true]
+  exact fun ⟨x, h, h'⟩ => ⟨x, hx x h, hf x h'⟩
+
+private theorem all_mono {α : Type} {xs : List α} {f f' : α → Bool} (hf : ∀ x, f x = true → f' x = true) :
+    xs.all f = true → xs.all f' = true := by
+  rw [List.all_eq_true, List.all_eq_true]
+  exact fun h x hx => hf x (h x hx)
+
+variable {T : StepTab} {prem : SmtTerm} {K K' : KTab}
+
+theorem KTab.Le.isTrue (h : K.Le K') (u : SmtTerm) : K.isTrue prem u = true → K'.isTrue prem u = true :=
+  or_mono id (h.holds u)
+
+theorem KTab.Le.equal (h : K.Le K') (a b : SmtTerm) : K.equal a b = true → K'.equal a b = true :=
+  or_mono (or_mono id (h.holds _)) (h.holds _)
+
+theorem KTab.Le.inEq (h : K.Le K') {B : List SmtTerm} (a : SmtTerm) : inEqC B K.K a = true → inEqC B K'.K a = true :=
+  or_mono (any_mono h.lits fun _ h => h) id
+
+theorem dM_mono (T : StepTab) (prem : SmtTerm) : ∀ (n : Nat) {K K' : KTab}, K.Le K' →
+    (∀ u, dTrueM T K prem n u = true → dTrueM T K' prem n u = true) ∧
+    (∀ u, dFalseM T K prem n u = true → dFalseM T K' prem n u = true) ∧
+    (∀ sa sb a b, sameM T K prem sa sb n a b = true → sameM T K' prem sa sb n a b = true)
+  | 0, _, _, _ => ⟨fun _ => by simp [dTrueM], fun _ => by simp [dFalseM], fun _ _ _ _ => by simp [sameM]⟩
+  | n + 1, K, K', h => by
+    obtain ⟨iT, iF, iS⟩ := dM_mono T prem n h
+    refine ⟨fun u => ?_, fun u => ?_, fun sa sb a b => ?_⟩
+    · unfold dTrueM
+      refine and_mono (or_mono (or_mono (or_mono (h.isTrue u) id) ?_) (any_mono (fun _ h => h) fun st => ?_)) id
+      · split
+        · exact iF _
+        · exact or_mono (iT _) (iT _)
+        · exact and_mono (iT _) (iT _)
+        · exact or_mono (iF _) (iT _)
+        · exact iS _ _ _ _
+        · exact id
+      · split
+        · exact id
+        · exact and_mono id (iT _)
+        · exact and_mono id (or_mono (or_mono (iF _) (iT _)) ((dM_mono T prem n (h.add _)).1 _))
+        · exact and_mono (and_mono id (iT _)) (iT _)
+        · exact and_mono id (any_mono (fun _ h => h) fun b => iT _)
+        · exact id
+    · unfold dFalseM
+      refine and_mono (or_mono (or_mono (or_mono id (or_mono (h.fails u) id)) ?_) (any_mono (fun _ h => h) fun st => ?_)) id
+      · split
+        · exact iT _
+        · exact or_mono (iF _) (iF _)
+        · exact and_mono (iF _) (iF _)
+        · exact and_mono (iT _) (iF _)
+        · exact id
+      · split
+        · exact and_mono id (iF _)
+        · exact and_mono (and_mono id (iT _)) (iF _)
+        · exact and_mono (and_mono id (iT _)) (iF _)
+        · exact id
+    · unfold sameM
+      have hs : ∀ (c rhs : SmtTerm), _ := fun c rhs =>
+        or_mono (or_mono (or_mono (and_mono (b := sameM T K prem (a :: sa) sb n rhs b)
+            (a := decide (c = a) && (sb.isEmpty && !sa.contains rhs)) id (iS _ _ _ _))
+          (and_mono (b := sameM T K prem (a :: sa) sb n c b)
+            (a := decide (rhs = a) && (sb.isEmpty && !sa.contains c)) id (iS _ _ _ _)))
+          (and_mono (b := sameM T K prem sa (b :: sb) n a rhs)
+            (and_mono (a := decide (c = b)) id (and_mono (b := !sb.contains rhs) (or_mono (a := !sb.isEmpty) id
+              (h.inEq (B := T.B) a)) id)) (iS _ _ _ _)))
+          (and_mono (b := sameM T K prem sa (b :: sb) n a c)
+            (and_mono (a := decide (rhs = b)) id (and_mono (b := !sb.contains c) (or_mono (a := !sb.isEmpty) id
+              (h.inEq (B := T.B) a)) id)) (iS _ _ _ _))
+      refine and_mono (or_mono (or_mono (h.equal a b) id) (any_mono (fun _ h => h) fun st => ?_)) id
+      split
+      · exact and_mono (and_mono id (hs _ _)) id
+      · exact and_mono (and_mono (and_mono id (iT _)) (hs _ _)) id
+      · exact and_mono (and_mono (and_mono id (iT _)) (hs _ _)) id
+      · exact id
+
+theorem contraM_mono (h : K.Le K') {n : Nat} : contraM T K prem n = true → contraM T K' prem n = true := by
+  obtain ⟨iT, iF, iS⟩ := dM_mono T prem n h
+  refine or_mono (or_mono (or_mono (h.isTrue _) (iF _)) (any_mono h.lits fun p => or_mono (or_mono
+    (and_mono id (iF _)) (and_mono id (iT _))) ?_)) (any_mono (fun _ h => h) fun _ => iF _)
+  split
+  · exact iS _ _ _ _
+  · exact id
+
+theorem sameNeqM_mono (h : K.Le K') {n : Nat} (x y : SmtTerm) :
+    sameNeqM T K prem n x y = true → sameNeqM T K' prem n x y = true := by
+  obtain ⟨iT, -, iS⟩ := dM_mono T prem n h
+  refine or_mono (or_mono (or_mono (iT _) (iT _)) (any_mono h.lits fun p => ?_)) (any_mono (fun _ h => h) fun _ => ?_)
+  all_goals
+    split
+    · exact or_mono (and_mono (iS _ _ _ _) (iS _ _ _ _)) (and_mono (iS _ _ _ _) (iS _ _ _ _))
+    · exact id
+
+theorem boolFromTermM_mono (h : K.Le K') {n : Nat} (q : SmtTerm) :
+    boolFromTermM T K prem n q = true → boolFromTermM T K' prem n q = true := by
+  obtain ⟨iT, -, iS⟩ := dM_mono T prem n h
+  refine or_mono (or_mono (iT _) ?_) ?_
+  · split
+    · exact iS _ _ _ _
+    · exact id
+  · split
+    · exact and_mono id (sameNeqM_mono h _ _)
+    · exact id
+
+end Mono
+
+/-- What `witConcM` asks of the literals `K`, which a disjunct of a clause gives. -/
+def witLits (T : StepTab) (prem : SmtTerm) (fuel : Nat) (concl : SmtTerm) (K : KTab) : Bool :=
+  dTrueM T K prem fuel concl || contraM T K prem fuel ||
+    (disjuncts concl).any fun d2 => (conjuncts d2).all fun c2 => boolFromTermM T K prem fuel c2
+
+theorem witLits_mono {T : StepTab} {prem : SmtTerm} {fuel : Nat} {concl : SmtTerm} {K K' : KTab} (h : K.Le K') :
+    witLits T prem fuel concl K = true → witLits T prem fuel concl K' = true :=
+  or_mono (or_mono ((dM_mono T prem fuel h).1 _) (contraM_mono h))
+    (any_mono (fun _ h => h) fun _ => all_mono fun _ => boolFromTermM_mono h _)
+
+/-- Whether `witLits` holds with one of the lists of literals `L`, asking first of those of up to 512 lists at once. -/
+def witAny (T : StepTab) (prem : SmtTerm) (fuel : Nat) (concl : SmtTerm) (K : KTab) :
+    Nat → List (List (SmtTerm × Bool)) → Bool
+  | 0, L => L.any fun l => witLits T prem fuel concl (K.adds l)
+  | _ + 1, [] => false
+  | _ + 1, [l] => witLits T prem fuel concl (K.adds l)
+  | n + 1, L =>
+    let m := L.length
+    (decide (512 < m) || witLits T prem fuel concl (K.adds L.flatten)) &&
+      (witAny T prem fuel concl K n (L.take (m / 2)) || witAny T prem fuel concl K n (L.drop (m / 2)))
+
+theorem witAny_eq (T : StepTab) (prem : SmtTerm) (fuel : Nat) (concl : SmtTerm) (K : KTab) (n : Nat)
+    (L : List (List (SmtTerm × Bool))) :
+    witAny T prem fuel concl K n L = L.any fun l => witLits T prem fuel concl (K.adds l) := by
+  fun_induction witAny T prem fuel concl K n L with
+  | case1 => rfl
+  | case2 => rfl
+  | case3 => simp
+  | case4 n L _ _ m ih1 ih2 =>
+    rw [ih1, ih2, ← List.any_append, List.take_append_drop]
+    cases h : L.any fun l => witLits T prem fuel concl (K.adds l) with
+    | false => simp
+    | true =>
+      obtain ⟨l, hl, h⟩ := List.any_eq_true.mp h
+      simp [witLits_mono (K.adds_le_flatten hl) h]
+
+/-- The literals that the clause `wc` gives, where it has no hypotheses and no cases. -/
+def factLits (wc : SmtTerm) : Option (List (SmtTerm × Bool)) := match asImp wc, disjuncts wc with
+  | none, [d] => some ((conjuncts d).map (·, true))
+  | _, _ => none
+
+theorem witConcM_factLits {T : StepTab} {K : KTab} {prem : SmtTerm} {fuel : Nat} {wc concl : SmtTerm}
+    {l : List (SmtTerm × Bool)} (h : factLits wc = some l) : asImp wc = none ∧ witConcM T K prem fuel wc concl =
+      (decide (__smtx_typeof concl = SmtType.Bool) && witLits T prem fuel concl (K.adds l)) := by
+  unfold factLits at h
+  split at h
+  · next d h1 h2 =>
+    cases h
+    refine ⟨h1, ?_⟩
+    simp only [witConcM, h2, List.all_cons, List.all_nil, Bool.and_true]
+    rfl
+  · cases h
+
+/-- `witnessBM`, which tries the clauses without hypotheses and cases many at a time. -/
+def witnessBG (T : StepTab) (c : RuleCtx) (r : TermSteps) (t : Term) : Bool :=
+  let φ := __eo_to_smt t
+  decide (__smtx_typeof φ = SmtType.Bool) &&
+  let (prem, concl) := match asImp φ with
+    | some pc => pc
+    | none => (SmtTerm.Boolean true, φ)
+  let K := kTab (c.p.under prem)
+  let fuel := r.fresh.length + 4
+  contraM T K prem fuel ||
+  dTrueM T K prem fuel concl ||
+  (decide (__smtx_typeof concl = SmtType.Bool) &&
+    let L := c.X.filterMap factLits
+    witAny T prem fuel concl K L.length L) ||
+  c.X.any fun wc => (factLits wc).isNone &&
+    match asImp wc with
+    | some (wcPrem, wcConc) =>
+      decide (__smtx_typeof wcPrem = SmtType.Bool) &&
+      (conjuncts wcPrem).all (boolFromTermM T K prem fuel) &&
+      witConcM T K prem fuel wcConc concl
+    | none => witConcM T K prem fuel wc concl
+
+@[csimp] theorem witnessBM_eq_many : @witnessBM = @witnessBG := by
+  funext T c r t
+  unfold witnessBM witnessBG
+  dsimp only
+  congr 1
+  generalize (match asImp (__eo_to_smt t) with
+    | some pc => pc
+    | none => (SmtTerm.Boolean true, __eo_to_smt t)) = pc
+  obtain ⟨prem, concl⟩ := pc
+  dsimp only
+  rw [Bool.or_assoc (_ || _)]
+  congr 1
+  rw [witAny_eq, List.any_filterMap]
+  generalize kTab (c.p.under prem) = K
+  generalize r.fresh.length + 4 = fuel
+  induction c.X with
+  | nil => simp
+  | cons wc X ih =>
+    rw [List.any_cons, ih, List.any_cons, List.any_cons]
+    cases h : factLits wc with
+    | none => simp [Bool.or_left_comm]
+    | some l =>
+      obtain ⟨h1, h2⟩ := witConcM_factLits (T := T) (K := K) (prem := prem) (fuel := fuel) (concl := concl) h
+      simp [h1, h2, Bool.and_or_distrib_left, Bool.or_assoc]
+
 end Inox.Rules

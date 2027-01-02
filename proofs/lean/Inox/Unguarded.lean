@@ -39,11 +39,14 @@ theorem apply_with_ft (hpred : 0 < n → ∀ env e, eval_with O qa P false (n - 
     · next hn => simp only [hpred (by omega)]
   · rfl
 
+include hq in
 theorem construct_with_ft (hpred : 0 < n → ∀ env e, eval_with O qa P false (n - 1) env e = eval_with O qa P true (n - 1) env e)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     construct_with O qa P false n env c tps vs = construct_with O qa P true n env c tps vs := by
   rw [construct_with, construct_with]
   simp only [call_with_ft hpred]
+  cases P
+  simp only [hq, dite_true, Bool.false_eq_true, dite_false]
 
 
 theorem eval_list_with_ft : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, eval_with O qa P false n env e = eval_with O qa P true n env e) →
@@ -154,7 +157,7 @@ theorem eval_with_ft_step
     have he : ∀ e : Expr, sizeOf e < s → ∀ env, eval_with O qa P false n env e = eval_with O qa P true n env e := ih
     cases e <;> simp at hs <;> rw [eval_with, eval_with] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
-        call_with_ft hpred, apply_with_ft hpred, construct_with_ft hpred]
+        call_with_ft hpred, apply_with_ft hpred, construct_with_ft hq hpred]
     case PropAssume p b => simp only [hq, dite_true, Bool.false_eq_true, dite_false]
     -- an uninterpreted call evaluates the body of its interpretation below the fuel
     split <;> first | rfl | (split; rfl; simp only [hpred (by omega)])

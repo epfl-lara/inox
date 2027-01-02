@@ -153,15 +153,65 @@ def branchesOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × Li
       | _ => false
     | none => false
 
-/-- The selection of the field `g` of the input from the value of `p`, of a constructor whose fields
-`fs` are matched with the fields `fs'` of Logos, with the kind of its values, which has to be one of
-those that predicates compute with. -/
-def fieldSel (p : Id) : List Param → List Param → Id → Option (Expr × ValK)
-  | .Param f _ :: fs, .Param f' T' :: fs', g =>
+/-- The type at the position `i` of `Ts`, counted from 1 as `nth` does. -/
+def nthTy : List Ty → Int → Option Ty
+  | [], _ => none
+  | T :: Ts, i => if i = 1 then some T else nthTy Ts (i - 1)
+
+/-- The type of the component at the positions `ix` of nested tuples of the type `T`. -/
+def tupComp : Ty → List Int → Option Ty
+  | T, [] => some T
+  | .TupleType Ts, i :: ix => (nthTy Ts i).bind fun T => tupComp T ix
+  | _, _ :: _ => none
+
+/-- The component at the positions `ix` of nested tuples of the value `v`, as `TupleSelect` gives it. -/
+def tupSelV : Value → List Int → Result Value
+  | v, [] => .Ok v
+  | .TupleV vs, i :: ix => match nth vs i with
+    | .Ok w => tupSelV w ix
+    | r => r
+  | _, _ :: _ => .Stuck
+
+/-- The selection of the component at the positions `ix` of nested tuples of the field `g` of the
+input from the value of `p`, of a constructor whose fields `fs` are matched with the fields `fs'` of
+Logos, with the kind of its values, which has to be one of those that predicates compute with. -/
+def fieldSel (p : Id) : List Param → List Param → Id → List Int → Option (Expr × ValK)
+  | .Param f _ :: fs, .Param f' T' :: fs', g, ix =>
     if f = g then
-      if valKOf T' = .other then none else some (.ADTSelector (.Variable p) f', valKOf T')
-    else fieldSel p fs fs' g
-  | _, _, _ => none
+      match tupComp T' ix with
+      | some T'' => if valKOf T'' = .other then none
+        else some (ix.foldl .TupleSelect (.ADTSelector (.Variable p) f'), valKOf T'')
+      | none => none
+    else fieldSel p fs fs' g ix
+  | _, _, _, _ => none
+
+/-- The kinds whose values are lowered to themselves at every kind of the lowering: not characters,
+lowered to bit-vectors, nor signed bit-vectors, which may be lowered to unsigned ones. -/
+def keptK : ValK → Bool
+  | .int | .bool | .real | .str => true
+  | .bv s _ => !s
+  | _ => false
+
+theorem keptK_ne {k : ValK} (h : keptK k = true) : k ≠ .other := by
+  rintro rfl; simp [keptK] at h
+
+/-- The kind of the sets, of values of kinds that the lowering keeps (`keptK`), of a type. The guards read no maps yet: the lookups of
+the maps of the input and of those of the query that they are lowered to are related only up to the
+canonical defaults of `MapLooks`. -/
+def collKOf : Ty → Option CollK
+  | .SetType A => if keptK (valKOf A) then some (.set (valKOf A)) else none
+  | _ => none
+
+/-- The selection of the set or map at the positions `ix` of nested tuples of the field `g` of the
+input from the value of `p` (as `fieldSel`), with the kind of its values (`collKOf`). -/
+def fieldColl (p : Id) : List Param → List Param → Id → List Int → Option (Expr × CollK)
+  | .Param f _ :: fs, .Param f' T' :: fs', g, ix =>
+    if f = g then
+      match tupComp T' ix with
+      | some T'' => (collKOf T'').map fun k => (ix.foldl .TupleSelect (.ADTSelector (.Variable p) f'), k)
+      | none => none
+    else fieldColl p fs fs' g ix
+  | _, _, _, _ => none
 
 /-- The conjuncts `cs` are those of `e`, or `e`, or none where `e` is `true`. -/
 def conjsAre (e : Expr) : List Expr → Bool
@@ -177,7 +227,7 @@ def invTail (F : List FunDef) (inv : Option Id) (p c : Id) (fs fs' : List Param)
   | none => cs.isEmpty
   | some f => match lookup_fun F f with
     | .Ok (.FunDef _ _ [a] _ _ body) =>
-      match invGen F (fieldSel p fs fs') (fun d => decide (d = c)) 8
+      match invGen F (fieldSel p fs fs') (fieldColl p fs fs') (fun d => decide (d = c)) 8
           (fun x => if x = a then some .self else none) body with
       | some (e, .bool) => conjsAre e cs
       | _ => false
@@ -689,17 +739,72 @@ theorem isPrim_of_has {k : ValK} (hk : k ≠ .other) {v : Value} (h : k.has v) :
     | (obtain ⟨_, rfl⟩ := h; rfl)
     | (obtain ⟨_, _, rfl, _⟩ := h; rfl)
 
+theorem nthTy_val {O : Oracle} {P : Program} {E : Env} :
+    ∀ {vs : List Value} {Ts : List Ty} {i : Int} {T : Ty},
+      List.Forall₂ (fun v t => O.has_type P E v t = true) vs Ts → nthTy Ts i = some T →
+        ∃ w, nth vs i = .Ok w ∧ O.has_type P E w T = true
+  | [], [], _, _, _, h => by simp [nthTy] at h
+  | v :: vs, T0 :: Ts, i, T, .cons h1 hs, h => by
+    unfold nthTy at h
+    unfold nth
+    split at h
+    · next hi => cases h; exact ⟨v, by simp [hi], h1⟩
+    · next hi => simpa [hi] using nthTy_val hs h
+
+/-- The component at the positions `ix` of a value of a tuple type of the query (`tupComp`) is of
+the type of that component. -/
+theorem tupComp_val {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q) {E : Env} :
+    ∀ (ix : List Int) {T T'' : Ty} {w : Value}, tupComp T ix = some T'' →
+      O.has_type Q E w T = true → ∃ w'', tupSelV w ix = .Ok w'' ∧ O.has_type Q E w'' T''
+  | [], T, T'', w, h, hw => by
+    simp only [tupComp, Option.some.injEq] at h; subst h; exact ⟨w, rfl, hw⟩
+  | i :: ix, T, T'', w, h, hw => by
+    cases T <;> simp only [tupComp, reduceCtorEq] at h
+    case TupleType Ts =>
+    obtain ⟨T0, h0, h1⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTQ).1 hw
+    obtain ⟨w0, hn, ht0⟩ := nthTy_val hvs h0
+    obtain ⟨w'', h2, h3⟩ := tupComp_val hO hTQ ix h1 ht0
+    exact ⟨w'', by simp only [tupSelV, hn, h2], h3⟩
+
+/-- The selections `TupleSelect` at the positions `ix`, in the query, give the component of the
+value of `b` there (`tupSelV`). -/
+theorem feval_tupPath {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {fuel : Int} :
+    ∀ (ix : List Int) {b : Expr} {u w : Value}, fevalA As G O Q fuel env b = .Ok u →
+      tupSelV u ix = .Ok w → fevalA As G O Q fuel env (ix.foldl .TupleSelect b) = .Ok w
+  | [], b, u, w, hb, h => by simp only [tupSelV, Result.Ok.injEq] at h; subst h; exact hb
+  | i :: ix, b, u, w, hb, h => by
+    cases u <;> simp only [tupSelV, reduceCtorEq] at h
+    case TupleV vs =>
+    cases hn : nth vs i <;> simp only [hn, reduceCtorEq] at h
+    case Ok w0 =>
+    exact feval_tupPath ix (b := .TupleSelect b i) (by simp only [fevalA, hb, hn]) h
+
+/-- The selections `TupleSelect` at the positions `ix`, in the input, give the component of the
+value of `b` there (`tupSelV`). -/
+theorem eval_with_tupPath {O : Oracle} {qa : Question → Bool} {P : Program} {env : Env}
+    {fuel : Int} : ∀ (ix : List Int) {b : Expr} {u w : Value}, eval_with O qa P true fuel env b = .Ok u →
+      tupSelV u ix = .Ok w → eval_with O qa P true fuel env (ix.foldl .TupleSelect b) = .Ok w
+  | [], b, u, w, hb, h => by simp only [tupSelV, Result.Ok.injEq] at h; subst h; exact hb
+  | i :: ix, b, u, w, hb, h => by
+    cases u <;> simp only [tupSelV, reduceCtorEq] at h
+    case TupleV vs =>
+    cases hn : nth vs i <;> simp only [hn, reduceCtorEq] at h
+    case Ok w0 =>
+    exact eval_with_tupPath ix (b := .TupleSelect b i) (by simp only [eval_with, hb, hn]) h
+
 /-- The selection of a field from the value of `p` (`fieldSel`) gives the value of the field of the
 value of the input that it is lowered from. -/
 theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
-    {tps : List Ty} {s2 g : Id} {e : Expr} {k : ValK} :
+    {tps : List Ty} {s2 g : Id} {ix : List Int} {e : Expr} {k : ValK} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      O.params_have_types Q E vs fs' = true → fieldSel p fs fs' g = some (e, k) →
-      ∃ w, LowV As G O Q env e k w ∧ select_field fs (upVs L B vs) g = .Ok w
+      O.params_have_types Q E vs fs' = true → fieldSel p fs fs' g ix = some (e, k) →
+      ∃ w, LowV As G O Q env e k w ∧
+        ∃ u, select_field fs (upVs L B vs) g = .Ok u ∧ tupSelV u ix = .Ok w
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], E, _, _, _, _, ht, _ => by
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
   | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, E, hp, hc, hpre, hn, ht, h => by
@@ -711,12 +816,23 @@ theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
     · next hfg =>
       subst hfg
       split at h
+      · next T'' hT =>
+        split at h
+        · cases h
+        · next hk =>
+          cases h
+          obtain ⟨w'', hsv, hty⟩ := tupComp_val hO hTQ ix hT ht.1
+          have hw := valKOf_has hO hTQ hty
+          refine ⟨w'', ⟨hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
+            upV L B w, by simp only [upVs, select_field, dite_true], ?_⟩
+          cases ix with
+          | nil =>
+            simp only [tupSelV, Result.Ok.injEq] at hsv; subst hsv
+            rw [upV_prim (isPrim_of_has hk hw)]; rfl
+          | cons i ix =>
+            cases w <;> simp only [tupSelV, reduceCtorEq] at hsv
+            simp only [upV]; exact hsv
       · cases h
-      · next hk =>
-        cases h
-        have hw := valKOf_has hO hTQ ht.1
-        refine ⟨w, ⟨hw, fun fuel => feval_sel hp hc hpre hnf⟩, ?_⟩
-        simp only [upVs, select_field, upV_prim (isPrim_of_has hk hw), dite_true]
     · next hfg =>
       obtain ⟨w', h1, h2⟩ := fieldSel_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
@@ -724,15 +840,80 @@ theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
 
+/-- The values of a type are of its kind of collections. -/
+theorem collKOf_has {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env}
+    {v : Value} {T : Ty} {k : CollK} (hk : collKOf T = some k) (h : O.has_type P E v T = true) :
+    k.has v := by
+  cases T <;> simp only [collKOf, reduceCtorEq] at hk
+  case SetType A =>
+    split at hk
+    · cases hk
+      obtain ⟨b, xs, rfl, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW).1 h
+      exact ⟨b, xs, rfl, fun x hx => valKOf_has hO hTW (hxs x hx)⟩
+    · cases hk
+
+/-- The selection of a set or a map from the value of `p` (`fieldColl`) gives the value of the
+field of the value of the input that it is lowered from. -/
+theorem fieldColl_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
+    {tps : List Ty} {s2 g : Id} {ix : List Int} {e : Expr} {k : CollK} :
+    ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
+      lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
+      lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
+      pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
+      O.params_have_types Q E vs fs' = true → fieldColl p fs fs' g ix = some (e, k) →
+      ∃ w, CollLowV As G O Q env e k w ∧ k.has w ∧
+        ∃ u, select_field fs (upVs L B vs) g = .Ok u ∧ tupSelV u ix = .Ok w
+  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], E, _, _, _, _, ht, _ => by
+    (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
+  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, E, hp, hc, hpre, hn, ht, h => by
+    obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
+    (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
+    simp only [Bool.and_eq_true] at ht
+    simp only [fieldColl] at h
+    split at h
+    · next hfg =>
+      subst hfg
+      split at h
+      · next T'' hT =>
+        obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        obtain ⟨w'', hsv, hty⟩ := tupComp_val hO hTQ ix hT ht.1
+        have hw := collKOf_has hO hTQ hk hty
+        refine ⟨w'', ⟨CollK.shape_of_has hw, fun fuel => feval_tupPath ix (feval_sel hp hc hpre hnf) hsv⟩,
+          hw, upV L B w, by simp only [upVs, select_field, dite_true], ?_⟩
+        cases ix with
+        | nil =>
+          simp only [tupSelV, Result.Ok.injEq] at hsv; subst hsv
+          rename_i k'
+          cases k' with
+          | set => obtain ⟨_, _, rfl, _⟩ := hw; rfl
+          | map => obtain ⟨_, _, _, _, rfl, _⟩ := hw; rfl
+        | cons i ix =>
+          cases w <;> simp only [tupSelV, reduceCtorEq] at hsv
+          simp only [upV]; exact hsv
+      · cases h
+    · next hfg =>
+      obtain ⟨w', h1, h0, h2⟩ := fieldColl_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T'])
+        (vpre ++ [w]) ws _ (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
+      exact ⟨w', h1, h0, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
+  | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
+  | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldColl] at h
+
 /-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
 invariant at a value of the input whose fields `us` have the primitive values that the selections of them
-from the value of `p` have, with enough fuel. -/
+from the value of `p` have, and the sets and maps that the selections of collections (`fieldColl`)
+have, with enough fuel. -/
 theorem invTail_valOf {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     {R : InputRead} {p : Id} {env : Env}
     {c s : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
     {us : List Value} {inv : Option Id} {es : List Expr}
-    (hsel : ∀ g e k, fieldSel p (Inox.Simplified.substParams σ fs) fs' g = some (e, k) →
-      ∃ w, LowV As G O Q env e k w ∧ select_field fs us g = .Ok w)
+    (hsel : ∀ g ix e k, fieldSel p (Inox.Simplified.substParams σ fs) fs' g ix = some (e, k) →
+      ∃ w, LowV As G O Q env e k w ∧ ∃ u, select_field fs us g = .Ok u ∧ tupSelV u ix = .Ok w)
+    (hcol : ∀ g ix e k, fieldColl p (Inox.Simplified.substParams σ fs) fs' g ix = some (e, k) →
+      ∃ w, CollLowV As G O Q env e k w ∧ ∃ u u', select_field fs us g = .Ok u ∧
+        tupSelV u ix = .Ok u' ∧ CollSame O k u' w)
     (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
     (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
@@ -750,10 +931,15 @@ theorem invTail_valOf {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Soun
       · next e hg =>
         have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts us) →
             GenV As G O Q R.program env E' body e .bool := fun Ts E' hE' => by
-          refine invGen_eval (v := .ADTV c Ts us) hO (fun g e1 k1 hs => ?_)
-            (fun d qa fuel E1 x hx => ?_) 8 _ body e .bool E' (fun x s hx => ?_) hg
-          · obtain ⟨w, h1, h2⟩ := hsel _ _ _ hs
-            refine ⟨w, h1, fun qa fuel E1 x hx => ?_⟩
+          refine invGen_eval (v := .ADTV c Ts us) hO (fun g ix e1 k1 hs => ?_)
+            (fun g ix e1 k1 hs => ?_) (fun d qa fuel E1 x hx => ?_) 8 _ body e .bool E'
+            (fun x s hx => ?_) hg
+          · obtain ⟨w, h1, u, h2, h3⟩ := hsel _ _ _ _ hs
+            refine ⟨w, h1, fun qa fuel E1 x hx => eval_with_tupPath ix ?_ h3⟩
+            simp only [eval_with, hx, hlc]
+            exact h2
+          · obtain ⟨w, h1, u, u', h2, h3, h4⟩ := hcol _ _ _ _ hs
+            refine ⟨w, h1, u', h4, fun qa fuel E1 x hx => eval_with_tupPath ix ?_ h3⟩
             simp only [eval_with, hx, hlc]
             exact h2
           · simp only [eval_with, hx]
@@ -804,11 +990,15 @@ theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
       ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
         call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) :=
-  invTail_valOf hO (fun g e k hs => by
-    obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+  invTail_valOf hO (fun g ix e k hs => by
+    obtain ⟨w, h1, u, h2, h3⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
       (Inox.Simplified.substParams σ fs) fs' [] [] vs E
       (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
-    exact ⟨w, h1, by rwa [select_substParams] at h2⟩) hlc h
+    exact ⟨w, h1, u, by rwa [select_substParams] at h2, h3⟩) (fun g ix e k hs => by
+    obtain ⟨w, h1, h0, u, h2, h3⟩ := fieldColl_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+      (Inox.Simplified.substParams σ fs) fs' [] [] vs E
+      (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+    exact ⟨w, h1, u, w, by rwa [select_substParams] at h2, h3, .refl h0⟩) hlc h
 
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/

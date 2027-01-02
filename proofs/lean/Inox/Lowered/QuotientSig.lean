@@ -67,7 +67,7 @@ noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (N : LK → Value → Prop) (Q : Quots) (G : Graph) : Graph where
   call g := match Q.abs.find? (·.2.2 == g) with
   | some (c, tps, _) => match S.kinds c tps with
-    | some (s, [k]) => some (absBy S.cmap Cd C CT N c tps s k)
+    | some (s, [k]) => some (absBy (S.partInv c) S.cmap Cd C CT N c tps s k)
     | _ => G g
   | none => G g
   app := G.app
@@ -106,9 +106,14 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
     (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
       ∃ c', S.ctors c tps = some c')
     (keys : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → keysIns S.eqSorts ks = true)
-    (uconst : ∀ f θ, S.uconst f θ = none) :
-    QuotSig Gs (quotGraph S C Cd CT N Q G) Ps P S C Cd CT E ch N where
+    (uconst : ∀ f θ, S.uconst f θ = none)
+    (part : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → ∀ x y x', Has S.kinds Cd k x →
+      Has S.kinds Cd k y → VK S.cmap C k x x' CT → VK S.cmap C k y x' CT → y = x)
+    (partOk : ∀ c tps g s k, S.absf c tps = some (g, s, k) → S.partInv c = true → PartOk Gs O Ps Cd c tps) :
+    QuotSig (O := O) Gs (quotGraph S C Cd CT N Q G) Ps P S C Cd CT E ch N where
   uconst := uconst
+  part := part
+  partOk := partOk
   inl := inl
   inv := inv
   ans := ans

@@ -245,7 +245,7 @@ theorem vk_fn_canonD {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {h : Id}
 /-- Function values of the erased type of a dispatcher `h`, lowered at a kind of `h` to one value, are
 of one class at that type, with codes by classes. -/
 theorem csame_of_vk {K : CMap} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
-    {O : Oracle} (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
+    {O : Oracle} [EvalAdmits (.admitted O R.program) R.program] (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
     (hk : k = .code h ∨ ∃ n, k = .fn h n) {u w u' : Value}
     (hu : VK K (codesT O R.program cd) k u u' (linkCT O cd R L))
     (hw : VK K (codesT O R.program cd) k w u' (linkCT O cd R L))
@@ -268,7 +268,7 @@ section
 variable {O : Oracle} {R : InputRead} {L : Link}
 
 /-- `argL_csame` at a type of `Link.argP`. -/
-theorem argP_csame
+theorem argP_csame [EvalAdmits (.admitted O R.program) R.program]
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
     {C : Codes} {CT CT' : DCodes} (hrp : C.Plain)
@@ -289,7 +289,7 @@ theorem argP_csame
 
 /-- Function values at a kind of a dispatcher that are lowered at the codes of the link to
 values of the same normal form are of one class. -/
-theorem fn_csame {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K : CMap} {k : LK} {g : Id}
+theorem fn_csame [EvalAdmits (.admitted O R.program) R.program] {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K : CMap} {k : LK} {g : Id}
     (hk : k = .code g ∨ ∃ n, k = .fn g n) {x y a b : Value} (ha : VK K (codesT O R.program cd) k x a (linkCT O cd R L))
     (hb : VK K (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) (hx : ∃ ps b e, x = .ClosureV ps b e)
     (hy : ∃ ps b e, y = .ClosureV ps b e) (tx : CVal O R.program (erase (L.dTy R g)) x)
@@ -299,19 +299,14 @@ theorem fn_csame {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K
   obtain rfl := vk_fn_canonD hk hb hc.symm
   exact csame_of_vk hC hk ha hb hx hy tx ty
 
-/-- Values at a kind and a type of `Link.classOk` that are lowered at the codes of the
-link to values of the same normal form are of one class. -/
-theorem classOk_csame [KeepsAdmitted O R.program] (hO : O.Sound)
-    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
-      (L.sig R).cmap d tps' = some c' → c = d)
-    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
-    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {k : LK} {U : Ty} (hk : L.classOk R k U = true) {x y a b : Value} (hx : CVal O R.program U x)
-    (hy : CVal O R.program U y) (ha : VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L))
-    (hb : VK (L.sig R).cmap (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) :
-    CSame O R.program U x y := by
-  refine ck_csame (fun _ _ _ => instAt_ok) hO codesT_plain hK (link_kindsFn L R) (foCtors_link hS)
-    (fun {k Ts U x y a b} hf tx ty h1 h2 hc => ?_) _ (Nat.lt_succ_self _) hk hx hy ha hb hc
+/-- Function values at a kind of `Link.fnAt` that are lowered at the codes of the link to values of the same normal
+form are of one class. -/
+theorem fnAt_csame [EvalAdmits (.admitted O R.program) R.program] {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {k : LK} {Ts : List Ty} {U : Ty}
+    {x y a b : Value} (hf : L.fnAt R k (.FunctionType Ts U) = true) (tx : CVal O R.program (.FunctionType Ts U) x)
+    (ty : CVal O R.program (.FunctionType Ts U) y)
+    (h1 : VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L))
+    (h2 : VK (L.sig R).cmap (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) :
+    CSame O R.program (.FunctionType Ts U) x y := by
   have hclo : ∀ {v : Value}, CVal O R.program (.FunctionType Ts U) v → ∃ ps b e, v = .ClosureV ps b e :=
     fun hv => by
       cases hv.1 with
@@ -332,6 +327,33 @@ theorem classOk_csame [KeepsAdmitted O R.program] (hO : O.Sound)
   · exact key (.inl rfl) hf
   · exact key (.inr ⟨_, rfl⟩) hf
   · cases hf
+
+/-- Values at a kind and a type of `Link.classOk` that are lowered at the codes of the
+link to values of the same normal form are of one class. -/
+theorem classOk_csame [KeepsAdmitted O R.program] (hO : O.Sound)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
+    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
+    {k : LK} {U : Ty} (hk : L.classOk R k U = true) {x y a b : Value} (hx : CVal O R.program U x)
+    (hy : CVal O R.program U y) (ha : VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L))
+    (hb : VK (L.sig R).cmap (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) :
+    CSame O R.program U x y := by
+  exact ck_csame (fun _ _ _ => instAt_ok) hO codesT_plain hK (link_kindsFn L R) (foCtors_link hS)
+    (fnAt_csame hC) _ (Nat.lt_succ_self _) hk hx hy ha hb hc
+
+/-- `classOk_csame` for the kinds and types of `Link.classOkT`. -/
+theorem classOkT_csame [KeepsAdmitted O R.program] (hO : O.Sound)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
+    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
+    {k : LK} {U : Ty} (hk : L.classOkT R k U = true) {x y a b : Value} (hx : CVal O R.program U x)
+    (hy : CVal O R.program U y) (ha : VK (L.sig R).cmap (codesT O R.program cd) k x a (linkCT O cd R L))
+    (hb : VK (L.sig R).cmap (codesT O R.program cd) k y b (linkCT O cd R L)) (hc : canonD a = canonD b) :
+    CSame O R.program U x y :=
+  ckT_csame (fun _ _ _ => instAt_ok) (fun _ _ _ => instAtT_ok) (fun _ h => toldTy_of_b h) hO codesT_plain hK
+    (link_kindsFn L R) (foCtors_link hS) (fnAt_csame hC) _ (Nat.lt_succ_self _) hk hx hy ha hb hc
 
 /-- Maps over Booleans or bit-vectors of `Link.argT` that are lowered at the codes of the link to tables of
 the same lookups (`canonA`) are of one class: they are equal for the semantics (`canonK`). -/
@@ -385,7 +407,7 @@ theorem argT_csame
     simp only [canonA, tabKeyOf, hf, ite_true, tabNF, Value.TupleV.injEq, List.map_inj_left] at hc
     intro κ' hκ'
     exact hc κ' (by rwa [← tabKeys_valK hf])
-  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr none leafOks_none (.permK hfT hkc vx vy hk)
+  exact .step ⟨hx.2.selfT, hy.2.selfT, .inl (.tr _ leafOks_self (.permK hfT hkc vx vy hk)
     (.permK hfT hkc vy vx hk.symm))⟩
 
 mutual
@@ -479,11 +501,11 @@ theorem argN_csame [KeepsAdmitted O R.program] (hO : O.Sound)
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with (hT | ⟨-, hk⟩) | hT
     · exact argP_csame hK codesT_plain hS hT ⟨hx.1, hx.2.1⟩ ⟨hy.1, hy.2.1⟩ h1 h2 hc hx.2.2 hy.2.2
-    · exact classOk_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
+    · exact classOkT_csame hO hK hC hS hk hx.2 hy.2 h1 h2 hc
     · obtain rfl := low_eq hK (toldArg_spec hT).2.2.1 hx.2.1 hy.2.1 ((vk_own codesT_plain).mp h1)
         ((vk_own codesT_plain).mp h2) hc
       exact .step ⟨hx.2.selfT, hx.2.selfT, .inl
-        (.tr none leafOks_none (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
+        (.tr _ leafOks_self (tcv_tr hx.2.1) (tcv_tr hx.2.1))⟩
   | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
   | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc
@@ -1049,7 +1071,7 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEnt
     (hm : mergeCheck R r L m = true) :
     (∃ e ∈ r.equations, (sigOf e).name = m.g) ∧
     (∃ p1 p2 p3 b, FunIn m.g [] [p1, p2, p3] b (linkProgram R r L) ∧
-      Inox.MergeFn.mergeBodyOk (fun t => L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
+      Inox.MergeFn.mergeBodyOk (fun t => !R.exact && L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
         m.h m.c m.keyTy
         [(p1, .ks), (p2, .m1), (p3, .m2)] b = true ∧
       Inox.MergeFn.MergeKeyD (dataOf r) m.keyTy ∧
@@ -1241,14 +1263,16 @@ theorem tysCheck_symTy {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
 /-- The parameter sort of a typing symbol of `symSortOk` lowers its type, at a plain kind, or is the
 integers of the codes of the values of a type of functions, or is the sort of a type of elements
 (`elemSym`), or of tuples of primitive values, or a wrapper's, or one without refined fields
-(`plainSym`), or of a map over keys of a kind of tables (`tabSym`). -/
+(`plainSym`), or of a map over keys of a kind of tables (`tabSym`), or of a datatype of
+`Link.refData`. -/
 theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : symSortOk R r L (g, k, T) = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
       (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
         ekIs L.τ (L.ds R) T k = true ∧ elemSym R r L T A = true ∨
         tupSym (dataOf r) T A = true ∨ wrapSymOk R r L k A = true ∨
-        plainSym R r L T A = true ∨ tabSym R r L T A = true) := by
+        plainSym R r L T A = true ∨ tabSym R r L T A = true ∨
+        k.plain = true ∧ fieldTyOk (L.refData R r) T A = true) := by
   simp only [symSortOk, List.all_eq_true] at hc
   have h := hc s hs
   simp only [Bool.or_eq_true, bne_iff_ne, ne_eq] at h
@@ -1260,7 +1284,7 @@ theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k :
       intro hm
       refine ⟨A, rfl, ?_⟩
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
-      rcases hm with ((((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | ⟨-, hm | hm⟩) | ⟨-, hm⟩
+      rcases hm with (((((⟨hk, hm | ⟨-, hm⟩⟩ | hm) | ⟨-, hm⟩) | hm) | ⟨-, hm | hm⟩) | ⟨-, hm⟩) | hm
       · exact .inl ⟨hk, .inl hm⟩
       · exact .inl ⟨hk, .inr (by cases A <;> simp_all)⟩
       · exact .inr (.inl hm)
@@ -1268,7 +1292,8 @@ theorem symSortOk_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k :
       · exact .inr (.inr (.inr (.inl hm)))
       · exact .inr (.inr (.inr (.inr (.inl hm))))
       · exact .inr (.inr (.inl hm))
-      · exact .inr (.inr (.inr (.inr (.inr hm))))
+      · exact .inr (.inr (.inr (.inr (.inr (.inl hm)))))
+      · exact .inr (.inr (.inr (.inr (.inr (.inr hm)))))
     | [] => simp
     | _ :: _ :: _ => simp
 
@@ -1838,7 +1863,10 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
               · simp only [Link.decDeep, h1, Bool.not_true, Bool.false_and,
                   Bool.false_eq_true] at h
               · exact .inr h
-          have : NotByResults := ⟨fun on => by rw [PerLink.tot (O := O) (L := L) on] at htot; cases htot⟩
+          have : NotByResults := ⟨fun on => by
+            rcases PerLink.tot (O := O) (R := R) (L := L) on with h | h
+            · rw [h] at htot; cases htot
+            · rw [h _ (Inox.Lowered.mem_of_lookup hu)] at hts; cases hts⟩
           have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
             rkFix_ok (P := R.program) (fun h => by
               obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h

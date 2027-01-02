@@ -107,6 +107,25 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
+/-- The tables that the program of the checks of the link accepts are tables of the input: it has
+the functions and the datatypes of the input, and no interpretation. -/
+theorem gtOk_sorted_program (R : InputRead) {GT : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTOk R.sorted GT) : GTOk R.program GT := by
+  intro q hq
+  have h := h q hq
+  obtain ⟨c, tps, Ts, U⟩ := q
+  cases c with
+  | DefinedFun g => exact h
+  | UninterpretedFun f =>
+    obtain ⟨-, _, _, _, _, _, _, hl, -⟩ := h
+    simp [InputRead.sorted, pIs, lookup_interpretation] at hl
+  | Assumption p σ Γ => exact h
+
+/-- The functions of the input are partial where the signature of the link doesn't say they are total. -/
+theorem link_partial (L : Link) (R : InputRead) (h : (L.sig R).total = false) :
+    partialFns R.program = true := by
+  simp [Link.sig] at h; simp [InputRead.program, partialFns, h]
+
 /-- The lowerings of the variables that a lambda captures have the values that stand for theirs. -/
 theorem capArgs_eval {S : LSig} {G : Graph} {O : Oracle} {P : Program} {C : Codes}
     {Cd : Vals} {CT : DCodes} {Γ : Id → Option (Expr × LK)} {bs bs' : List Binding}

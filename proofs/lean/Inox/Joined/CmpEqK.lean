@@ -100,10 +100,11 @@ end Keys
 /-- Booleans, bit-vectors and characters, which hold no maps, are of `KeyTy`. -/
 theorem keyTy_of_finTag {cs : List Constructor} {ss : List ADTSort} : ∀ {K : Ty},
     finTag (erase K) = true → KeyTy cs ss K
-  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ => .of_step trivial
+  | .BooleanType, _ | .BVType _ _, _ | .CharType, _ | .FPType _ _, _ | .RoundingModeType, _ =>
+    .of_step trivial
   | .RefinementType _ T _, h => KeyTy.refine_iff.mpr (keyTy_of_finTag (K := T) (by simpa only [erase] using h))
   | .IntegerType, h | .UnitType, h | .RealType, h | .StringType, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .FunctionType _ _, h
+  | .TypeParameter _, h | .FunctionType _ _, h
   | .TupleType _, h | .SetType _, h | .MapType _ _, h | .ADTType _ _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [erase, finTag] at h
 
@@ -218,8 +219,20 @@ theorem mem_tagKeys_valTy {cs : List Constructor} {ss : List ADTSort} : ∀ {K :
     simp only [erase, tagKeys, List.mem_map, List.mem_range, Value.CharV.injEq]
     refine ⟨c.toNat, ?_, by simp; omega⟩
     omega
+  | .FPType e m, v, h, hv => by
+    have hes : 1 ≤ e ∧ 2 ≤ m := by simpa [erase, finTag] using h
+    simp only [erase, tagKeys]
+    refine (KeyCount.mem_fpKeys hes.1 hes.2).mpr ?_
+    cases v <;> simp [valTy, baseV] at hv
+    obtain ⟨⟨rfl, rfl⟩, hr⟩ := hv
+    simp only [value_in_range, fp_bits_ok, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨trivial, trivial⟩, ⟨hr.1.2.1, hr.1.2.2⟩, hr.2.symm⟩
+  | .RoundingModeType, v, _, hv => by
+    cases v <;> simp [valTy, baseV] at hv
+    rename_i r; cases r <;> simp [tagKeys, erase]
   | .IntegerType, _, h, _ | .UnitType, _, h, _ | .RealType, _, h, _
-  | .StringType, _, h, _ | .FPType _ _, _, h, _ | .RoundingModeType, _, h, _
+  | .StringType, _, h, _
   | .TypeParameter _, _, h, _ | .FunctionType _ _, _, h, _ | .TupleType _, _, h, _
   | .SetType _, _, h, _ | .MapType _ _, _, h, _ | .ADTType _ _, _, h, _ | .BagType _, _, h, _
   | .PropType, _, h, _ | .PiType _ _, _, h, _ | .SigmaType _ _, _, h, _ => by
@@ -240,6 +253,8 @@ theorem tagKeys_card {A : Ty} (h : finTag A = true) :
     · simp only [tagKeys]
       refine List.Nodup.map (fun i j hij => ?_) List.nodup_range
       injection hij with _ _ h3; exact Int.ofNat.inj h3
+    · exact KeyCount.fpKeys_nodup h.1 h.2
+    · simp [tagKeys]
   rw [List.toFinset_card_of_nodup hnd, List.length_map]
   cases A <;> simp [finTag] at h
   · simp [tagKeys, keyCard, KeyCount.finKey]
@@ -247,6 +262,8 @@ theorem tagKeys_card {A : Ty} (h : finTag A = true) :
   · rename_i s w
     simp only [tagKeys, List.length_map, List.length_range, keyCard, KeyCount.finKey, and_true]
     rw [Inox.ValueCount.pow2_toNat]; push_cast; rfl
+  · exact ⟨KeyCount.length_fpKeys h.1 h.2, by simp [KeyCount.finKey, h.1, h.2]⟩
+  · simp [tagKeys, keyCard, KeyCount.finKey]
 
 section Cover
 variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int}

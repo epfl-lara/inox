@@ -304,8 +304,9 @@ theorem refAtoms_of [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P
       inTyAt cs ss κ ok pk D T a = some U → refBase (unRef U) = true → (z, p) ∈ cp y a → pureB z p = true →
       partVc D (lookup_var bs) a = .Ok w →
       ∃ M : Int, ∀ m, M ≤ m → eval O Q true m (.Env [] [.Binding z w]) p = .Ok (.BoolV true)) :
-    RefAtoms G O P (.Env [] bs) (refAtom cs ss κ ok pk D cp Γ ity) := by
-  intro K c h hK
+    RefAtoms G O P D (.Env [] bs) (fun K _ => refAtom cs ss κ ok pk D cp Γ ity K) := by
+  intro K _ c h hK _
+  beta_reduce at h
   unfold refAtom at h
   split at h
   · next a ha =>

@@ -39,7 +39,7 @@ abbrev CovSame (O : Oracle) (C : Coverage) (R0 Re : InputRead) (t : Ty) (k : Kin
 /-- The values of the sorts of `D` that `sameInstCheck` accepts are the same where their encodings are, with the same
 answers, where functions may take values of the sorts `Y`, and this holds of the sorts of `I`. -/
 theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -53,7 +53,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hI : ∀ e ∈ I, CovSame (varOracle O C R0 Re Ls) C R0 Re (.ADTType e.2.1 e.2.2.1) e.2.2.2.2)
     (hD : ∀ e ∈ D, sameInstCheck C (.of R0.program Re.program) Y (I ++ D) e.2 = true) :
     ∀ e ∈ D, CovSame (varOracle O C R0 Re Ls) C R0 Re (.ADTType e.2.1 e.2.2.1) e.2.2.2.2 := by
-  have hAY := admitsSorts_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hYs hY
+  have hAY := admitsSorts_of hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hYs hY
   simp only [exactFnsCheck, Bool.and_eq_true] at hG
   obtain ⟨hre, hG⟩ := hG
   have hre := List.all_eq_true.1 hre
@@ -204,7 +204,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The sorts that functions may take are as `SortsArg` says**, where `argSortsCheck` holds. -/
 theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hng : hasGenUnints R0 = false)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -276,10 +276,10 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       obtain ⟨e, hm, rfl⟩ := List.mem_map.1 he
       exact (isArgInst_sound (List.mem_filter.1 hm).2).2.2.2.1
     simp only [Bool.and_eq_true] at hD
-    have det := detInstCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
+    have det := detInstCheck_sound hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
       (J := { refInsts C R0.program Re.program C.elems with fns := I, args := argsOf C (argSorts C) I }) hYs (args_of I hI)
       rfl rfl (fun _ _ _ _ _ hm => (hI _ hm).1) (fun e he => (hD e he).1)
-    have same := sortsSame_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hYs (args_of I hI)
+    have same := sortsSame_of hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hYs (args_of I hI)
       (fun e he => (hI e he).2) (fun e he => (hD e he).2)
     exact fun e he => ⟨det e he, same e he⟩
   intro b s args k hm

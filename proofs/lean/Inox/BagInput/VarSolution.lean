@@ -86,7 +86,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 /-- **The values of the types of `refTyCheck` have encodings** under `varOracle`, where those of the sorts that hold
 functions do; those below the size `m0` where those of the sorts of `D` do. -/
 theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -119,11 +119,11 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k ∧
       SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k := fun t k h1 he => by
-    have := (foPos_enc hO hTW hR (hTWF _) hok h hi hc hU hne htot hsc hbl how hel hf hEx hk hTe hT hY hD r0 h1 he).2
+    have := (foPos_enc hO hTW hR (hTWF _) hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hk hTe hT hY hD r0 h1 he).2
     rwa [r0] at this
   have hal0 := fun {b t k} => argFn_alike hO hTW hR hok h hi hc hU hne htot hsc hbl how hel hEx hk hY hTe hT
     (b := b) (t := t) (k := k)
-  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR (hTWF _) hok hne _ hf _ _ _ hTe hT S ok K X Y D
+  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR (hTWF _) hok hng hne _ hf _ _ _ hTe hT S ok K X Y D
   have hadmS := fun {S ok K X Y D} => @admitsFwdS_of O C R0 Re hO hTW hR hne _ hf _ _ _ hTe hT S ok K X Y D
   have hex := fun {ok X Y} hY {ts u ks k} =>
     @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
@@ -140,8 +140,8 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hR1 hok h hi hc hbl hel
   have hall : exactFns C = [] → ∀ t v, (varOracle O C R0 Re Ls).admits Re.program t v = true := fun hx t v => by
-    rw [varOracle_admits hx]; exact hTWF _ t v
-  have hRD := fun hG {a Γ t t' k} => refDetCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf
+    rw [varOracle_admits hng hx]; exact hTWF _ t v
+  have hRD := fun hG {a Γ t t' k} => refDetCheck_sound hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hpl hf
     hk hkS hG hY (fuel := refFuel) (a := a) (Γ := Γ) (t := t) (t' := t') (k := k)
   generalize varOracle O C R0 Re Ls = O1 at *
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
@@ -311,7 +311,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
 
 /-- **The values of the sorts of `encInsts` that hold functions have encodings** under `varOracle`. -/
 theorem encInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -339,7 +339,7 @@ theorem encInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF
   refine fnInsts_enc hB.toBaseCore (D := fun a s args args' k => (a, (s, args, args', k)) ∈ D)
     (rel := fun a G G' k => refTyCheck C F { refInsts C R0.program Re.program Te with fns := I }
       (detInsts C R0.program Re.program) Te D a false [] G G' k = true)
-    (fun n ih a G G' k hr => refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
+    (fun n ih a G G' k hr => refTy_at hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
       hTe hT (I := { refInsts C R0.program Re.program Te with fns := I }) rfl rfl (fun _ _ _ _ _ hm Γ => hI _ hm Γ) ih hr
       _ (fun h => by cases h) fun _ => rfl)
     (fun a s args args' k hm => ?_) he Γ
@@ -351,7 +351,7 @@ theorem encInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF
 
 /-- The values of the types `C.varFns` have encodings under `varOracle`. -/
 theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -374,16 +374,16 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   have hv1 := List.all_eq_true.1 hvc _ hm
   simp only [Bool.and_eq_true] at hv1
   obtain ⟨hTe, hrt⟩ := hv1
-  have enc := refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hT
+  have enc := refTy_at hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hT
     (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program Te) rfl rfl
-    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
+    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
       hTe hT (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hrt none (fun h => by cases h) fun _ => rfl
   obtain ⟨w, v', q, hr, ht⟩ := RefEnc.fwd enc vars vars0 v ⟨vars0, envEV_refl _, hΓ⟩ hv
   exact ⟨w, v', q, .inr hfr, hr, fun vars' hr' => ht vars' ⟨vars', envEV_refl _, hr'⟩⟩
 
 /-- A solution of the input gives one of the encoded input under `varOracle`, where the checks hold. -/
 theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
-    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hok : C.Ok) (hng : hasGenUnints R0 = false) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -399,8 +399,8 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     ∃ vs', InputSolution (varOracle O C R0 Re Ls) Re vs' :=
   solution_at (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) (encOracle_respects hO hTW hR hne) hok h hi hc hU
     hW
-    (varsFwd_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY
-      (dataSorts_sound hO hTW hR (hTWF _) hok h hi hc hU hne htot hsc hvs hbl how hel hf hEx hk hY hW) hW hvc)
+    (varsFwd_of hO hTW hR hTWF hok hng h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY
+      (dataSorts_sound hO hTW hR (hTWF _) hok hng h hi hc hU hne htot hsc hvs hbl how hel hf hEx hk hY hW) hW hvc)
     (hs.sameAt (encOracle_sameAt hO hTW hR hne))
 
 end

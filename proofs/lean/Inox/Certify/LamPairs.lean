@@ -182,32 +182,9 @@ def bodyLams (r : TermSteps) (lift : Id → Bool) : List SmtTerm :=
     | .UConst f _ => fs.any fun p => p.1 == f && p.2 == (smtArgs t).length
     | _ => false
 
-/-- The condition that the definition `d` holds and `g` too. A test that holds is one with the value `true`. -/
-def defGuard (d : SmtTerm × SmtTerm) (g : SmtTerm) : SmtTerm :=
-  if d.2 = .Boolean true then .and d.1 g else .and (.eq d.1 d.2) g
-
-theorem defGuards {M : SmtModel} {g : SmtTerm} : ∀ {ds : List (SmtTerm × SmtTerm)},
-    __smtx_model_eval M (ds.foldr defGuard g) = SmtValue.Boolean true →
-      ∀ d ∈ ds, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true
-  | [], _ => fun _ hd => (List.not_mem_nil hd).elim
-  | (a, b) :: ds, h => by
-    simp only [List.foldr_cons, defGuard] at h
-    refine List.forall_mem_cons.mpr ?_
-    split at h
-    · next hb =>
-      subst hb
-      obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
-      exact ⟨by simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq, h1], defGuards h2⟩
-    · obtain ⟨h1, h2⟩ := (eval_and_true_iff M _ _).mp h
-      exact ⟨h1, defGuards h2⟩
-
-/-- The tests of the constructors that the selections in `ts` need, of the datatypes `D` with others. -/
-def selTests (D : List Data) (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subterms).filterMap fun
-    | .Apply (.DtSel s dd i _) a =>
-      if D.any fun d => decide (nm d.name = s) && decide (1 < d.ctors.length) then
-        some (.Apply (.DtTester s dd i) a) else none
-    | _ => none).dedup
+theorem defGuards {M : SmtModel} {g : SmtTerm} {ds : List (SmtTerm × SmtTerm)}
+    (h : __smtx_model_eval M (ds.foldr defGuard g) = SmtValue.Boolean true) :
+    ∀ d ∈ ds, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true := (guard_defs h).1
 
 /-- The lambda of the input that the term `t` names: a call of a function that lifts one, whose captures
 steps of the certificate, `ds`, define, where `tups` are the constructors of tuples. For the captures whose types don't tell

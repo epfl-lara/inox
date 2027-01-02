@@ -150,10 +150,189 @@ theorem eval_eq_of_substSmt {M : SmtModel} {σ : List (native_String × SmtType 
   simp only [__smtx_model_eval, native_model_lookup] at this
   exact this
 
+theorem eval_imp_true_of' {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M (.imp a b) = .Boolean true) (ha : __smtx_model_eval M a = .Boolean true) :
+    __smtx_model_eval M b = .Boolean true := by
+  rcases Inox.imp_true (by simpa only [__smtx_model_eval] using h) with h | h
+  · rw [ha] at h; cases h
+  · exact h
+
+/-- The definitions that hold where the guard `g` does, of the steps `sts`: `g` is true there, and the
+definitions of the steps, without a guard or under `g`. -/
+def cxBindings (sts : List Step) (g : Term) : List (native_String × SmtType × SmtTerm) :=
+  (defBinding (Inox.Extend.mkEq g (.Boolean true))).toList ++ Inox.Bridge.plainBindings sts ++
+    Inox.Bridge.guardedBindings sts g
+
+/-- `t` without the operands `true` of its conjunctions and `false` of its disjunctions, in its
+Boolean structure. -/
+def simpTF : SmtTerm → SmtTerm
+  | .and a b =>
+    let x := simpTF a
+    let y := simpTF b
+    if x = .Boolean true then y else if y = .Boolean true then x else .and x y
+  | .or a b =>
+    let x := simpTF a
+    let y := simpTF b
+    if x = .Boolean false then y else if y = .Boolean false then x else .or x y
+  | .not a => .not (simpTF a)
+  | t => t
+
+theorem typeof_or_bool_cx {x y : SmtTerm} (h : __smtx_typeof (SmtTerm.or x y) = SmtType.Bool) :
+    __smtx_typeof x = SmtType.Bool ∧ __smtx_typeof y = SmtType.Bool := by
+  simp only [__smtx_typeof, native_ite, native_Teq] at h
+  by_cases h1 : __smtx_typeof x = SmtType.Bool <;> by_cases h2 : __smtx_typeof y = SmtType.Bool <;>
+    simp_all
+
+/-- Leaving out these operands keeps the value of a Boolean term. -/
+theorem eval_simpTF (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : SmtTerm)
+    (h : __smtx_typeof t = .Bool) : __smtx_model_eval M (simpTF t) = __smtx_model_eval M t := by
+  have hand : ∀ a b, __smtx_model_eval M (.and a b) =
+      __smtx_model_eval_and (__smtx_model_eval M a) (__smtx_model_eval M b) := fun _ _ => by
+    simp only [__smtx_model_eval]
+  have hor : ∀ a b, __smtx_model_eval M (.or a b) =
+      __smtx_model_eval_or (__smtx_model_eval M a) (__smtx_model_eval M b) := fun _ _ => by
+    simp only [__smtx_model_eval]
+  fun_induction simpTF t with
+  | case1 a b x y hx iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    obtain ⟨vb, hvb⟩ := (hty.2 _ ((hty.1 M b hw (by rw [hb]; exact nofun)).1.trans hb))
+    have hx' : simpTF a = _ := hx
+    show __smtx_model_eval M (simpTF b) = _
+    rw [hand, ← iha ha, hx', ihb hb, hvb]
+    simp [__smtx_model_eval, __smtx_model_eval_and, SmtEval.native_and]
+  | case2 a b x y _ hy iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    obtain ⟨va, hva⟩ := (hty.2 _ ((hty.1 M a hw (by rw [ha]; exact nofun)).1.trans ha))
+    have hy' : simpTF b = _ := hy
+    show __smtx_model_eval M (simpTF a) = _
+    rw [hand, ← ihb hb, hy', iha ha, hva]
+    simp [__smtx_model_eval, __smtx_model_eval_and, SmtEval.native_and]
+  | case3 a b x y _ _ iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_and_bool h
+    show __smtx_model_eval M (.and (simpTF a) (simpTF b)) = _
+    rw [hand, hand, iha ha, ihb hb]
+  | case4 a b x y hx iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    obtain ⟨vb, hvb⟩ := (hty.2 _ ((hty.1 M b hw (by rw [hb]; exact nofun)).1.trans hb))
+    have hx' : simpTF a = _ := hx
+    show __smtx_model_eval M (simpTF b) = _
+    rw [hor, ← iha ha, hx', ihb hb, hvb]
+    simp [__smtx_model_eval, __smtx_model_eval_or, SmtEval.native_or]
+  | case5 a b x y _ hy iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    obtain ⟨va, hva⟩ := (hty.2 _ ((hty.1 M a hw (by rw [ha]; exact nofun)).1.trans ha))
+    have hy' : simpTF b = _ := hy
+    show __smtx_model_eval M (simpTF a) = _
+    rw [hor, ← ihb hb, hy', iha ha, hva]
+    simp [__smtx_model_eval, __smtx_model_eval_or, SmtEval.native_or]
+  | case6 a b x y _ _ iha ihb =>
+    obtain ⟨ha, hb⟩ := typeof_or_bool_cx h
+    show __smtx_model_eval M (.or (simpTF a) (simpTF b)) = _
+    rw [hor, hor, iha ha, ihb hb]
+  | case7 a iha =>
+    simp only [__smtx_model_eval]
+    rw [iha (typeof_not_bool' h)]
+  | case8 => rfl
+/-- The instance `ψd` of the definition of a literal under its guard `g` and the instance `ψ` of the
+step of its counterexample are the same, or are once the definitions that hold under `g`
+(`cxBindings`) are in place in both: the step states the instance with the definitions of the
+local symbols of its body in place, since these come after the counterexample. The two may then
+still differ by operands `true` of conjunctions and `false` of disjunctions, which `simpTF` leaves
+out in both. -/
+def sameAtB (sts : List Step) (g ψd ψ : Term) : Bool :=
+  decide (ψd = ψ) ||
+    (Inox.Bridge.substNB (cxBindings sts g) 8 (__eo_to_smt ψ) &&
+      Inox.Bridge.substNB (cxBindings sts g) 8 (__eo_to_smt ψd) &&
+      (decide (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ) =
+          Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)) ||
+        decide (__smtx_typeof (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ)) = .Bool) &&
+        decide (__smtx_typeof (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)) = .Bool) &&
+        decide (simpTF (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψ)) =
+          simpTF (Inox.Bridge.substN (cxBindings sts g) 8 (__eo_to_smt ψd)))))
+
+/-- Putting definitions that hold in place, `n` times, keeps the value of a term
+(`Inox.Bridge.eval_substN`). -/
+theorem eval_substN_cx {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
+    ∀ (n : Nat) (t : SmtTerm), Inox.Bridge.substNB σ n t = true →
+      __smtx_model_eval M (Inox.Bridge.substN σ n t) = __smtx_model_eval M t
+  | 0, _, _ => rfl
+  | n + 1, t, h => by
+    simp only [Inox.Bridge.substNB, Bool.and_eq_true] at h
+    have hself : setConsts M (bindingValues M σ) = M := by
+      apply setConsts_self
+      intro e he
+      obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+      exact (hσ e' he').2
+    have h1 := eval_subst (fun e he => (hσ e he).1) M _ h.1
+    rw [hself] at h1
+    simp only [Inox.Bridge.substN]
+    rw [eval_substN_cx hσ n _ h.2, h1]
+
+/-- The definitions of `cxBindings` hold where the guard does, in a model of the clauses of the
+steps. -/
+theorem cxBindings_hold (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {sts : List Step}
+    (hS : ∀ st ∈ sts, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
+    {g : Term} (hg : __smtx_model_eval M (__eo_to_smt g) = .Boolean true) :
+    ∀ e ∈ cxBindings sts g, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
+  intro e he
+  simp only [cxBindings, List.mem_append] at he
+  rcases he with (he | he) | he
+  · refine defBinding_sound hty hwf (Option.mem_toList.mp he) ?_
+    rw [eo_to_smt_mkEq]
+    have ht : __eo_to_smt (Term.Boolean true) = SmtTerm.Boolean true := rfl
+    rw [ht]
+    simp only [__smtx_model_eval, hg, __smtx_model_eval_eq, native_veq, decide_true]
+  · obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp he
+    cases st <;> simp only [reduceCtorEq] at hb
+    rename_i c u
+    exact defBinding_sound hty hwf hb (hS _ hst _ (List.mem_singleton.mpr rfl))
+  · obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp he
+    cases st <;> simp only [reduceCtorEq] at hb
+    rename_i c g' u
+    split at hb
+    · next hgg =>
+      have hgg : g' = g := beq_iff_eq.mp hgg
+      subst hgg
+      have hcl := hS _ hst _ (List.mem_singleton.mpr rfl)
+      rw [eo_to_smt_mkImp] at hcl
+      exact defBinding_sound hty hwf hb (eval_imp_true_of' hcl hg)
+    · cases hb
+
+/-- Where the guard holds, the instance of the definition and that of the counterexample that
+`sameAtB` relates have the same value. -/
+theorem sameAt_eval (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {sts : List Step}
+    (hS : ∀ st ∈ sts, ∀ t ∈ st.clauses, __smtx_model_eval M (__eo_to_smt t) = .Boolean true)
+    {g ψd ψ : Term} (hg : __smtx_model_eval M (__eo_to_smt g) = .Boolean true)
+    (h : sameAtB sts g ψd ψ = true) :
+    __smtx_model_eval M (__eo_to_smt ψd) = __smtx_model_eval M (__eo_to_smt ψ) := by
+  simp only [sameAtB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with rfl | ⟨⟨h1, h2⟩, h3 | ⟨⟨t1, t2⟩, h3⟩⟩
+  · rfl
+  · have hσ := cxBindings_hold hty hwf hS hg
+    rw [← eval_substN_cx hσ 8 _ h1, ← eval_substN_cx hσ 8 _ h2, h3]
+  · have hσ := cxBindings_hold hty hwf hS hg
+    rw [← eval_substN_cx hσ 8 _ h1, ← eval_substN_cx hσ 8 _ h2, ← eval_simpTF hty hwf _ t1,
+      ← eval_simpTF hty hwf _ t2, h3]
+
+/-- The definition of a literal holds with an instance of the same value in the place of its own. -/
+theorem def_of_same {M : SmtModel} {g i tp ψd ψ : Term}
+    (hd : __smtx_model_eval M (__eo_to_smt (mkImp g (Inox.Extend.mkEq i (mkImp tp ψd)))) = .Boolean true)
+    (he : __smtx_model_eval M (__eo_to_smt ψd) = __smtx_model_eval M (__eo_to_smt ψ)) :
+    __smtx_model_eval M (__eo_to_smt (mkImp g (Inox.Extend.mkEq i (mkImp tp ψ)))) = .Boolean true := by
+  rw [eo_to_smt_mkImp, eo_to_smt_mkEq, eo_to_smt_mkImp] at hd ⊢
+  simp only [__smtx_model_eval] at hd ⊢
+  rw [← he]
+  exact hd
+
 /-- One side of `CongCx`: the literal `i` of an instance of a counterexample of the quantifier `q`
-with the typing `tp`, defined under a guard that unit propagation over `C` shows where `p` holds. -/
+with the typing `tp`, defined under a guard that unit propagation over `C` shows where `p` holds, as
+the instance `ψd` that is the instance `ψ` of the counterexample where the guard holds (`sameAtB`). -/
 def CxSide (C : List SmtTerm) (sts : List Step) (p i tp q : Term) : Prop :=
-  ∃ g ψ c, Step.defineGuarded i g (mkImp tp ψ) ∈ sts ∧ Step.skolem c q ψ ∈ sts ∧
+  ∃ g ψd ψ c, Step.defineGuarded i g (mkImp tp ψd) ∈ sts ∧ Step.skolem c q ψ ∈ sts ∧
+    sameAtB sts g ψd ψ = true ∧
     Inox.Instantiate.instanceOf q ψ = true ∧
     unitFact C (.imp (__eo_to_smt p) (__eo_to_smt g)) = true ∧
     __smtx_typeof (__eo_to_smt tp) = .Bool ∧ __smtx_typeof (__eo_to_smt ψ) = .Bool ∧
@@ -217,25 +396,28 @@ theorem congCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hp : __smtx_model_eval M (__eo_to_smt p) = .Boolean true)
     (h : CongCx C sts p i1 i2) :
     __smtx_model_eval M (__eo_to_smt i1) = __smtx_model_eval M (__eo_to_smt i2) := by
-  obtain ⟨σ, tp1, q1, tp2, q2, ⟨g1, ψ1, c1, hd1, hs1, hi1, hg1, htp1, hψ1, hq1⟩,
-    ⟨g2, ψ2, c2, hd2, hs2, hi2, hg2, htp2, hψ2, hq2⟩, hσ, hcl, hT, heq, hqo, htpeq, htpo⟩ := h
+  obtain ⟨σ, tp1, q1, tp2, q2, ⟨g1, ψd1, ψ1, c1, hd1, hs1, hm1, hi1, hg1, htp1, hψ1, hq1⟩,
+    ⟨g2, ψd2, ψ2, c2, hd2, hs2, hm2, hi2, hg2, htp2, hψ2, hq2⟩, hσ, hcl, hT, heq, hqo, htpeq, htpo⟩ := h
   have hv := eval_closure_eqs hty hwf hC hp hcl hT
-  exact cx_lit_eq hty hwf ⟨hi1⟩ ⟨hi2⟩ (eval_step_clause hS hd1 rfl) (eval_step_clause hS hd2 rfl)
-    (eval_step_clause hS hs1 rfl) (eval_step_clause hS hs2 rfl)
-    (eval_imp_true_of (unitFact_sound hty hwf hC hg1) hp)
-    (eval_imp_true_of (unitFact_sound hty hwf hC hg2) hp)
+  have hg1' := eval_imp_true_of (unitFact_sound hty hwf hC hg1) hp
+  have hg2' := eval_imp_true_of (unitFact_sound hty hwf hC hg2) hp
+  exact cx_lit_eq hty hwf ⟨hi1⟩ ⟨hi2⟩
+    (def_of_same (eval_step_clause hS hd1 rfl) (sameAt_eval hty hwf hS hg1' hm1))
+    (def_of_same (eval_step_clause hS hd2 rfl) (sameAt_eval hty hwf hS hg2' hm2))
+    (eval_step_clause hS hs1 rfl) (eval_step_clause hS hs2 rfl) hg1' hg2'
     htp1 hψ1 hq1 htp2 hψ2 hq2
     (by rw [heq, eval_eq_of_substSmt hσ hv hqo])
     (by rw [htpeq, eval_eq_of_substSmt hσ hv htpo])
 
 /-- **The premise of a `Holds` fact** `(=> p i)`: `i` is the literal of an instance of a
 counterexample of a quantifier `q` among the steps (`CxSide`), unit propagation over `C` makes a
-quantifier `q'` true where `p` holds, such as one that the query asserts there, which the clauses
+quantifier `q'` of a clause true where `p` holds, such as one that the query asserts there, which the clauses
 of the intended model of `X` say (`asmClauses`), and `q` is `q'` with the closures `σ` in place,
 whose equalities unit propagation shows where `p` holds. -/
 def HoldsCx (C : List SmtTerm) (sts : List Step) (p i : Term) : Prop :=
   ∃ (σ : List (native_String × SmtType × SmtTerm)) (tp q : Term) (q' : SmtTerm),
-    CxSide C sts p i tp q ∧ unitFact C (.imp (__eo_to_smt p) q') = true ∧
+    CxSide C sts p i tp q ∧ (∃ c ∈ C, q' ∈ subsAll c) ∧
+    unitFact C (.imp (__eo_to_smt p) q') = true ∧
     (∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true ∧ noVarB e.2.2 = true) ∧
     (∀ e ∈ σ, unitFact C (.imp (__eo_to_smt p) (.eq (.UConst e.1 e.2.1) e.2.2)) = true) ∧
     (∀ e ∈ σ, __smtx_typeof (.UConst e.1 e.2.1) = e.2.1 ∧ e.2.1 ≠ .None ∧ e.2.1 ≠ .RegLan) ∧
@@ -250,10 +432,12 @@ theorem holdsCx_holds (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     (hp : __smtx_model_eval M (__eo_to_smt p) = .Boolean true)
     (h : HoldsCx C sts p i) :
     __smtx_model_eval M (__eo_to_smt i) = .Boolean true := by
-  obtain ⟨σ, tp, q, q', ⟨g, ψ, c, hd, hs, hi, hg, htp, hψ, hq⟩, hu, hσ, hcl, hT, heq, hqo⟩ := h
+  obtain ⟨σ, tp, q, q', ⟨g, ψd, ψ, c, hd, hs, hm, hi, hg, htp, hψ, hq⟩, -, hu, hσ, hcl, hT, heq, hqo⟩ := h
   have hv := eval_closure_eqs hty hwf hC hp hcl hT
-  exact cx_lit_true hty hwf ⟨hi⟩ (eval_step_clause hS hd rfl) (eval_step_clause hS hs rfl)
-    (eval_imp_true_of (unitFact_sound hty hwf hC hg) hp) htp hψ hq
+  have hg' := eval_imp_true_of (unitFact_sound hty hwf hC hg) hp
+  exact cx_lit_true hty hwf ⟨hi⟩
+    (def_of_same (eval_step_clause hS hd rfl) (sameAt_eval hty hwf hS hg' hm))
+    (eval_step_clause hS hs rfl) hg' htp hψ hq
     (by rw [heq, eval_eq_of_substSmt hσ hv hqo]
         exact eval_imp_true_of (unitFact_sound hty hwf hC hu) hp)
 

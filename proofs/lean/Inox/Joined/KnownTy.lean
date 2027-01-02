@@ -493,9 +493,9 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
   rw [tcv_params hS hf] at hv hw
   by_cases hfo : ∀ T ∈ Ts, FoTy P T ∧ FoKeys P T
   · exact same_results_fo hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 rfl) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
   · exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-      (sameUpto_sameR hS) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
+      (sameUpto_sameR hS) (AsmsAlike.asms hqa) (askOf_withAnswers.2 rfl) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/
@@ -565,7 +565,7 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
         simp [hqa.2 _ _ hd]
     · simp [ha]
   · rw [env_types, resolve_empty hO]
-    exact admitted_of_tcv (noOpaque_of_typingWF hTW) hEr hf
+    exact admitted_of_tcv (hTW.noOpaque_partial hP.prog) hEr hf
 
 /-- Where functions are partial, Inox gives the types of `knTy` exactly to the values of type-checked
 closures of them. -/

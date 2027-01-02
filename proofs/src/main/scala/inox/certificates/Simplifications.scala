@@ -333,6 +333,7 @@ object Simplifications {
     def inhabited(s: SExpr, seen: Set[String] = Set()): Boolean = s match {
       case Atom("Int" | "Bool" | "Real" | "String" | "Char" | "UnitTuple") => true
       case SList(List(Atom("_"), Atom("BitVec"), _)) => true
+      case SList(List(Atom("_"), Atom("FloatingPoint"), _, _)) | Atom("RoundingMode") => true
       case SList(Atom("!") :: base :: annotations) =>
         !annotations.contains(Atom(":restrict")) && inhabited(base, seen)
       case SList(List(Atom("Set" | "Bag"), _)) => true

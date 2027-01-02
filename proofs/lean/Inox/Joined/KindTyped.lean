@@ -35,10 +35,23 @@ open Inox.TypeSubst (dsubst bindS noS bindS_bind_types_lookup adt_fields_dsubst)
 
 variable {L : Link} {R : InputRead} {O : Oracle}
 
+/-- What `InputRead.innerOk` says, of the instances `S` of datatypes at type arguments with refinements,
+which are closed under the fields. -/
+def InnerOk (R : InputRead) (T : Ty) : Prop :=
+  ∃ S, instsOk R.fnOk R.ctors R.sorts S = true ∧ innerOkB R.fnOk (instIn S) T = true
+
+theorem innerOk_spec {T : Ty} (h : R.innerOk T = true) : InnerOk R T := by
+  unfold InputRead.innerOk at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact ⟨[], rfl, h⟩
+  · split at h
+    · cases h
+    · exact ⟨_, Bool.and_eq_true_iff.mp h⟩
+
 /-- Inox types the value `v` at a type with the erasure of `T`, the function values inside of which
 terminate at their erasures (`InputRead.innerOk`). -/
 def TyAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
-  ∃ E T', erase T' = erase T ∧ R.innerOk T' = true ∧ O.has_type R.program (.Env [] E) v T' = true
+  ∃ E T', erase T' = erase T ∧ InnerOk R T' ∧ O.has_type R.program (.Env [] E) v T' = true
 
 theorem baseTy_ne_ref {x : Id} {B : Ty} {p : Expr} : ∀ T : Ty, baseTy T ≠ .RefinementType x B p
   | .RefinementType _ U _ => by rw [baseTy]; exact baseTy_ne_ref U
@@ -47,7 +60,7 @@ theorem baseTy_ne_ref {x : Id} {B : Ty} {p : Expr} : ∀ T : Ty, baseTy T ≠ .R
   | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
   | .SigmaType _ _ => by simp [baseTy]
 
-theorem innerOk_baseTy : ∀ {T : Ty}, R.innerOk T = true → R.innerOk (baseTy T) = true
+theorem innerOk_baseTy {d} : ∀ {T : Ty}, innerOkB R.fnOk d T = true → innerOkB R.fnOk d (baseTy T) = true
   | .RefinementType _ B _, h => by
     simp only [innerOkB] at h; rw [baseTy]; exact innerOk_baseTy (T := B) h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
@@ -57,7 +70,7 @@ theorem innerOk_baseTy : ∀ {T : Ty}, R.innerOk T = true → R.innerOk (baseTy 
 
 mutual
 /-- The erasure of a type is of `innerOk`. -/
-theorem innerOk_erase : ∀ T : Ty, R.innerOk (erase T) = true
+theorem innerOk_erase {d} : ∀ T : Ty, innerOkB R.fnOk d (erase T) = true
   | .RefinementType _ T _ => by rw [erase_refinement]; exact innerOk_erase T
   | .TupleType Ts => by simp only [erase, innerOkB]; exact innersOk_erase Ts
   | .SetType T => by simp only [erase, innerOkB]; exact innerOk_erase T
@@ -65,7 +78,7 @@ theorem innerOk_erase : ∀ T : Ty, R.innerOk (erase T) = true
   | .MapType K V => by
     simp only [erase, innerOkB, innerOk_erase K, innerOk_erase V, Bool.and_self]
   | .ADTType _ Us => by
-    simp only [erase, innerOkB, erase_all_erase_all]; exact tysEqB_refl _
+    simp only [erase, innerOkB, erase_all_erase_all, tysEqB_refl, Bool.true_or]
   | .FunctionType As U => by
     simp only [erase, innerOkB, InputRead.fnOk, totalFnTy, Bool.or_eq_true, List.all_eq_true]
     refine .inl (.inr fun A hA => ?_)
@@ -80,12 +93,12 @@ theorem innerOk_erase : ∀ T : Ty, R.innerOk (erase T) = true
     simp only [erase, innerOkB]; exact innersOk_append ps U (innerOk_erase U)
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => rfl
-theorem innersOk_erase : ∀ Ts : List Ty, R.innersOk (erase_all Ts) = true
+theorem innersOk_erase {d} : ∀ Ts : List Ty, innersOkB R.fnOk d (erase_all Ts) = true
   | [] => rfl
   | T :: Ts => by
     simp only [erase_all, innersOkB, innerOk_erase T, innersOk_erase Ts, Bool.and_self]
-theorem innersOk_append : ∀ (ps : List Param) (U : Ty), R.innerOk (erase U) = true →
-    R.innersOk (append_types (erase_params ps) [erase U]) = true
+theorem innersOk_append {d} : ∀ (ps : List Param) (U : Ty), innerOkB R.fnOk d (erase U) = true →
+    innersOkB R.fnOk d (append_types (erase_params ps) [erase U]) = true
   | [], U, h => by simp [erase_params, append_types, innersOkB, h]
   | .Param _ T :: ps, U, h => by
     simp only [erase_params, append_types, innersOkB, innerOk_erase T, innersOk_append ps U h,
@@ -95,24 +108,25 @@ end
 /-- A value that Inox types at an erasure is of `TyAt`. -/
 theorem tyAt_erase {T : Ty} {v : Value} {E : List Binding}
     (h : O.has_type R.program (.Env [] E) v (erase T) = true) : TyAt O R T v :=
-  ⟨E, _, erase_erase T, innerOk_erase T, h⟩
+  ⟨E, _, erase_erase T, ⟨[], rfl, innerOk_erase T⟩, h⟩
 
 section
 variable (hO : O.Sound) (hTW : O.TypingWF R.program)
 include hO hTW
 
 theorem TyAt.base {T : Ty} {v : Value} (h : TyAt O R T v) :
-    ∃ E T', erase (baseTy T') = erase T ∧ R.innerOk (baseTy T') = true ∧
+    ∃ E T' S, erase (baseTy T') = erase T ∧ (instsOk R.fnOk R.ctors R.sorts S = true ∧
+      innerOkB R.fnOk (instIn S) (baseTy T') = true) ∧
       O.has_type R.program (.Env [] E) v (baseTy T') = true := by
-  obtain ⟨E, T', h1, h2, h3⟩ := h
-  exact ⟨E, T', by rw [← erase_baseTy, h1], innerOk_baseTy h2, has_type_base hO hTW _ h3⟩
+  obtain ⟨E, T', h1, ⟨S, hS, h2⟩, h3⟩ := h
+  exact ⟨E, T', S, by rw [← erase_baseTy, h1], ⟨hS, innerOk_baseTy h2⟩, has_type_base hO hTW _ h3⟩
 
 /-- A function value of `TyAt` is typed at the erasure of its type in every environment, where its type
 isn't one of those whose function values needn't terminate there. -/
 theorem TyAt.has_type_fn {T : Ty} {v : Value} (h : TyAt O R T v) (hT : isFnTy T = true)
     (hl : R.loose T = false) (E : List Binding) :
     O.has_type R.program (.Env [] E) v (erase T) = true := by
-  obtain ⟨E', T', h1, h2, h3⟩ := h.base hO hTW
+  obtain ⟨E', T', S, h1, ⟨hS, h2⟩, h3⟩ := h.base hO hTW
   have hf : isFnTy (baseTy T') = true := by rw [← isFnTy_erase_eq, h1, isFnTy_erase_eq]; exact hT
   have hok : R.fnOk (baseTy T') = true := by
     generalize hB : baseTy T' = B at h2 hf
@@ -123,8 +137,8 @@ theorem TyAt.has_type_fn {T : Ty} {v : Value} (h : TyAt O R T v) (hT : isFnTy T 
   exact has_type_erase_isFn hO hTW hf (fnOk_spec hok ((loose_erase h1).trans hl)) h3 E
 
 omit hO hTW in
-theorem sigma_tyAt : ∀ {ps : List Param} {U : Ty} {vs : List Value} {E : List Binding},
-    R.paramsOk ps = true → R.innerOk U = true →
+theorem sigma_tyAt {S} (hS : instsOk R.fnOk R.ctors R.sorts S = true) : ∀ {ps : List Param} {U : Ty} {vs : List Value} {E : List Binding},
+    paramsOkB R.fnOk (instIn S) ps = true → innerOkB R.fnOk (instIn S) U = true →
     SigmaTyped O R.program (.Env [] E) vs ps U → ∀ {Ts : List Ty},
       append_types (erase_params ps) [erase U] = erase_all Ts → List.Forall₂ (TyAt O R) Ts vs
   | [], U, [v], E, _, hU, h, Ts, he => by
@@ -132,7 +146,7 @@ theorem sigma_tyAt : ∀ {ps : List Param} {U : Ty} {vs : List Value} {E : List 
     match Ts, he with
     | [T], he =>
       simp only [erase_all, List.cons.injEq, and_true] at he
-      exact .cons ⟨E, U, he, hU, h⟩ .nil
+      exact .cons ⟨E, U, he, ⟨S, hS, hU⟩, h⟩ .nil
     | [], he => simp [erase_all] at he
     | _ :: _ :: _, he => simp [erase_all] at he
   | .Param x P :: ps, U, v :: vs, E, hp, hU, h, Ts, he => by
@@ -142,7 +156,7 @@ theorem sigma_tyAt : ∀ {ps : List Param} {U : Ty} {vs : List Value} {E : List 
     match Ts, he with
     | T :: Ts, he =>
       simp only [erase_all, List.cons.injEq] at he
-      exact .cons ⟨E, P, he.1, hp.1, h.1⟩ (sigma_tyAt hp.2 hU h.2 he.2)
+      exact .cons ⟨E, P, he.1, ⟨S, hS, hp.1⟩, h.1⟩ (sigma_tyAt hS hp.2 hU h.2 he.2)
     | [], he => simp [erase_all] at he
   | [], _, [], _, _, _, h, _, _ => h.elim
   | [], _, _ :: _ :: _, _, _, _, h, _, _ => h.elim
@@ -150,14 +164,14 @@ theorem sigma_tyAt : ∀ {ps : List Param} {U : Ty} {vs : List Value} {E : List 
 
 theorem TyAt.tuple {Ts : List Ty} {vs : List Value} (h : TyAt O R (.TupleType Ts) (.TupleV vs)) :
     List.Forall₂ (TyAt O R) Ts vs := by
-  obtain ⟨E, T', h1, h2, h3⟩ := h.base hO hTW
+  obtain ⟨E, T', S, h1, ⟨hS, h2⟩, h3⟩ := h.base hO hTW
   generalize hB : baseTy T' = B at h1 h2 h3
   cases B <;> simp only [erase, reduceCtorEq, Ty.TupleType.injEq] at h1
   case TupleType Us =>
     simp only [innerOkB] at h2
     obtain ⟨_, hv, h⟩ := (has_type_tuple hO hTW).mp h3
     cases hv
-    have go : ∀ {Us Ts : List Ty} {vs : List Value}, erase_all Us = erase_all Ts → R.innersOk Us = true →
+    have go : ∀ {Us Ts : List Ty} {vs : List Value}, erase_all Us = erase_all Ts → innersOkB R.fnOk (instIn S) Us = true →
         List.Forall₂ (fun v t => O.has_type R.program (.Env [] E) v t = true) vs Us →
         List.Forall₂ (TyAt O R) Ts vs := by
       intro Us Ts vs he hok h
@@ -170,78 +184,99 @@ theorem TyAt.tuple {Ts : List Ty} {vs : List Value} (h : TyAt O R (.TupleType Ts
         | cons =>
           simp only [erase_all, List.cons.injEq] at he
           simp only [innersOkB, Bool.and_eq_true] at hok
-          exact .cons ⟨E, _, he.1, hok.1, h⟩ (ih he.2 hok.2)
+          exact .cons ⟨E, _, he.1, ⟨S, hS, hok.1⟩, h⟩ (ih he.2 hok.2)
     exact go h1 h2 h
   case SigmaType ps U =>
     simp only [innerOkB, Bool.and_eq_true] at h2
     obtain ⟨_, hv, h⟩ := (has_type_sigma hO hTW).mp h3
     cases hv
-    exact sigma_tyAt h2.1 h2.2 h h1
+    exact sigma_tyAt hS h2.1 h2.2 h h1
   case RefinementType => exact absurd hB (baseTy_ne_ref T')
 
 theorem TyAt.set {A t : Ty} {xs : List Value} (h : TyAt O R (.SetType A) (.SetV t xs)) :
     ∀ x ∈ xs, TyAt O R A x := by
-  obtain ⟨E, T', h1, h2, h3⟩ := h.base hO hTW
+  obtain ⟨E, T', S, h1, ⟨hS, h2⟩, h3⟩ := h.base hO hTW
   generalize hB : baseTy T' = B at h1 h2 h3
   cases B <;> simp only [erase, reduceCtorEq, Ty.SetType.injEq] at h1
   case SetType U =>
     obtain ⟨_, _, hv, -, h, -⟩ := (has_type_set hO hTW).mp h3
     cases hv
-    exact fun x hx => ⟨E, U, h1, h2, h x hx⟩
+    exact fun x hx => ⟨E, U, h1, ⟨S, hS, h2⟩, h x hx⟩
   case RefinementType => exact absurd hB (baseTy_ne_ref T')
 
 theorem TyAt.map {A B k t : Ty} {es : List MapEntry} {d : Value}
     (h : TyAt O R (.MapType A B) (.MapV k t es d)) :
     (∀ a b, MapEntry.MapEntry a b ∈ es → TyAt O R A a ∧ TyAt O R B b) ∧ TyAt O R B d := by
-  obtain ⟨E, T', h1, h2, h3⟩ := h.base hO hTW
+  obtain ⟨E, T', S, h1, ⟨hS, h2⟩, h3⟩ := h.base hO hTW
   generalize hB : baseTy T' = C at h1 h2 h3
   cases C <;> simp only [erase, reduceCtorEq, Ty.MapType.injEq] at h1
   case MapType U W =>
     simp only [innerOkB, Bool.and_eq_true] at h2
     obtain ⟨_, _, _, _, hv, -, -, hd, h, -⟩ := (has_type_map hO hTW).mp h3
     cases hv
-    exact ⟨fun a b hm => ⟨⟨E, U, h1.1, h2.1, (h a b hm).1⟩, ⟨E, W, h1.2, h2.2, (h a b hm).2⟩⟩,
-      ⟨E, W, h1.2, h2.2, hd⟩⟩
+    exact ⟨fun a b hm => ⟨⟨E, U, h1.1, ⟨S, hS, h2.1⟩, (h a b hm).1⟩, ⟨E, W, h1.2, ⟨S, hS, h2.2⟩, (h a b hm).2⟩⟩,
+      ⟨E, W, h1.2, ⟨S, hS, h2.2⟩, hd⟩⟩
   case RefinementType => exact absurd hB (baseTy_ne_ref T')
 
 /-- The fields of the values of the datatypes of `kf`, where the types of the fields are of `kfIn`. -/
 theorem TyAt.adt (hk : L.kfIn R = true) {s : Id} {tps t : List Ty} {c : Id} {vs : List Value}
     (hd : L.kfdom s tps = true) (h : TyAt O R (.ADTType s tps) (.ADTV c t vs)) :
     List.Forall₂ (TyAt O R) (fieldsAt R.ctors R.sorts s tps c) vs := by
-  obtain ⟨E, T', h1, h2, h3⟩ := h.base hO hTW
+  obtain ⟨E, T', S, h1, ⟨hS, h2⟩, h3⟩ := h.base hO hTW
   generalize hB : baseTy T' = C at h1 h2 h3
   cases C <;> simp only [erase, reduceCtorEq, Ty.ADTType.injEq] at h1
   case ADTType s' Us =>
     obtain ⟨rfl, h1⟩ := h1
-    have hUs := tysEqB_eq (by simpa only [innerOkB] using h2)
-    have hUt : Us = erase_all tps := hUs.symm.trans h1
     obtain ⟨_, _, _, fs, s3, tparams, inv, eq, hv, -, hc, hs, -⟩ :=
       has_type_adt_lk (O := O) hO (fns := R.funs) (cs := R.ctors) (ss := R.sorts) hTW h3
     cases hv
     obtain rfl := lookup_sort_name hs
-    have hf := adt_fields_dsubst hTW rfl hc hs (fun U hU => by
-      rw [← hUs] at hU
-      obtain ⟨B, -, rfl⟩ := Inox.QEquiv.mem_erase_all hU
-      exact Inox.QEquiv.closedN_erase B []) h3
-    have hk := List.all_eq_true.mp hk _ (kfdom_mem hd)
-    simp only [hs, List.all_eq_true] at hk
-    have hk := hk _ (Inox.Simplified.lookup_ctor_mem hc).1
-    simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hk
+    have hm := (Inox.Simplified.lookup_ctor_mem hc).1
+    -- the type arguments are closed, and the types of the fields are of `InnerOk`
+    have ⟨hcl, hfs⟩ : (∀ U ∈ Us, pair_type [] [] [] U U = some []) ∧ ∀ p ∈ fs, match p with
+        | .Param _ T0 => InnerOk R (dsubst (fun x => (tparams.zip Us).lookup x) T0) := by
+      simp only [innerOkB, Bool.or_eq_true] at h2
+      rcases h2 with h2 | h2
+      · have hUs := tysEqB_eq h2
+        have hUt : Us = erase_all tps := hUs.symm.trans h1
+        refine ⟨fun U hU => ?_, fun p hp => ?_⟩
+        · rw [← hUs] at hU
+          obtain ⟨B, -, rfl⟩ := Inox.QEquiv.mem_erase_all hU
+          exact Inox.QEquiv.closedN_erase B []
+        · have hk := List.all_eq_true.mp hk _ (kfdom_mem hd)
+          simp only [hs, List.all_eq_true] at hk
+          have hk := hk _ hm
+          simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at hk
+          obtain ⟨x, T0⟩ := p
+          rw [hUt]
+          exact innerOk_spec (hk _ hp)
+      · obtain ⟨⟨s', Us'⟩, hmem, hi⟩ := List.any_eq_true.mp h2
+        simp only [Bool.and_eq_true, beq_iff_eq] at hi
+        obtain ⟨rfl, hi⟩ := hi
+        obtain rfl := tysEqB_eq hi
+        have h := List.all_eq_true.mp hS _ hmem
+        simp only [Bool.and_eq_true, List.all_eq_true] at h
+        refine ⟨fun U hU => pair_closed_tys (h.1 U hU) _, fun p hp => ?_⟩
+        obtain ⟨x, T0⟩ := p
+        refine ⟨S, hS, h.2 _ ?_⟩
+        simp only [instFields, hs, List.mem_flatMap]
+        exact ⟨_, hm, by simpa using ⟨_, hp, rfl⟩⟩
+    have hf := adt_fields_dsubst hTW rfl hc hs hcl h3
     simp only [fieldsAt, hc, hs]
-    clear hc h3 h2 h
+    clear hc h3 h2 h hm
     induction hf with
     | nil => exact .nil
     | @cons p v fs vs hp _ ih =>
+      have hp0 := hfs _ (.head _)
       obtain ⟨x, T0⟩ := p
       obtain ⟨w', hp⟩ := hp
       simp only [substParams, List.map_cons]
-      refine .cons ⟨w', _, ?_, hk _ (.head _), ?_⟩ (ih fun p hp => hk p (.tail _ hp))
-      · rw [paramTy, ← erase_substTy_dsubst, erase_all_erase_all, ← erase_tsubst_substTy, ← erase_tsubst_substTy]
+      refine .cons ⟨w', _, ?_, hp0, ?_⟩ (ih fun p hp => hfs p (.tail _ hp))
+      · rw [paramTy, ← erase_substTy_dsubst, h1, ← erase_tsubst_substTy, ← erase_tsubst_substTy]
         congr 2
         funext x
         rw [lookup_eraseSub, lookup_eraseSub, lookup_zip_map_erase]
-      · rw [← hUt]
-        rwa [show (bindS noS (bind_types tparams Us [])) = fun x => (tparams.zip Us).lookup x from
+      · rwa [show (bindS noS (bind_types tparams Us [])) = fun x => (tparams.zip Us).lookup x from
           funext (bindS_bind_types_lookup tparams Us)] at hp
   case RefinementType => exact absurd hB (baseTy_ne_ref T')
 

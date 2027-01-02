@@ -1492,10 +1492,15 @@ trait SymbolOps extends TypeOps { self =>
     * `proofs`): it doesn't decide the types with refinements nor the type parameters. */
   private[inox] def certifiablyInhabited(tpe: Type, seen: Set[Type] = OrderedSet()): Boolean = tpe match {
     case IntegerType() | BooleanType() | RealType() | StringType() | CharType() | UnitType() | BVType(_, _) => true
+    case FPType(_, _) | RoundingMode => true
     case SetType(_) | BagType(_) => true
     case MapType(_, to) => certifiablyInhabited(to, seen)
     case FunctionType(_, to) => certifiablyInhabited(to, seen)
+    // the checker has a value of a dependent function type where it returns an integer, a
+    // Boolean or the unit (`inertWit`), as the body of a closure of these needs no admission
+    case PiType(_, IntegerType() | BooleanType() | UnitType()) => true
     case TupleType(tps) => tps.forall(certifiablyInhabited(_, seen))
+    case SigmaType(params, to) => params.forall(vd => certifiablyInhabited(vd.tpe, seen)) && certifiablyInhabited(to, seen)
     case adt: ADTType => !seen(adt) && !adt.getSort.hasInvariant &&
       adt.getSort.constructors.exists(_.fields.forall(vd => certifiablyInhabited(vd.getType, seen + adt)))
     case _ => false
@@ -1565,7 +1570,9 @@ trait SymbolOps extends TypeOps { self =>
     }
 
     body match {
-      case Forall(args2, body) =>
+      // an inner quantifier that binds a name of the outer one stays, as the merged one would
+      // bind the name twice
+      case Forall(args2, body) if args2.forall(vd => !args.exists(_.id == vd.id)) =>
         if (r.active) r.rewrite("merge", Forall(args ++ args2, body))
         simpForall(args ++ args2, body, r)
       case And(es) => liftForalls(es, andJoin, (f, _) => opts.assumeChecked && f.params.forall(vd => certifiablyInhabited(vd.tpe)))

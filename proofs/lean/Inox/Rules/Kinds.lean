@@ -117,7 +117,7 @@ theorem ctx_intended (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r :
     Ctx G O P D S Γ env (pathsI r) M :=
   let hC := ctx_sem (all := r.fresh) (cands := startCands r) hM.1
     (fun _st hst _t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
-    hM.2 hbase hE halls
+    hM.2.1 hbase hE halls
   { hC with
     enab := fun q hq hne hv => (List.mem_append.mp hq).elim (fun h => hC.enab q h hne hv) fun h =>
       commonEnab_true hC.enab q h hv
@@ -129,7 +129,43 @@ theorem inv_callsI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTypin
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e) {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     (hC : Ctx G O P D S Γ env (pathsI r) M) : Inv G O P D S M (callsI r) :=
-  inv_guardedCallsOn hO hTW hty hS hP hEnv hDr hSr hEB hC (inv_startsI hM)
+by
+  have hg := fun J (hJ : Inv G O P D S M J) => inv_guardedCallsOn hO hTW hty hS hP hEnv hDr hSr hEB hC hJ
+  have key : ∀ (sts : List Step) (J : List (SmtTerm × SmtTerm)), (∀ st ∈ sts, st ∈ r.fresh) → Inv G O P D S M J →
+      Inv G O P D S M (laterStarts (fun J c bs => enablesSemBQ (condSrcOf r) (pathsI r) J (startCands r) c bs)
+        (startCands r) (semTargets r) sts J) := by
+    intro sts
+    induction sts with
+    | nil => exact fun J _ hJ => hJ
+    | cons st sts ih =>
+      intro J hsub hJ
+      have hsub' := fun s hs => hsub s (List.mem_cons_of_mem _ hs)
+      unfold laterStarts
+      split
+      · next h => cases h
+      · next _ c bs sts' h =>
+        cases h
+        refine ih _ hsub' ?_
+        split
+        · next hc =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+          obtain ⟨⟨⟨-, hbs⟩, hcy⟩, hchk⟩ := hc
+          refine inv_append (fun q hq hv => ?_) hJ
+          have hq := (List.mem_filter.mp (List.mem_filter.mp hq).1)
+          have hqc := of_decide_eq_true hq.2
+          obtain ⟨b', hb', hbv⟩ := hC.enab (__eo_to_smt c, bs.map __eo_to_smt)
+            (List.mem_append_left _ (List.mem_filterMap.mpr ⟨_, hsub _ List.mem_cons_self, by simp only [hcy]; rfl⟩))
+            (by cases bs <;> simp at hbs ⊢) (hqc ▸ hv)
+          obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb'
+          exact callMeans_of_enablesSemBQ hO hTW hty hS hP hEnv hM.2.2 rfl hC hJ hchk hb hbv q hq.1 hqc
+        · exact hJ
+      · next h => cases h; exact ih _ hsub' hJ
+  unfold callsI callsFrom
+  have h1 := hg _ (inv_startsI hM)
+  simp only
+  split
+  · exact h1
+  · exact hg _ (key _ _ (fun _ h => h) h1)
 
 end Sound
 

@@ -147,14 +147,30 @@ def goodItems (B : SmtTerm → Option (List SmtTerm × Ty)) (defs : List (SmtTer
     | some (gs, T) => if tyBeq T (.ADTType q.d []) then some (gs, t, k.sel t) else none
     | none => none
 
-/-- The calls among the terms `ts` of the invariants `is` on the elements of sets and on the parts of these. -/
+/-- The type that `Rs` gives the term, with its tests. -/
+def elemMemTy (Rs : List (SmtTerm × List SmtTerm × Ty)) (t : SmtTerm) : Option (List SmtTerm × Ty) :=
+  Rs.findSome? fun p => if p.1 = t then some p.2 else none
+
+/-- The terms that one of `ts` states to be in a set that `goodTy` gives a type, with the type of its elements, under
+this statement and the tests of the set. -/
+def memTys (B : SmtTerm → Option (List SmtTerm × Ty)) (defs : List (SmtTerm × SmtTerm)) (ts : List SmtTerm) :
+    List (SmtTerm × List SmtTerm × Ty) :=
+  ts.filterMap fun t => match t with
+    | .set_member e a => match goodTy D B defs 100 a with
+      | some (gs, .SetType E) =>
+        if valTyB D E && decide (__smtx_typeof e = trT D E) && decide (__smtx_typeof t = .Bool) then
+          some (e, .set_member e a :: gs, E) else none
+      | _ => none
+    | _ => none
+
+/-- The calls among the terms `ts` of the invariants `is` on the terms that `u` accepts. -/
 def goodInvs (S : List Sig) (B : SmtTerm → Option (List SmtTerm × Ty)) (defs : List (SmtTerm × SmtTerm))
-    (is : List (Id × Id)) (ts : List SmtTerm) : List SmtTerm :=
+    (u : SmtTerm → Bool) (is : List (Id × Id)) (ts : List SmtTerm) : List SmtTerm :=
   let is := is.filterMap fun (i, d) => (S.find? fun s => s.name == i && !s.prop &&
     tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [.ADTType d []])).map (·, d)
   ts.filterMap fun t => match t with
     | .Apply f a => match is.find? fun p => decide (f = ClassShape.head D p.1) with
-      | some (_, d) => if usesElem defs 100 a && decide (__smtx_typeof (.Apply f a) = .Bool) then
+      | some (_, d) => if u a && decide (__smtx_typeof (.Apply f a) = .Bool) then
           match goodTy D B defs 100 a with
           | some (gs, T') => if tyBeq T' (.ADTType d []) then some (impsOf gs (.Apply f a)) else none
           | none => none
@@ -168,11 +184,15 @@ def elemClausesWith (S : List Sig) (Γ : List (Id × Ty)) (B : SmtTerm → Optio
     (is : List (Id × Id)) (defs : List (SmtTerm × SmtTerm)) (ts : List SmtTerm) : List SmtTerm :=
   if dataCheck D then
     let us := ts.filter (usesElem defs 100)
-    if us.isEmpty then [] else
-      goodInvs D S B defs is ts ++ qs.flatMap fun q => match classShape D S q with
+    let ms := memTys D B defs ts
+    if us.isEmpty && ms.isEmpty then [] else
+      -- the terms that are in sets, each with the parts that the steps select of it
+      let ms := ms.map fun m => (m, ts.filter fun t => selBase t = m.1)
+      goodInvs D S B defs (usesElem defs 100) is ts ++
+        (ms.flatMap fun m => goodInvs D S (elemMemTy [m.1]) [] (fun a => selBase a = m.1.1) is ts) ++ qs.flatMap fun q => match classShape D S q with
         | none => []
         | some k =>
-          let es := goodItems D B defs q k us
+          let es := goodItems D B defs q k us ++ ms.flatMap fun m => goodItems D (elemMemTy [m.1]) [] q k m.2
           if es.isEmpty then [] else itemClauses D k es (es ++ testedItems D q k Γ [] ts)
   else []
 
@@ -313,6 +333,48 @@ theorem goodTy_sound (hty : LogosTyping) (hD : dataCheck D = true) (hw : model_w
         obtain ⟨v, a1, a2, a3⟩ := g2 hg
         exact ⟨v, a1, a2, (eval_eq_true_eq (hdefs p hp) fun r hr => trV_ne_regLanV D _ _ (a3.symm.trans hr)).trans a3⟩
 
+/-- A set whose value is that of a set of a type has the value that it states to be in it as one of its elements. -/
+theorem eval_mem (_hD : DataOk D) {e a : SmtTerm} {B E : Ty} {xs : List Value}
+    (h1 : HasV D (.SetV B xs) (.SetType E)) (h3 : __smtx_model_eval M a = trV D (.SetV B xs))
+    (h : __smtx_model_eval M (.set_member e a) = .Boolean true) : ∃ y ∈ xs, __smtx_model_eval M e = trV D y := by
+  obtain ⟨_, _, e', hB, -, -⟩ := hasV_set h1
+  cases e'
+  rw [__smtx_model_eval.eq_def] at h
+  simp only at h
+  rw [h3, trV, trVl_eq, hB] at h
+  obtain ⟨y, hy, h⟩ := List.mem_map.mp (Inox.TypedTerms.mem_of_setOf h)
+  exact ⟨y, hy, h.symm⟩
+
+/-- The terms of `memTys` are good where those of `B` are. -/
+theorem memTys_good (hty : LogosTyping) (hD : dataCheck D = true) (hw : model_wf M)
+    {B : SmtTerm → Option (List SmtTerm × Ty)} (hB : ∀ t gs T, B t = some (gs, T) → GoodTerm D I M t gs T)
+    {defs : List (SmtTerm × SmtTerm)} (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
+    {ts : List SmtTerm} : ∀ p ∈ memTys D B defs ts, GoodTerm D I M p.1 p.2.1 p.2.2 := by
+  intro p hp
+  have hD' := dataOk_of_check hD
+  obtain ⟨t, -, hp⟩ := List.mem_filterMap.mp hp
+  split at hp
+  swap
+  · cases hp
+  next e a =>
+  split at hp
+  swap
+  · cases hp
+  next gs E h1 =>
+  split at hp
+  swap
+  · cases hp
+  next he =>
+  cases hp
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at he
+  obtain ⟨g1, g2⟩ := goodTy_sound hty hD hw hB hdefs _ _ _ _ h1
+  refine ⟨List.forall_mem_cons.mpr ⟨eval_bool hty hw he.2, g1⟩, fun h => ?_⟩
+  obtain ⟨hm, hg⟩ := List.forall_mem_cons.mp h
+  obtain ⟨w, a1, a2, a3⟩ := g2 hg
+  obtain ⟨B1, xs, rfl, -, -, hxs⟩ := hasV_set a1
+  obtain ⟨y, hy, he⟩ := eval_mem hD' a1 a3 hm
+  exact ⟨y, hxs y hy, fun x d hx => a2 x d ((Inside.self.elem hy).trans hx), he⟩
+
 variable (G O P D) in
 /-- The value of the datatype `d` is its own class where `d` is of one of the quotients `qs`, and satisfies the invariants
 of `is` of `d`. -/
@@ -342,9 +404,25 @@ theorem elemClausesWith_hold (hty : LogosTyping) (hw : model_wf M) (hC : ∀ m, 
   split at hc
   · cases hc
   have hD' := dataOk_of_check hD
-  have hs := fun t gs T => goodTy_sound hty hD hw hB hdefs 100 t gs T
-  rcases List.mem_append.mp hc with hc | hc
-  · obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  have hm : ∀ m ∈ memTys D B defs ts, ∀ t gs T, elemMemTy [m] t = some (gs, T) →
+      GoodTerm D (OwnOrHeld G O P D qs is) M t gs T := by
+    intro m hm t gs T h
+    simp only [elemMemTy, List.findSome?_cons, List.findSome?_nil] at h
+    split at h
+    · next h' =>
+      split at h'
+      · next he =>
+        cases h
+        have h0 := memTys_good hty hD hw hB hdefs m hm
+        rw [he, Option.some.inj h'] at h0
+        exact h0
+      · cases h'
+    · cases h
+  have hinv : ∀ {B' : SmtTerm → Option (List SmtTerm × Ty)} {defs' : List (SmtTerm × SmtTerm)} {u : SmtTerm → Bool},
+      (∀ t gs T, goodTy D B' defs' 100 t = some (gs, T) → GoodTerm D (OwnOrHeld G O P D qs is) M t gs T) →
+      ∀ c ∈ goodInvs D S B' defs' u is ts, __smtx_model_eval M c = .Boolean true := by
+    intro B' defs' u hs c hc
+    obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
     split at hc
     swap
     · cases hc
@@ -385,34 +463,50 @@ theorem elemClausesWith_hold (hty : LogosTyping) (hw : model_wf M) (hC : ∀ m, 
     simp only [List.map_cons, List.map_nil, applyAll] at h
     rw [ClassShape.head, eval_apply_plain M rfl, a5, h]
     rfl
+  have hit : ∀ {B' : SmtTerm → Option (List SmtTerm × Ty)} {defs' : List (SmtTerm × SmtTerm)} {us : List SmtTerm},
+      (∀ t gs T, goodTy D B' defs' 100 t = some (gs, T) → GoodTerm D (OwnOrHeld G O P D qs is) M t gs T) →
+      ∀ q ∈ qs, ∀ k, classShape D S q = some k → ∀ p ∈ goodItems D B' defs' q k us, TestedOk G O P D q M p := by
+    intro B' defs' us hs q hq k hk p hp
+    obtain ⟨fx, hct, -⟩ := classShape_spec hk
+    obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
+    split at ht
+    swap
+    · cases ht
+    next gs T hT =>
+    split at ht
+    swap
+    · cases ht
+    next he =>
+    cases ht
+    cases tyBeq_eq _ _ he
+    obtain ⟨g1, g2⟩ := hs _ _ _ hT
+    refine ⟨g1, fun h => ?_⟩
+    obtain ⟨w, a4, a1, a5⟩ := g2 h
+    have hww := (a1 w _ .self).1 q hq rfl
+    obtain ⟨x, rfl⟩ := (hok q hq).shape w a4
+    exact ⟨x, _, a4, hww, a4, hww, a5, eval_sel1 hD' hct a5⟩
+  have hs := fun t gs T => goodTy_sound hty hD hw hB hdefs 100 t gs T
+  have hsm := fun m hm' t gs T => goodTy_sound hty hD hw (hm m hm') (defs := []) (fun _ h => by cases h) 100 t gs T
+  rcases List.mem_append.mp hc with hc | hc
+  · rcases List.mem_append.mp hc with hc | hc
+    · exact hinv hs c hc
+    · obtain ⟨m, hm', hc⟩ := List.mem_flatMap.mp hc
+      obtain ⟨m', hm0, rfl⟩ := List.mem_map.mp hm'
+      exact hinv (hsm m' hm0) c hc
   · obtain ⟨q, hq, hc⟩ := List.mem_flatMap.mp hc
     split at hc
     · cases hc
     next k hk =>
     split at hc
     · cases hc
-    obtain ⟨fx, hct, -⟩ := classShape_spec hk
-    have hes : ∀ p ∈ goodItems D B defs q k (ts.filter (usesElem defs 100)), TestedOk G O P D q M p := by
-      intro p hp
-      obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
-      split at ht
-      swap
-      · cases ht
-      next gs T hT =>
-      split at ht
-      swap
-      · cases ht
-      next he =>
-      cases ht
-      cases tyBeq_eq _ _ he
-      obtain ⟨g1, g2⟩ := hs _ _ _ hT
-      refine ⟨g1, fun h => ?_⟩
-      obtain ⟨w, a4, a1, a5⟩ := g2 h
-      have hww := (a1 w _ .self).1 q hq rfl
-      obtain ⟨x, rfl⟩ := (hok q hq).shape w a4
-      exact ⟨x, _, a4, hww, a4, hww, a5, eval_sel1 hD' hct a5⟩
-    exact itemClauses_hold (hok q hq) hk hC hPC hes (fun p hp => (List.mem_append.mp hp).elim (hes p)
+    refine itemClauses_hold (hok q hq) hk hC hPC (fun p hp => ?_) (fun p hp => (List.mem_append.mp hp).elim (fun hp => ?_)
       (testedItems_ok hty (hok q hq) hvars (hown q hq) (fun y hy => by cases hy) hw hC hV hk p)) c hc
+    all_goals
+      rcases List.mem_append.mp hp with hp | hp
+      · exact hit hs q hq k hk p hp
+      · obtain ⟨m, hm', hp⟩ := List.mem_flatMap.mp hp
+        obtain ⟨m', hm0, rfl⟩ := List.mem_map.mp hm'
+        exact hit (hsm m' hm0) q hq k hk p hp
 
 end Sound
 
@@ -433,7 +527,7 @@ def elemPartsX (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
   let D := dataOf r
   let ts := stepSubterms r
   let defs := stepDefs r
-  if !instsApart R L es || (ts.filter (usesElem defs 100)).isEmpty then fun _ => [] else
+  if !instsApart R L es || ts.all (fun t => !(usesElem defs 100 t || t matches .set_member _ _)) then fun _ => [] else
   let qs := quotClasses R r L Q es
   let is := elemInvs R r L es
   let ps := partVars R L es

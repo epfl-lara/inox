@@ -794,7 +794,7 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if qs.isEmpty || !dataCheck D then J
   else
-    let gs := ofHeads (callHeads p D S qs J) (byGuard (callCands r))
+    let gs := ofHeads (callHeads p D S qs J) (byGuard (lamCands r D qs))
     let σ := p.binds
     let σT := constTab σ
     let nm0 := fun t => flatT (normTT σ σT 8 t)

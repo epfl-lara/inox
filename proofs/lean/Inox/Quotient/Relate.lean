@@ -358,8 +358,9 @@ theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
 /-! ## Maps -/
 
 theorem r_map {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ht : KeyCnt P K t) (ht' : KeyCnt P K t') :
-    Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d') ↔ MapR O P D.F Rep K (Rl V) xs d ys d' := by
+    (ht : CountIs P t (progKeyN P (keyTy K))) (ht' : CountIs P t' (progKeyN P (keyTy K))) :
+    Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d') ↔
+      MapR O P D.F Rep (keyTy K) K (Rl V) xs d ys d' := by
   constructor
   · intro h
     cases h with
@@ -375,7 +376,8 @@ theorem r_map {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d
     · exact Classical.epsilon_spec (h.right k v m).2
 
 theorem r_map_left {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (h : Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')) : MapR O P D.F Rep K (Rl V) xs d ys d' := by
+    (h : Rl (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')) :
+    MapR O P D.F Rep (keyTy K) K (Rl V) xs d ys d' := by
   cases h with
   | map l r h1 h2 h3 h4 h5 h5l h5r h6 =>
     exact ⟨fun k v m => ⟨h1 k v m, _, h3 k v m⟩, fun k v m => ⟨h2 k v m, _, h4 k v m⟩,
@@ -383,7 +385,8 @@ theorem r_map_left {K : Shape} {V : ST} {t u t' u' : Ty} {xs ys : List MapEntry}
 
 theorem r_map_inv {K : Shape} {V : ST} {a b : Value} (h : Rl (.map K V) a b) :
     ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
-      MapR O P D.F Rep K (Rl V) xs d ys d' ∧ KeyCnt P K t ∧ KeyCnt P K t' := by
+      MapR O P D.F Rep (keyTy K) K (Rl V) xs d ys d' ∧ CountIs P t (progKeyN P (keyTy K)) ∧
+        CountIs P t' (progKeyN P (keyTy K)) := by
   cases h with
   | map l r h1 h2 h3 h4 h5 h5l h5r h6 h7 h8 =>
     exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, (r_map (u := .UnitType) (u' := .UnitType) h7 h8).1
@@ -612,19 +615,20 @@ theorem r_adt_sh {s : Id} {θ : List Ty} (hc : CmpSort D P s θ) {a b : Value} :
     · cases hn
 
 theorem r_map_sh {K W : Shape} {a b : Value} :
-    Rl (.map K (.sh W)) a b ↔ Rl (.sh (.map K W)) a b := by
+    Rl (.map K (.sh W)) a b ↔ Rl (.sh (.map (keyTy K) K W)) a b := by
+  have hC := keysCount_of_keysOk (P := P) hO (keysOk_keyTy K)
   have e : (Rl (.sh W)) = Alike O P D.F Rep W := by
     funext x y; exact propext r_sh
   constructor
   · intro h
     obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, h', i1, i2⟩ := r_map_inv h
     rw [e] at h'
-    exact .sh ((alike_map hO hL i1 i2).2 h')
+    exact .sh ((alike_map hO hL hC i1 i2).2 h')
   · intro h
     have h := r_sh.1 h
-    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, i1, i2⟩ := alike_map_inv h
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, _, i1, i2⟩ := alike_map_inv h
     rw [r_map i1 i2, e]
-    exact (alike_map hO hL i1 i2).1 h
+    exact (alike_map hO hL hC i1 i2).1 h
 
 omit hL in
 /-- Two representations that the equivalence holds of are of equal values of the quotient. -/

@@ -8,6 +8,7 @@ public import Inox.Joined.QuotAbs
 public import Inox.Joined.QuotCall
 public import Inox.Lowered.QuotientApps
 public import Inox.Certify.ClassOk
+public import Inox.Joined.InvCond
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -219,11 +220,11 @@ theorem ClassHyps.clk {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality 
   repKind_clK H.boolKinds.cmp (H.keysOf hf hc) (H.repb _ _ _ _ _ hf hc (H.kinds.quot hf hc))
 
 /-- `abs_chosen` of what `ClassHyps` says. -/
-theorem ClassHyps.abs {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+theorem ClassHyps.abs {st : Bool} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {x x' : Value} (hx : Has K.kinds Cd k x)
     (hd : Cd.data (.ADTV c tps [x])) (h : VK K C k x x' CT) :
     ∃ w', (∀ c' tps', K c tps = some c' →
-      absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
+      absBy st K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
         VK K C (.data s) (.ADTV c tps [x]) w' CT :=
   abs_chosen H.sound H.kinds H.reps H.laws H.low (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩) H.rep H.ok H.keeps H.congr
     hf hc (H.clk hf hc) hx hd h
@@ -242,12 +243,12 @@ theorem ClassHyps.quot_iff {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equa
 omit [FunTyping] in
 /-- The class function gives the same value for the representations of equivalent values: what it gives
 is the same choice. -/
-theorem ClassHyps.absBy_same {c s f d : Id} {tps θ θ' : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+theorem ClassHyps.absBy_same {st : Bool} {c s f d : Id} {tps θ θ' : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {x y x' y' : Value} (hx : Has K.kinds Cd k x)
     (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT) (hy : Has K.kinds Cd k y)
     (hdy : Cd.data (.ADTV c tps [y])) (hvy : VK K C k y y' CT)
     (h : EqvH O Ps f tps x y) {N : LK → Value → Prop} :
-    absBy K Cd C CT N c tps s k [.ADTV d θ [x']] = absBy K Cd C CT N c tps s k [.ADTV d θ' [y']] := by
+    absBy st K Cd C CT N c tps s k [.ADTV d θ [x']] = absBy st K Cd C CT N c tps s k [.ADTV d θ' [y']] := by
   have hs := H.kinds.quot hf hc
   have hk := H.repb _ _ _ _ _ hf hc hs
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
@@ -271,12 +272,12 @@ theorem ClassHyps.absBy_same {c s f d : Id} {tps θ θ' : List Ty} {k : LK} (hf 
 
 /-- What a value of the kind of a quotient is lowered to is its own class: the class function gives the
 same SMT value for it. -/
-theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
+theorem own_class {st : Bool} {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c')
     (hp : qArg S (.ADTType (nm s) []) = true) {x w' : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (h : VK K C (.data s) (.ADTV c tps [x]) w' CT)
     (hT : HasV D w' (.ADTType (nm s) [])) :
-    ∃ w'', absBy K Cd C CT (LowTyped D nm) c tps s k [w'] = .Ok w'' ∧
+    ∃ w'', absBy st K Cd C CT (LowTyped D nm) c tps s k [w'] = .Ok w'' ∧
       HasV D w'' (.ADTType (nm s) []) ∧ trV D w'' = trV D w' := by
   have hs := H.kinds.quot hf hc
   have hB : BaseOk K.kinds E T := H.kinds.eqOk
@@ -310,10 +311,10 @@ answers the class function `q.g` of the quotient of the constructor `c` at `tps`
 the classes, each value of the representation in the query is one that the input has (`hup`), and the
 equivalence of the query gives what that of the input does: the Boolean that it gives where it gives
 Booleans (`hB`, `hcall`), and the truth of a predicate otherwise (`hcallP`). -/
-theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
+theorem classOk_of {st : Bool} {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
     (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
     (hp : qArg S (.ADTType (nm s) []) = true)
-    (hd : q.d = nm s) (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
+    (hd : q.d = nm s) (hG : G q.g = some (absBy st K Cd C CT (LowTyped D nm) c tps s k))
     (hone : ∀ c' d i fs, findCtor D c' = some (d, i, fs) → d.name = nm s → c' = q.c)
     (hup : q.full = true → ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
@@ -323,12 +324,18 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
       ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b))
     (hcallP : q.hasF = true → q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
       Rep f tps y → VK K C k x x' CT → VK K C k y y' CT →
-      ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y)) :
+      ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y))
+    (hupI : q.fullI = true → ∀ x', HasV D x' (kindLowTy nm k) →
+      Inox.Certify.InvDeep D q.invs (.ADTV q.c [] [x']) (.ADTType q.d []) →
+      ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
+    (hsig : SigTys D q.invs)
+    (hresI : ∀ y y', Has K.kinds Cd k y → VK K C k y y' CT → HasV D y' (kindLowTy nm k) →
+      Inox.Certify.InvDeep D q.invs (.ADTV q.c [] [y']) (.ADTType q.d [])) :
     Inox.Certify.ClassOk G O P D q := by
   have hs := H.kinds.quot hf hc
   obtain ⟨-, ⟨d, i, fs, h1, h2, h3⟩, -⟩ := H.data _ _ _ _ _ hc hs hc'
   have hgo : ∀ {v w}, Inox.Certify.ClassOf G O P D q v w ↔
-      ∃ w', absBy K Cd C CT (LowTyped D nm) c tps s k [v] = .Ok w' ∧
+      ∃ w', absBy st K Cd C CT (LowTyped D nm) c tps s k [v] = .Ok w' ∧
         HasV D w' (.ADTType (nm s) []) ∧ trV D w' = trV D w := by
     intro v w
     rw [Inox.Certify.ClassOf, hd]
@@ -357,16 +364,21 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
       Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
   have habs : ∀ {x x'}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
-      ∃ w', absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV q.c [] [x']] = .Ok w' ∧
+      ∃ w', absBy st K Cd C CT (LowTyped D nm) c tps s k [.ADTV q.c [] [x']] = .Ok w' ∧
         HasV D w' (.ADTType (nm s) []) ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
     intro x x' hx hdx hv
     obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
-  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_⟩
-  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
-    obtain ⟨x, hx, hdx, hvx⟩ := hup hfull x' hx'
+  have htot : ∀ x', (∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT) →
+      ∃ w, Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) w ∧ HasV D w (.ADTType q.d []) ∧
+        Inox.Certify.ClassOf G O P D q w w := by
+    rintro x' ⟨x, hx, hdx, hvx⟩
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
     exact ⟨w', hgo.mpr ⟨w', a1, a2, rfl⟩, hd ▸ a2, hgo.mpr (own_class H hf hc hc' hp (hdat hx hdx) a3 a2)⟩
+  refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun hfull v hv => ?_, fun hqf x' y' v w hx hy hv hw => ?_,
+    fun hfull v hv hi => ?_, fun v w hcl hw => ?_⟩
+  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
+    exact htot x' (hup hfull x' hx')
   · obtain ⟨_, e, hx'⟩ := hsh _ hx
     cases e
     obtain ⟨_, e, hy'⟩ := hsh _ hy
@@ -404,12 +416,51 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
       exact ⟨m, b, .inl hm, ((eqvH_of_call H.sound hb).symm.trans hiff)⟩
     · obtain ⟨n, β, hn, hβ⟩ := hcallP hqf hq x y x' y' hx hy rx ry hvx hvy
       exact ⟨n, β, .inr ⟨rfl, hn⟩, hβ.trans hiff⟩
+  · obtain ⟨x', rfl, hx'⟩ := hsh v hv
+    exact htot x' (hupI hfull x' hx' hi)
+  · -- the classes are lowerings of representations of the input, which satisfy the conditions
+    obtain ⟨w', habs, hw', he⟩ := hgo.mp hcl
+    obtain ⟨-, d0, tps', x, x', -, hK, hx, hdx, hvx, hvw⟩ := absBy_some habs
+    obtain ⟨c1, tps1, vs, c2, tps2, tps0, ks, vs', e, rfl, k1, k2, hvs⟩ := vk_data_inv hvw
+    cases e
+    have hB : BaseOk K.kinds E T := H.kinds.eqOk
+    have e0 : tps0 = tps := (hB _ _ _ _ k2 hs).2.symm.trans (hB _ _ _ _ hc hs).2
+    subst tps0
+    rw [hc] at k2
+    cases k2
+    rw [hc'] at k1
+    cases k1
+    have hr := H.ok.has (by rw [hf]; exact Option.some_ne_none _) hc (hdat hx hdx)
+    obtain ⟨y, hy⟩ : ∃ y, C.rep c tps [x] = [y] := by
+      have := has_tuple_length hr
+      revert this
+      cases C.rep c tps [x] with
+      | nil => simp
+      | cons y t => cases t with
+        | nil => exact fun _ => ⟨y, rfl⟩
+        | cons _ _ => simp
+    rw [hy] at hr hvs
+    match vs', hvs with
+    | [y'], hvs =>
+      simp only [VKs, and_true] at hvs
+      have hHy : Has K.kinds Cd k y := by cases hr with | tupleCons h _ => exact h
+      obtain ⟨d2, j2, fs2, e2, rfl, hc2, hvs2⟩ := hasV_adt_val hw'
+      rw [h1] at hc2
+      cases hc2
+      have hy' : HasV D y' (kindLowTy nm k) := by
+        rw [h3] at hvs2
+        simpa [HasVs] using hvs2
+      have hi := hresI y y' hHy hvs hy'
+      have hw'' : HasV D (.ADTV q.c [] [y']) (.ADTType q.d []) := by rw [hd]; exact hw'
+      exact hi.of_trV H.dataOk hsig hw'' hw he
+    | [], hvs => simp [VKs] at hvs
+    | _ :: _ :: _, hvs => simp [VKs] at hvs
 
 /-- The class function of a quotient answers with values of the datatype of the quotient, and with the
 same one for the arguments that are the same SMT value. -/
-theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+theorem graphTy_abs {st : Bool} {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {g : Sig} {x : Id}
-    (hG : G g.name = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
+    (hG : G g.name = some (absBy st K Cd C CT (LowTyped D nm) c tps s k))
     (hret : g.ret = kindLowTy nm (.data s)) (hps : g.params = [(x, kindLowTy nm (.data s))])
     (hp : qArg S (kindLowTy nm (.data s)) = true) : GraphTy G D g := by
   have hs := H.kinds.quot hf hc
@@ -442,13 +493,44 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
           exact e ▸ hfo p hp
         · simp only [List.map_cons, List.map_nil, trV, h1', trVs, List.cons.injEq, and_true] at ht
           injection ht
-  have e := H.absBy_same (d := d) (θ := θ) (θ' := θ') (N := LowTyped D nm) hf hc hy hdy hvy hz hdz hvz
+  have e := H.absBy_same (st := st) (d := d) (θ := θ) (θ' := θ') (N := LowTyped D nm) hf hc hy hdy hvy hz hdz hvz
     (H.congr _ _ _ _ _ hf
       (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hy .tupleNil) hdy))
       (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hz .tupleNil) hdz)) hq)
   rw [h, h'] at e
   cases e
   rfl
+
+/-- **The classes of the lowerings of equivalent representations are the same SMT value**, for the class
+function of the graph `G` of the quotient of the constructor `c` at `tps`, whether or not the query has a
+function for the equivalence. -/
+theorem classOf_eqv {st : Bool} {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
+    (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
+    (hp : qArg S (.ADTType (nm s) []) = true)
+    (hd : q.d = nm s) (hG : G q.g = some (absBy st K Cd C CT (LowTyped D nm) c tps s k))
+    {x y x' y' v w : Value} (hx : Has K.kinds Cd k x) (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT)
+    (hy : Has K.kinds Cd k y) (hdy : Cd.data (.ADTV c tps [y])) (hvy : VK K C k y y' CT)
+    (hv : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) v)
+    (hw : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [y']) w) (h : EqvH O Ps f tps x y) :
+    trV D v = trV D w := by
+  have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
+      Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
+  have hcl : ∀ {x x' v : Value}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
+      Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) v → ∃ v', HasV D v' (.ADTType (nm s) []) ∧
+        VK K C (.data s) (.ADTV c tps [x]) v' CT ∧ trV D v' = trV D v := by
+    intro x x' v hx hdx hvx hv
+    obtain ⟨v', a1, a2⟩ := H.abs hf hc hx hdx hvx
+    obtain ⟨n, v'', hn, hT, he⟩ := hv
+    by_cases h0 : n ≤ 0
+    · rw [fcallA, dite_eq_left h0] at hn; cases hn
+    rw [fcall_graph hG h0, a1 _ [] hc'] at hn
+    cases hn
+    exact ⟨v', hd ▸ hT, a2, he⟩
+  obtain ⟨v', a1, a2, a3⟩ := hcl hx hdx hvx hv
+  obtain ⟨w', b1, b2, b3⟩ := hcl hy hdy hvy hw
+  rw [← a3, ← b3]
+  exact (H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a2 b2 hp
+    (by simp only [finFreeD, finFree, H.finFree]) a1 b1).1 h
 
 end
 

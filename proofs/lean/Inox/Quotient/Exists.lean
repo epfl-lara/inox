@@ -47,7 +47,7 @@ structure Admission (P : Program) (a : Program → Ty → Value → Bool) : Prop
   other : ∀ T v, a (otherProgram P) T v = true
 
 theorem Admission.typingWF {P : Program} {a : Program → Ty → Value → Bool} (h : Admission P a) :
-    (admitting a).TypingWF (otherProgram P) := admitting_typingWF h.closed h.other
+    (admitting a).TypingWF (otherProgram P) := (admitting_typingWF h.closed h.other).toTypingWF
 
 theorem Admission.sound {P : Program} {a : Program → Ty → Value → Bool} (h : Admission P a) :
     (admitting a).Sound := admitting_sound h.closed

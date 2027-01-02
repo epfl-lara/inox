@@ -104,7 +104,7 @@ theorem closed_of_closedErased {T : Ty} (h : closedErased T = true) : Inox.QEqui
   exact closed_erase_k _ T (Nat.lt_succ_self _) (by simpa only [erase_erase] using h.1)
 
 /-- An expression that has a value in an environment has one in those whose type bindings are the same. -/
-theorem eval_tys {O : Oracle} {P : Program} (hRuns : Runs O P) (hO : EvalOk O P) {tys tys' : List TypeBinding}
+theorem eval_tys {O : Oracle} {P P' : Program} (hS : O.Sound) (hTW : O.TypingWF P') (hO : EvalOk O P) {tys tys' : List TypeBinding}
     (hT : Inox.Equivalent.TEq tys tys') {vs : List Binding} {e : Expr} {n : Int} {v : Value}
     (hv : eval O P true n (.Env tys vs) e = .Ok v) : ∃ m v', eval O P true m (.Env tys' vs) e = .Ok v' := by
   have hc : Inox.Equivalent.EV (.ClosureV [] e (.Env tys vs)) (.ClosureV [] e (.Env tys' vs)) := by
@@ -123,7 +123,7 @@ theorem eval_tys {O : Oracle} {P : Program} (hRuns : Runs O P) (hO : EvalOk O P)
     simp only [param_ids, bind_all, append_env]
     rw [dite_eq_right_of_eq_false (eq_false (by omega))]
     exact eval_up hO (by omega) hv
-  obtain ⟨v', h2, -⟩ := (hRuns.ev hc (Inox.Equivalent.values_refl' [])).ok h1
+  obtain ⟨v', h2, -⟩ := (apply_ev hS.toSoundRest hTW hc (Inox.Equivalent.values_refl' [])).ok h1
   rw [apply.eq_def] at h2
   simp only [param_ids, bind_all, append_env] at h2
   split at h2
@@ -231,7 +231,7 @@ theorem paramsTyped_told [ByResults] (hTW : O.Answered) (on : ByResults.on) (hT 
     simp only [param_types, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
     refine ⟨?_, paramsTyped_told hTW on hT h.2 (by simpa [param_types] using hl) hxs⟩
     rw [has_type_sameClosed hTW h.1.2 bs []]
-    exact (hT A h.1.1 [] _).2 ⟨perT_tcv _ _ _ hx, fun _ => hx⟩
+    exact (hT.1 A h.1.1 [] _).2 ⟨perT_tcv _ _ _ hx, fun _ => hx⟩
 
 /-- **The functions of `InputRead.keepsCalls` have values** at arguments that are the same as themselves as
 functions. -/
@@ -291,7 +291,7 @@ theorem keepsCalls_ok [ByResults] (hO : O.Sound) (hTW : O.TypingWF R.program) (o
   have key : ∃ m r, eval O R.program true m (.Env (bind_types d.tparams θ tys) bs) (postBody d.U d.body) = .Ok r := by
     rcases hθ with rfl | hθ
     · exact ⟨m, r, hm⟩
-    · exact eval_tys (runs_of_sound hO hTW) (evalOk_of_sound hO) (Inox.Equivalent.TEq.bind d.tparams
+    · exact eval_tys hO hTW (evalOk_of_sound hO) (Inox.Equivalent.TEq.bind d.tparams
         (closed_list θ (fun T hT => closed_of_closedErased (List.all_eq_true.mp hθ T hT)) [] tys [])) hm
   obtain ⟨m, r, hm⟩ := key
   refine ⟨max m 0 + 1, r, ?_⟩

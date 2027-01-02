@@ -186,6 +186,43 @@ theorem qh_conds (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} {q 
     (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, PHolds G O P n env p :=
   qh_conds_lt hO _ q (Nat.lt_succ_self _) h
 
+theorem feval_and_bool {n : Int} {env : Env} : ∀ {es : List Expr} {v : Value},
+    feval_and G O P n env es = .Ok v → ∃ b, v = .BoolV b
+  | [], v, h => by rw [feval_andA] at h; cases h; exact ⟨true, rfl⟩
+  | e :: es, v, h => by
+    rw [feval_andA] at h
+    ok_split h
+    split at h
+    · exact feval_and_bool h
+    · cases h; exact ⟨false, rfl⟩
+
+/-- A conjunction under assumptions that holds evaluates to `true`. -/
+theorem endsAnd_eval {n : Int} {env : Env} {q : Expr} (hq : endsAnd q = true)
+    (h : ftruth G O P n env q = .Ok true) : feval G O P n env q = .Ok (.BoolV true) := by
+  have hb : ∀ {e : Expr}, endsAnd e = true → ∀ {v : Value}, feval G O P n env e = .Ok v → ∃ b, v = .BoolV b := by
+    intro e
+    induction e using endsAnd.induct with
+    | case1 es =>
+      intro _ v hv
+      rw [fevalA] at hv
+      exact feval_and_bool hv
+    | case2 p b ih =>
+      intro he v hv
+      rw [endsAnd] at he
+      rw [fevalA] at hv
+      ok_split hv
+      split at hv
+      · exact ih he hv
+      · cases hv
+    | case3 p b ih =>
+      intro he v hv
+      exact ih he (Inox.FMono.feval_propAssume_body hv)
+    | case4 e h1 h2 h3 =>
+      intro he
+      rw [endsAnd.eq_def] at he
+      split at he <;> simp_all
+  exact Inox.FMono.ftruth_bool h fun v hv => hb hq hv
+
 /-- The conjuncts (`atomsQ`) of an expression that evaluates to `true` evaluate to `true`. -/
 theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     ∀ (k : Nat) (e : Expr), sizeOf e < k → feval G O P n env e = .Ok (.BoolV true) →

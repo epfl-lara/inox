@@ -92,7 +92,7 @@ object Embedding {
       propEquality(l.getType, seen).isDefined
     case ElementOfSet(a, _) => hasFunctions(a.getType)
     case SubsetOf(a, _) => hasFunctions(a.getType)
-    case IfExpr(_, t, f) => isProposition(t, seen, vars) || isProposition(f, seen, vars)
+    case IfExpr(c, t, f) => isProposition(c, seen, vars) || isProposition(t, seen, vars) || isProposition(f, seen, vars)
     case Assume(_, b) => isProposition(b, seen, vars)
     case Let(vd, v, b) => isProposition(b, seen, if (isProposition(v, seen, vars)) vars + vd.id else vars)
     case v: Variable if vars(v.id) => true
@@ -447,6 +447,21 @@ object Embedding {
         case S.Some(t) => eq_type(ss, eq_sorts(cs, ss, false), false, t)
         case _ => false
       }))
+    def same_subst(sub: S.List[S.Param], sub2: S.List[S.Param]): Boolean =
+      (toSeq(sub) ++ toSeq(sub2)).forall { case S.Param(x, _) =>
+        erase(subst_type(sub, S.TypeParameter(x))) == erase(subst_type(sub2, S.TypeParameter(x)))
+      }
+    def same_ctx(ctx: S.List[S.Param], ctx2: S.List[S.Param], e: S.Expr): Boolean =
+      variables(e).forall(z => !occurs_free(z, e) || ((ctx_type(ctx, z), ctx_type(ctx2, z)) match {
+        case (S.Some(t), S.Some(u)) => erase(t) == erase(u)
+        case _ => false
+      }))
+    def same_types(tys: S.List[S.TypeBinding], tys2: S.List[S.TypeBinding], sub: S.List[S.Param],
+        sub2: S.List[S.Param]): Boolean = throw Unsupported()
+    def same_assumption(p: S.Expr, sub: S.List[S.Param], ctx: S.List[S.Param], q: S.Expr, sub2: S.List[S.Param],
+        ctx2: S.List[S.Param]): Boolean = throw Unsupported()
+    def some_assumption_ok(P: S.Program, gt: S.List[S.Inst], p: S.Expr, sub: S.List[S.Param], ctx: S.List[S.Param]): Boolean =
+      assumption_ok(P, gt, S.Nil(), p, sub, ctx) || (throw Unsupported())
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
     def has_type(v_P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = {
       import S.*

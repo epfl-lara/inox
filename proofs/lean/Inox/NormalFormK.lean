@@ -2,6 +2,7 @@
 module
 
 public import Inox.NormalForm
+public import Inox.KeyCount
 import all Inox.Semantics
 
 @[expose] public section
@@ -23,12 +24,14 @@ namespace Inox
 open Inox.Semantics
 open Classical
 
-/-- The types of keys that a map is compared on key by key: the Booleans, the bit-vectors and the
-characters. -/
+/-- The types of keys that a map is compared on key by key: the Booleans, the bit-vectors, the
+characters, the rounding modes and the floating-point numbers of a format with `1 ≤ e` and `2 ≤ s`. -/
 def finTag : Ty → Bool
   | .BooleanType => true
   | .BVType _ _ => true
   | .CharType => true
+  | .RoundingModeType => true
+  | .FPType e s => decide (1 ≤ e) && decide (2 ≤ s)
   | _ => false
 
 /-- The values of a type of `finTag`. -/
@@ -36,6 +39,8 @@ def tagKeys : Ty → List Value
   | .BooleanType => [.BoolV false, .BoolV true]
   | .BVType s w => (List.range (2 ^ w.toNat)).map fun i : Nat => Value.BVV s w (Int.ofNat i)
   | .CharType => (List.range 65536).map fun i : Nat => Value.CharV (Int.ofNat i)
+  | .RoundingModeType => [.RNE, .RNA, .RTP, .RTN, .RTZ].map Value.RoundingModeV
+  | .FPType e s => KeyCount.fpKeys e s
   | _ => []
 
 mutual

@@ -49,7 +49,7 @@ end
 
 section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
-  (total opn : Bool)
+  (total nf opn : Bool)
 
 mutual
 /-- The check of `typed_of_low`: the contracts of the type are in the elements of its sets, the values
@@ -60,7 +60,7 @@ def deepOk : Ty → Bool
   | .TupleType Ts => deepOks Ts
   | .SetType A => deepOk A
   | .MapType A B => isErased A && (foTy ss (foSorts cs ss) A && foKeys cs ss A) && deepOk B
-  | T => ctOk cs ss GT total opn T
+  | T => ctOk cs ss GT total nf opn T
 /-- `deepOk` of each type. -/
 def deepOks : List Ty → Bool
   | [] => true

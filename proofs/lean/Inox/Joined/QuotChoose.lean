@@ -2,7 +2,9 @@
 module
 
 public import Inox.Joined.QuotInvs
+public import Inox.Joined.QuotModel
 public import Inox.Joined.Foralls
+public import Inox.Joined.CodedLams
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -195,9 +197,37 @@ def Link.ownFnsOf (L : Link) (R : InputRead) (r : TermSteps) (abs : List Id) : L
       else []
     | _ => []
 
+/-- The link `L` without the functions whose calls the graph answers by their values (`giCheck`): a link with quotients
+has none (`Link.firstOrder`), and lowers the bodies of these functions, where the query can say them. -/
+def Link.withBodies (R : InputRead) (L : Link) : Link :=
+  let (gf, gi) := L.gf.partition fun p => (gfInfo R p.1).isSome
+  { L with gf, φ := L.φ ++ gi }
+
+/-- The sorts of sets, maps and tuples among the parts of `A` (`symSort`), with itself. -/
+def symParts : Ty → List Ty
+  | .TupleType Ts => if symSort (.TupleType Ts) then .TupleType Ts :: Ts.attach.flatMap fun ⟨T, _⟩ => symParts T else []
+  | A => if symSort A then [A] else []
+
+/-- The typing symbols of the query over sets, maps and tuples that its quantifiers bind, each with the type of
+the input whose values it holds of and their kind (`Link.typSyms`), among the types of the quantifiers and the
+variables of the input and the types `Us`. -/
+def Link.chooseSyms (L : Link) (R : InputRead) (r : TermSteps) (Us : List Ty) : List (Ty × LK × Id × Ty) :=
+  let qs := ((queryEv r).flatMap (quantTys 20)).filter symSort
+  if qs.isEmpty then [] else
+  let Ts := R.final.flatMap (quantTys 20) ++ (R.funs.flatMap fun | .FunDef _ _ _ Us _ b => quantTys 20 b ++ Us) ++
+    R.vars.map (·.2) ++ Us
+  let Ts := (Ts.filter closedTy ++ Ts).flatMap symParts
+  let syms := typingSyms r L
+  ((qs.flatMap symParts).eraseDups.filterMap fun A =>
+    match Ts.find? fun T => tyEq 100 (_root_.Inox.Joined.lowTy L.τs L.μ T) A,
+      (freeSigs r).find? fun s => syms.contains s.name && ((s.params.map Prod.snd).any (tyEq 100 · A)) with
+    | some T, some s => some (T, ((smKind L.τ (L.ds R) T).or (L.fk R T)).getD (L.ctxD R "" T).2, s.name, A)
+    | _, _ => none)
+
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
 def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
+  let L := L.withBodies R
   let P := R.program
   let D := dataOf r
   let tab := quotTab R L
@@ -239,21 +269,36 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
       ((callInsts [] 10000 b).any (fun c => readFns.any (·.1 == c.1)) ||
         (selFieldsIn 10000 b).any fields.contains)
     | _ => false).map (·.2)
-  let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
+  let Us := L.tys.map (·.2.2)
+  -- the class functions of the constructors whose representations are determined by their lowerings get stuck where
+  -- the invariant fails, where the lowered input has to
+  let part := if !(L.sig R).isPartial then [] else ((abs.map (·.1)).eraseDups.filter fun c => stuckPartCheck R L es [c])
+  let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans, part }
   -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables;
   -- the invariants of the sorts don't guard quantifiers here (`Link.firstOrder`), and those that the query
-  -- assumes of the parts of its variables are those of `invsOf`
+  -- assumes of the parts of its variables are those of `invsOf`; the other names of the lambdas are those whose
+  -- codes the semantics knows (`lamsClosed`)
+  let nf0 := L.nf
   let L : Link := { L with
-    quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
+    lr := L.lr.filter fun p => R.codes (.Lambda p.2.1 p.2.2)
+    quots := some Q, typFns := L.typFns ++ L.ownFnsOf R r (abs.map (·.2.2)), typFnsK := [], tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
-  -- (`richVarTy`): only the link with the quotients keeps the equality of these
+  -- (`richVarTy`): only the link with the quotients keeps the equality of these, also those with function values where
+  -- the link matches one only along these types
+  let ks := if L.kf.any (fun p => richIn L.μ p.1 p.2 && L.μ.all fun q => !(Inox.Lowered.tyEq 100 q.1 (.ADTType p.1 p.2)))
+    then L.kd ++ L.kf else L.kd
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
-    (L.kd.length + 1) L.kd
+    (ks.length + 1) ks
   let L : Link := { L with kd := [], kf }
   let L : Link := { L with quots := some { Q with invs := invsOf R r L Q es } }
   -- the functions that the calls of the invariants are checked with (`invFunsCheck`)
   let L0 : Link := { L with ri := L.φ.map Prod.fst }
-  some ({ L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }, es)
+  let L : Link := { L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }
+  let L' : Link := { L with typSyms := L.chooseSyms R r Us }
+  let L : Link := if symsCheck R r L' Q then L' else L
+  -- the functions that say where the applications of its dispatchers fail
+  let nf := nf0.filter fun p => nfCheck R r L p && failsCheck R r { L with nf := [p] } Q
+  some ({ L with nf }, es)
 
 /-- The refinements of the results of uninterpreted functions that the lowering may assume of their calls next to
 quotients (`urefsQuotCheck`). -/

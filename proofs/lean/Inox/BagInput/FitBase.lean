@@ -1061,7 +1061,7 @@ theorem enc_wbag {N : Names} {T A : Ty} (hn : noBag N T = true) (h : encTy N T =
     ∃ B, T = .BagType B ∧ encTy N B = A := by
   have e := dec_enc N T hn
   rw [h] at e
-  simp only [decTy, ↓reduceIte] at e
+  simp only [Encoded.decTy, ↓reduceIte] at e
   subst e
   simp only [encTy, Ty.ADTType.injEq, List.cons.injEq, and_true, true_and] at h
   exact ⟨_, rfl, h⟩

@@ -127,7 +127,7 @@ def grouped (ps : List Param) (b : Expr) : Option Expr :=
 the parameters `ps`, with the same results where its variables have values of the types `Γ` and the facts
 `Fs0` hold, `b` first, and these with their sums and products grouped by what the lambda captures (`grouped`). -/
 def sameBodies (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
-  let bs := b :: simpBodies R (bothStep R Γ Fs0) [] ps b
+  let bs := b :: if asmsInvsFixed R.program then simpBodies R (bothStep R Γ Fs0) [] ps b else []
   bs ++ bs.filterMap (grouped ps)
 
 section
@@ -199,7 +199,7 @@ theorem eqStep_equiv (hO : O.Sound) {As : Asm} (hA : Inox.FLocal.ALocal As) {R :
       · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩
       · exact Inox.Steps.stepCheck_refines hO hA
 
-theorem bothStep_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+theorem bothStep_vals {R : InputRead} [Follow.AsmsSim R.program] (hO : O.Sound) (hG : ∀ e, GTSub R.program (R.stepGt e))
     {Γ : List (Id × Ty)} {Fs : List Fact} (e : Expr) (s : Step) :
     ValsTo O R.program Γ Fs e (bothStep R Γ Fs e s) ∧ ValsTo O R.program Γ Fs (bothStep R Γ Fs e s) e := by
   unfold bothStep
@@ -245,11 +245,15 @@ theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.prog
     ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
   have rf : ∀ e, ValsTo O R.program Γ Fs e e ∧ ValsTo O R.program Γ Fs e e := fun e =>
     ⟨fun _ _ _ _ m _ hv => ⟨m, hv⟩, fun _ _ _ _ m _ hv => ⟨m, hv⟩⟩
-  have hb : ∀ c ∈ b :: simpBodies R (bothStep R Γ Fs) [] ps b, ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
+  have hb : ∀ c ∈ b :: (if asmsInvsFixed R.program then simpBodies R (bothStep R Γ Fs) [] ps b else []), ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
     intro c h
     rcases List.mem_cons.mp h with rfl | h
     · exact rf _
-    · obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
+    split at h
+    on_goal 2 => cases h
+    next hfix =>
+      have := Follow.asmsSim_of_fixed hfix
+      obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
       exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
         rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b
   rcases List.mem_append.mp h with h | h
@@ -320,7 +324,7 @@ def resOkB (R : InputRead) (U : Ty) : Bool := deepTyB (pCs R.program) (pSs R.pro
 theorem resOkB_spec {R : InputRead} {U : Ty} (h : resOkB R U = true) : DeepTy R.program (erase U) := deepTyB_spec h
 
 /-- Equivalent functions have equivalent results. -/
-theorem apply_equiv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {W : Oracle} (w : World O P W)
+theorem apply_equiv (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {W : Oracle} (w : World O P W)
     {f g : Value} (hfg : Inox.Equivalent.EV f g) {n : Int} {xs : List Value} {r : Value}
     (hr : apply W P true n f xs = .Ok r) :
     ∃ r', apply W P true n g xs = .Ok r' ∧ Inox.Equivalent.EV r r' := by

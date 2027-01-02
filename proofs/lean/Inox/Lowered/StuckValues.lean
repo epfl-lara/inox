@@ -31,7 +31,7 @@ def LSig.vals (S : LSig) : LSig :=
     uconst := fun _ _ => none, inl := fun _ => none,
     gfuns := fun _ => none, lemmas := fun _ => none, urefs := [], total := false, isPartial := true,
     loose := false,
-    invFn := fun _ => none, invSep := false }
+    invFn := fun _ => none, invSep := false, invPred := fun _ => none }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
 def CtorsNoInv (Ps : Program) (S : LSig) : Prop :=
@@ -99,8 +99,8 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       lem := fun _ _ _ h => by simp [LSig.vals] at h,
       holds := fun p h => hSrc.holds p (by simpa [LSig.vals] using h), keeps := hSrc.keeps,
       good := hSrc.good, pre := fun _ h => by simp [LSig.vals] at h,
-      call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead,
-      qty := hSrc.qty, uconst := uconstsOk_none fun _ _ => rfl }
+      call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, part := hSrc.part, partOk := hSrc.partOk, read := hSrc.read, selRead := hSrc.selRead,
+      qty := hSrc.qty, uconst := uconstsOk_none fun _ _ => rfl, invP := invPOk_none fun _ => rfl }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, fun _ _ _ _ _ h => by simp [LSig.vals] at h, hLamC.bool,

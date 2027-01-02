@@ -402,7 +402,7 @@ theorem no_solution_of_chosen {Rep : Id → List Ty → Value → Prop} {O : Ora
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
-  {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id} {ch : Value → Value}
+  {Rep : Id → List Ty → Value → Prop} {RK : Ty → Ty → Prop} {K : Id → Option Id} {ch : Value → Value}
   {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop}
 
 /-- What `readRep` reads of a value of a quotient of one field. -/
@@ -439,8 +439,8 @@ theorem readChosen_congr (hch : Choice O P F Rep ch) {s : Id} {tps : List Ty} {a
 which is the one that the value is lowered with: the read of the lowered value is the lowered
 answer, as the representations of a shape are lowered. -/
 theorem readChosen_low {a a' x : Value} {sel : Id} (h : readChosen Ps ch sel [a] = .Ok x)
-    (l : LowQ Ps K ch RS J a a') : ∃ c' tps' x', a' = .ADTV c' tps' [x'] ∧
-      ((∃ f tps T, RS f tps = some T ∧ Lows Ps K (LowQ Ps K ch RS J) x x') ∨
+    (l : LowQ Ps RK K ch RS J a a') : ∃ c' tps' x', a' = .ADTV c' tps' [x'] ∧
+      ((∃ f tps T, RS f tps = some T ∧ Lows Ps RK K (LowQ Ps RK K ch RS J) x x') ∨
         ((∃ f tps, RS f tps = none) ∧ J x x')) := by
   simp only [readChosen] at h
   split at h

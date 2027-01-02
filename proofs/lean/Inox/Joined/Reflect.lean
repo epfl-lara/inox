@@ -4,6 +4,8 @@ module
 public import Inox.Abstracted
 public import Inox.Closures
 public import Inox.Joined.LamRuns
+public import Inox.Joined.CtorInv
+public import Inox.Joined.StepCtx
 public import Inox.Joined.BodySteps
 public import Inox.Lowered.CheckSound
 public import Inox.Lowered.Total
@@ -340,18 +342,18 @@ end Val
 def slotKinds (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) : List LK :=
   (kindOf S Γ a).toList ++ [.int, .real, .bool, .prim, .any]
 
-/-- The subexpressions of `a` that operations don't build, each with what `ok` gives for it. -/
-def findSlots (ok : Expr → Option (Expr × LK)) : Nat → Expr → Inox.Halts.Slots
+/-- The subexpressions of `a` that operations don't build, or that are ones of `stop`, each with what `ok` gives for it. -/
+def findSlots (stop : Expr → Bool) (ok : Expr → Option (Expr × LK)) : Nat → Expr → Inox.Halts.Slots
   | 0, _ => []
   | n + 1, a =>
-    match (if Inox.Halts.readsEnv a then none else Inox.Halts.operands a) with
-    | some es => es.flatMap (findSlots ok n)
+    match (if Inox.Halts.readsEnv a || stop a then none else Inox.Halts.operands a) with
+    | some es => es.flatMap (findSlots stop ok n)
     | none => match ok a with
       | some p => [(a, p)]
       | none => []
 
 /-- Whether the operation `e` has a value wherever `e'`, that it is lowered to, has one: each
-subexpression of it that operations don't build is related by `re` to one that `e'` reads, and, on
+subexpression of it that operations don't build, or that constructs a value of a sort with an invariant, is related by `re` to one that `e'` reads, and, on
 the values of these subexpressions, the operations of `e` don't run out of fuel in `Q` and are
 lowered to `e'` by the rules under which nothing gets stuck on one side only (`LSig.vals`). -/
 def opB (Q : Program) (S : LSig) (Γ : Id → Option (Expr × LK))
@@ -360,7 +362,7 @@ def opB (Q : Program) (S : LSig) (Γ : Id → Option (Expr × LK))
   | none => false
   | some es =>
     let rs := Inox.Halts.readAll 1000 e'
-    let M := es.flatMap (findSlots (fun a => rs.findSome? fun a' =>
+    let M := es.flatMap (findSlots (!Inox.Halts.ctorNoInvB Q ·) (fun a => rs.findSome? fun a' =>
       (slotKinds S Γ a).findSome? fun k =>
         if lowersCheck S 1000 Γ a a' k && re Γ a a' then some (a', k) else none) 1000)
     match Inox.Halts.absE Q M 1000 e with
@@ -369,8 +371,8 @@ def opB (Q : Program) (S : LSig) (Γ : Id → Option (Expr × LK))
         (slotKinds S Γ e).any
           (lowersCheck S.vals 1000 (Inox.Halts.slotCtx 0 M) e1 e')
 
-theorem findSlots_mem {ok : Expr → Option (Expr × LK)} : ∀ {n : Nat} {a : Expr}
-    {p : Expr × Expr × LK}, p ∈ findSlots ok n a → ok p.1 = some p.2
+theorem findSlots_mem {stop : Expr → Bool} {ok : Expr → Option (Expr × LK)} : ∀ {n : Nat} {a : Expr}
+    {p : Expr × Expr × LK}, p ∈ findSlots stop ok n a → ok p.1 = some p.2
   | 0, _, _, h => by cases h
   | n + 1, a, p, h => by
     rw [findSlots] at h
@@ -527,6 +529,10 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
     let int2 (a b a' b' : Expr) : Bool :=
       re Γ a a' && lc Γ a a' .int && re Γ b b' && lc Γ b b' .int
     totalB 1000 Γ e .any || opB R.program S Γ re e e' ||
+    (match e, e' with
+      | .ADT c _ es, .ADT _ _ es' => decide (es.length = es'.length) &&
+          (es.zip es').all (fun p => re Γ p.1 p.2) && Inox.Joined.ctorInvB R.funs R.ctors R.sorts c es
+      | _, _ => false) ||
     (match ofTrue e' with
       | some x => re Γ e x
       | none => false) ||
@@ -722,8 +728,10 @@ theorem opB_interps (R : Inox.Joined.InputRead) (is : List Interpretation) :
       Inox.Halts.noEqB Q = Inox.Halts.noEqB Q' → ctorsNoInvB Q S = ctorsNoInvB Q' S →
       opB Q S Γ re e e' = opB Q' S Γ re e e' := by
     intro Q Q' h hE hC
+    have hc : Inox.Halts.ctorNoInvB Q = Inox.Halts.ctorNoInvB Q' := by
+      funext e; cases e <;> simp only [Inox.Halts.ctorNoInvB, h]
     unfold opB
-    simp only [absE_congr h, haltB_congr h hE, hC]
+    simp only [absE_congr h, haltB_congr h hE, hC, hc]
   exact key (fun _ => rfl) rfl rfl
 
 theorem reflIn_interps (T : FunInsts) (R : Inox.Joined.InputRead) (is : List Interpretation)
@@ -897,6 +905,32 @@ theorem list_vals (hO : O.Sound) {n : Int} {env env' : Env} : ∀ {es es' : List
     · cases h
     · cases h
 
+/-- The arguments of a construction that has a value have values. -/
+theorem ctor_args {n : Int} {env : Env} {c : Id} {tps : List Ty} {es : List Expr} {v : Value}
+    (h : feval G O P n env (.ADT c tps es) = .Ok v) : ∃ vs, feval_list G O P n env es = .Ok vs := by
+  rw [fevalA] at h
+  split at h
+  · next vs hvs => exact ⟨vs, hvs⟩
+  · cases h
+  · cases h
+
+/-- A construction whose arguments have values has one, where its constructor and the literals among its
+arguments tell that the invariant holds (`ctorInvB`). -/
+theorem ctorInv_val (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {q : FunctionEquality} {ft : FunctionTypes} (hP : P = .Program fns cs ss is q ft)
+    {n : Int} {env : Env} {c : Id} {tps : List Ty} {es : List Expr} {vs : List Value}
+    (h : Inox.Joined.ctorInvB fns cs ss c es = true) (hv : feval_list noGraph O P n env es = .Ok vs) :
+    HasVal noGraph O P env (.ADT c tps es) := by
+  have hv := (Inox.FMono.le_eval_list fun a _ => feval_mono_all hO (Int.le_max_left n 1) a env).ok hv
+  have tup := Inox.Joined.feval_mix (O := O) (P := P) (max n 1) env (.Tuple es)
+  rw [fevalA, hv, eval] at tup
+  have hv' : eval_list (O.withAnswers (Inox.Joined.mixAns O P)) P true (max n 1) env es = .Ok vs := by
+    revert tup
+    cases eval_list (O.withAnswers (Inox.Joined.mixAns O P)) P true (max n 1) env es <;> simp
+    exact fun h => h.symm
+  have hc := Inox.Joined.construct_inv hP h hv' tps (j := max n 1) (by omega) env
+  exact ⟨max n 1, _, by rw [Inox.Joined.feval_mix, eval, hv']; exact hc⟩
+
 /-- Expressions that each have a value have values together. -/
 theorem list_total (hO : O.Sound) {env : Env} : ∀ {es : List Expr},
     (∀ e ∈ es, HasVal G O P env e) → ∃ m vs, feval_list G O P m env es = .Ok vs
@@ -1061,9 +1095,18 @@ theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R 
   unfold reflIn at h
   dsimp only at h
   simp only [Bool.or_eq_true, or_assoc] at h
-  rcases h with h | h | h | h | h | h | h
+  rcases h with h | h | h | h | h | h | h | h
   · exact tot h
   · exact opB_sound hO hsim h hE ht (fun a a' hr => ih hr hE ht) hv
+  · split at h
+    swap
+    · cases h
+    next c tps es _ _ es' =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+    obtain ⟨_, hv⟩ := hv
+    obtain ⟨vs', hvs'⟩ := ctor_args hv
+    obtain ⟨k, vs, hvs, -⟩ := list_vals hO h.1.1 (fun p hp => ih (h.1.2 p hp) hE ht) hvs'
+    exact ctorInv_val hO rfl h.2 hvs
   · split at h
     · next x hx =>
       cases ofTrue_eq hx

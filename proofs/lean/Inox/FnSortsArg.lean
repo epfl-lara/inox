@@ -242,13 +242,13 @@ theorem FnsTyAt.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty �
   induction h with
   | base h ho => exact .base h ho
   | sort h hb => exact .sort h hb
-  | @fn b ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu ihs2 ihu =>
     have ht0 := ht
     have hk0 := hk
     simp only [erase, Ty.FunctionType.injEq] at ht
     simp only [argFo, Bool.and_eq_true] at hk
     exact .fn ⟨hg, .fn hg hc hts hu, ht0, hk0⟩ hc
-      (iht (by simp only [erase, ht.1]) (by simp only [argFo]; exact hk.1)) (ihu ht.2 hk.2)
+      (ihs2 (by simp only [erase, ht.1]) (by simp only [argFo]; exact hk.1)) (ihu ht.2 hk.2)
   | tupleCons _ _ ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hk

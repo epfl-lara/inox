@@ -3,6 +3,7 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.Linked
+public import Inox.BagInput.QuantPremises
 public import Inox.BagInput.GuardedInput
 public import Inox.Joined.FnLink
 public import Inox.Joined.OfTyAll
@@ -89,13 +90,14 @@ theorem guardsOk_unguarded {C : Coverage} {R0 Re : InputRead} (h : unguarded C R
 
 /-- What the theorem of the checker asks of the guarded interpretations of `is`: an oracle with
 the properties that it asks of the oracle, under which the guarded interpretations are typed, of the declared types,
-pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
+pure or as `QuantInterpsOk` asks, and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
 the guarded interpretations. -/
 def GuardTransfer (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop :=
   ∃ O' : Oracle, O'.Sound ∧ O'.Respects ∧ O'.ExtCoherent ∧ O'.Answered ∧ (∀ Q, O'.AdmitsAll Q) ∧
     (∀ P, LamsListed O' P (genSig P)) ∧
     InterpsDeclared { R0 with interps := guardInterps C R0 Re is } ∧
-    InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
+    (InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∨
+      QuantInterpsOk C R0 Re (guardInterps C R0 Re is)) ∧
     InputRead.SigsFit { R0 with interps := guardInterps C R0 Re is } ∧
     InputRead.InterpsTyped O' { R0 with interps := guardInterps C R0 Re is } ∧
     ∀ vs, InputSolution O { R0 with interps := is } vs →
@@ -113,25 +115,32 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound)
     (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
-      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) → (exactFns C = [] → ∀ Q, O1.NoOpaque Q) →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := js } Re).program
+        (admEntries C R0 (withMerges C Re) ++ (withMerges C Re).constEntries) ∧
+        O1.TypesLams (withInterps C { R0 with interps := js } Re).program (typedEnc C R0 Re)) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX
   intro vs hv
-  exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
-    (hno _) vs (hs vs hv)
+  rcases hIP' with hIP' | hq
+  · exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
+      (hno (guardInterps C R0 Re is)) vs (hs vs hv)
+  · exact no_solution_of_admCheckQI h1 h2 h3 h4 h5 h6 h hK _ hid' hq hfit' hit' (guardsOk_guardInterps hO hit)
+      (hno (guardInterps C R0 Re is)) vs (hs vs hv)
 
 /-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
 variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the
 representations of its quotients make values of their types in the empty environment
-(`congruentValues_of_solution`), so that `hno` only has to refute those. -/
+(`congruentValues_of_solution`), so that `hno` only has to refute those. The oracle admits
+every closure (`exactFns`). -/
 theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
-    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
-    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (hx : exactFns C = [])
+    (is : List Interpretation) (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hX : GuardTransfer O C R0 Re is)
     (hck : congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) = true)
-    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
+    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingFull Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
       InputRead.InterpsTyped O1 (refinedIn C { R0 with interps := js } (withInterps C { R0 with interps := js } Re)) →
       InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
@@ -144,7 +153,7 @@ theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound)
         (withInterps C { R0 with interps := js } Re).tyOf p.1 p.2) = true := fun js => by
     refine (congruentTysB_congr ?_ ?_ ?_ _).trans hck <;> rfl
   exact no_solution_of_admCheck_any hO h hK is hit hX
-    fun js O1 h1 h2 h3 h4 h5 h6 h7 vs hs => hno js O1 h1 h2 h3 h4 h5 h6 h7 vs
+    fun js O1 h1 h2 h3 h4 h5 h6 h7 h8 _ vs hs => hno js O1 h1 h2 h3 (fun Q => { h4 Q with noOpaque := h8 hx Q }) h5 h6 h7 vs
       (fun hRC => congruentValues_of_solution h1 h2 (h4 _) (hck' js) hRC hs) hs
 
 end Inox.BagInput

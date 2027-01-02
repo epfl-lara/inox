@@ -140,6 +140,17 @@ theorem qtyGuard_inBs (T : Ty) (g : Id) :
   rw [lowM_inBs, guardElem_inBs]
   rfl
 
+theorem guardTy_withUr (g : Id) :
+    ({ L with ur := u, rf := f } : Link).guardTy R r g = L.guardTy R r g := by
+  unfold Link.guardTy
+  rw [lowM_withUr, guardElem_withUr]
+  rfl
+
+theorem guardTy_inBs (g : Id) : (L.withInBs bs).guardTy R r g = L.guardTy R r g := by
+  unfold Link.guardTy
+  rw [lowM_inBs, guardElem_inBs, sig_inBs]
+  rfl
+
 theorem qtyTypFn_withUr (T : Ty) (g : Id) :
     ({ L with ur := u, rf := f } : Link).qtyTypFn R r T g = L.qtyTypFn R r T g := by
   unfold Link.qtyTypFn; rfl
@@ -175,6 +186,32 @@ theorem qk_spec {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : L.qk R T = som
   simp only [Bool.and_eq_true] at hc
   exact ⟨hc.1.1, hc.1.2, h⟩
 
+/-- The codes at the type `T` itself (`Link.fnCodes`) lower the values that those of all types do, at
+the kind of the values of `T` (`Link.fnK`): a dispatcher applies the codes at its own type only. -/
+theorem vk_fnCodes {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
+    {K : CMap} {T : Ty} {k : LK} (hk : L.fnK R T = some k) (he : erase T = T) {u w : Value}
+    (h : VK K C k u w (linkCT O cd R L)) : VK K (L.fnCodes O cd R C T) k u w (linkCT O cd R L) := by
+  cases hg : fnTyGraph (L.cg R) T with
+  | none => rwa [fnCodes_none (by rw [hg]; rfl)]
+  | some g =>
+  obtain ⟨Ts, U, -, hT, -⟩ := fnTyGraph_cg hg
+  rw [he, erase] at hT
+  obtain ⟨-, hkA, -⟩ := fnK_spec hk
+  have hk' : (L.cgFn R (erase T)).map .code = some k := by
+    rw [← hT] at hkA ⊢; simpa only [kA] using hkA
+  obtain ⟨g1, hg1, rfl⟩ := Option.map_eq_some_iff.mp hk'
+  have hd := cgFn_dTy hg1
+  cases h with
+  | mk hj hb =>
+  obtain ⟨-, hct⟩ := codesAt_inv hj hb
+  simp only [linkCT, decide_eq_true_eq] at hct
+  have hS : L.StandsFor O cd R T _ _ := standsFor_erase hd.symm hct
+  obtain ⟨B, hB, hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g1) (C := L.fnCodes O cd R C T)
+    (B := fun v => L.StandsFor O cd R T v _) (by
+      unfold Link.fnCodes; rw [ite_eq_left (by rw [hg]; rfl)]) hS (by
+      simp only [linkCT, decide_eq_true_eq]; exact hct)
+  exact .mk hB hb'
+
 /-- The values that Inox gives a type of `Link.qk` are of type-checked closures of the classes of values. -/
 theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {L : Link} [PerLink O R L] {T : Ty} {k : LK} (h : L.qk R T = some k)
@@ -189,7 +226,7 @@ theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   rcases hc.2 with hf | ⟨he, hT⟩
   · exact (val_fo (P := R.program) hf.1 hf.2 htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-    exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
+    exact (((PerLink.res (L := L) on).told.1 _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 
 /-- `refPos` and `refSelf` of a constructor whose fields the query doesn't refine. -/
 theorem refPos_none {F : List FunDef} {Rf : List Refinement} {I : Id → Option Id} {c' : Id}
@@ -363,10 +400,10 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
         exact hst.1.1.1
       refine ⟨fun E' w => hTW.wfc (hT' ▸ sortTyped_wf hO hD hLrefs hst E' w), fun E T0 h0 =>
         ⟨fun E' w hw => ?_, fun u hu => ?_⟩⟩
-      · obtain ⟨b, f0, hb⟩ := hU.total w T1 _ s' E' [] hmem hw
+      · obtain ⟨b, f0, hb⟩ := hU.total w T1 _ s' E' [] (List.mem_append_left _ hmem) hw
         refine ⟨b, ⟨f0, fun f hf tenv => (fcall_noTys f _ tenv [] _).trans (hb f hf)⟩, fun hbt => ?_⟩
         subst hbt
-        obtain ⟨h1, h2, h3⟩ := hU.guarded w T1 _ s' (.Env [] []) E' hmem rfl hw ⟨f0, [], hb _ (Int.le_refl _)⟩
+        obtain ⟨h1, h2, h3⟩ := hU.guarded w T1 _ s' (.Env [] []) E' (List.mem_append_left _ hmem) rfl hw ⟨f0, [], hb _ (Int.le_refl _)⟩
         exact ⟨_, by rw [hres her E T0 h0]; exact h1, h2, h3⟩
       · rw [hres her E T0 h0] at hu
         obtain ⟨w, hw, hk, hv⟩ := low_typed_link (cd := cd) hO hTW hTQ hD hF hC hrmF hLrefs hwr hkA hqk hok hu
@@ -376,8 +413,8 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
         exact ⟨w, hw', ⟨f0, fun f hf tenv => (fcall_noTys f _ tenv [] _).trans (hb f hf)⟩, hk, hv⟩
     unfold Link.qtyGuard at hel
     obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨hkA, hnf⟩, her⟩, hst⟩ := hc
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨⟨hkA, her⟩, hst⟩ := hc
     have her := Inox.Lowered.tyEq_eq _ _ _ her
     split at hel
     rotate_left
@@ -396,24 +433,26 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
     · obtain ⟨bb, hv, h⟩ := (hg E' w).2 hw
       refine ⟨bb, hv, fun hb => ?_⟩
       obtain ⟨u, -, hk, hv, ht⟩ := h hb (.Env [] []) rfl
-      exact ⟨u, by rw [hres her E T0 h0]; exact ht hnf, hk, hv⟩
+      refine ⟨u, ?_, hk, hv⟩
+      rw [hres her E T0 h0]
+      exact ht.elim id fun h => her ▸ h.2
     · rw [hres her E T0 h0] at hu
       simp only [Link.sortTyped, Bool.and_eq_true] at hst
       obtain ⟨w, hw, hk, hv⟩ := low_typed_link (cd := cd) hO hTW hTQ hD hF hC hrmF hLrefs hwr hkA hqk
         hst.1.1.1 hu
       have hG := hTys _ _ _ _ hfg
-      rw [typingGB_alpha hTW hal, ← fnCodes_erase T2, tyAlpha_erase hal, fnCodes_erase,
-        fnCodes_none (fnTyGraph_noFn hnf)] at hG
+      rw [typingGB_alpha hTW hal, ← fnCodes_erase T2, tyAlpha_erase hal, fnCodes_erase] at hG
       exact ⟨w, fun E' => by rw [Inox.Lowered.tyEq_eq _ _ _ hT']; exact hw E',
-        Inox.Lowered.guardVal_graph hG (typingGB_of ⟨_, like_refl _, u, hu, hv⟩), hk, hv⟩
+        Inox.Lowered.guardVal_graph hG (typingGB_of ⟨_, like_refl _, u, hu,
+          vk_fnCodes (qk_spec hqk).2.2 her hv⟩), hk, hv⟩
   | none =>
   dsimp only at hel
   unfold Link.qtyElem at hel
   obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
-  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨⟨hkA, hqk⟩, hfn⟩ := hc
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨hkA, hqk⟩ := hc
   obtain ⟨kq, hqk⟩ := Option.isSome_iff_exists.mp hqk
-  have hg := guardUp_free_link hO hnq hTW hCd hTQ hD hC hrmF hLrefs hU hel
+  have hg := guardUp_free_link (G := G) hO hnq hTW hCd hTQ hD hC hrmF hLrefs hU.wrap hel
   -- what `Link.freeElem` says of the type
   have hel' := hel
   unfold Link.freeElem at hel'
@@ -429,28 +468,9 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
   refine ⟨fun E' w => hTW.wfc (hg E' w).1, fun E T0 h0 => ⟨fun E' w hw => ⟨true, rfl, fun _ => ?_⟩,
     fun u hu => ?_⟩⟩
   · -- a value of the type of the query is what a value of the type is lowered to
-    rcases hfn with hfn | hfn
-    · obtain ⟨_, rfl, h⟩ := (hg E' w).2 hw
-      obtain ⟨u, -, hk, hv, ht⟩ := h rfl (.Env [] []) rfl
-      exact ⟨u, by rw [hres her E T0 h0]; exact ht hfn, hk, hv⟩
-    · -- each integer is the code of a function value of the type
-      obtain ⟨g, hg0⟩ := Option.isSome_iff_exists.mp (show (L.qfn R (erase T1)).isSome = true from hfn)
-      rw [her] at hg0
-      have hg1 := hg0
-      unfold Link.qfn at hg1
-      obtain ⟨hc1, hg1⟩ := Option.ite_none_right_eq_some.mp hg1
-      simp only [Bool.and_eq_true] at hc1
-      have hk1 := (fnK_spec (qk_spec hqk).2.2).2.1
-      cases T1 <;> simp at hc1
-      rename_i As B
-      rw [lowTy, has_type_kept hO rfl] at hw
-      obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by
-        cases w <;> simp [primOf, keptTy] at hw; exact ⟨_, rfl⟩
-      obtain ⟨u, ht, hk, hv⟩ := hU.code _ g hg0 (.Env [] []) i rfl
-      simp only [kA, her, Option.map_eq_some_iff] at hk1
-      obtain ⟨g', hg', rfl⟩ := hk1
-      cases hg1.symm.trans (Option.filter_eq_some_iff.mp hg').1
-      exact ⟨u, by rw [hres her E T0 h0]; exact ht, hk, hv⟩
+    obtain ⟨_, rfl, h⟩ := (hg E' w).2 hw
+    obtain ⟨u, -, hk, hv, ht⟩ := h rfl (.Env [] []) rfl
+    exact ⟨u, by rw [hres her E T0 h0]; exact ht.elim id fun h => her ▸ h.2, hk, hv⟩
   · -- and a value of the type is lowered to one of the type of the query
     rw [hres her E T0 h0] at hu
     obtain ⟨w, hw, hk, hv⟩ := low_typed_link (cd := cd) hO hTW hTQ hD hF hC hrmF hLrefs hwr hkA hqk hok hu

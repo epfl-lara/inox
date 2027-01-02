@@ -58,12 +58,13 @@ variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : Li
 theorem qaProg_of_qaFnsOk {L : List Id} (h : qaFnsOk fs ss L = true) :
     Inox.QaFree.QaProg (L.contains ·) (.Program fs cs ss is eqs ft) := by
   simp only [qaFnsOk, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨hb, hs⟩, -⟩ := h
-  refine ⟨fun f g tps ps pts r b hf hl => ?_, fun s s' tps i eq hl => ?_⟩
+  obtain ⟨⟨hb, hs⟩, hbi⟩ := h
+  refine ⟨fun f g tps ps pts r b hf hl => ?_, fun s s' tps i eq hl => ⟨?_, ?_⟩⟩
   · have := hb f (by simpa using hf)
     simpa only [qaBody, hl] using this
   · have := hs _ (Inox.QaFree.lookup_sort_mem hl)
     simpa using this
+  · exact List.all_eq_true.1 (by simpa only [allInvsBool] using hbi) i (lookup_sort_inv hl)
 
 /-- **The check of the program gives settled types**: the predicates and the sorts of `detData`
 are of `SettledProg`. -/

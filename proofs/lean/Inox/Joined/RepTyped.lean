@@ -45,11 +45,25 @@ structure ClosedUnder (cs : List Constructor) (ss : List ADTSort) (N : Ty → Pr
   adt : ∀ {s c : Id} {tps Fs : List Ty}, N (.ADTType s tps) → ctorTys cs ss s tps c = some Fs →
     ∀ F ∈ erase_all Fs, N F
 
-/-- The types `N` hold no bag, and their data types have the typing of their equalities, as `TCV` asks. -/
-structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedUnder (pCs P) (pSs P) N where
+/-- The types `N` hold no bag and are well-formed. -/
+structure FlatShape (P : Program) (N : Ty → Prop) : Prop extends ClosedUnder (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
-  eqCov : ∀ {T : Ty}, N T → EqCov P T
   noBag : ∀ {T : Ty}, N T → notBag T = true
+
+/-- The types `N` hold no bag, and their data types have the typing of their equalities, as `TCV` asks: these
+compute Booleans, so that no equality of a quotient that is a proposition is of them. -/
+structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends FlatShape P N where
+  eqCov : ∀ {T : Ty}, N T → EqCov P T
+
+/-- The types of `N` that have the typing of their equalities. -/
+theorem FlatShape.cov {P : Program} {N : Ty → Prop} (h : FlatShape P N) : FlatTys P fun T => N T ∧ EqCov P T where
+  tuple hT t ht := ⟨h.tuple hT.1 t ht, hT.2.tuple t ht⟩
+  set hT := ⟨h.set hT.1, hT.2.set⟩
+  map hT := ⟨⟨(h.map hT.1).1, hT.2.mapK⟩, (h.map hT.1).2, hT.2.mapV⟩
+  adt hT hc F hF := ⟨h.adt hT.1 hc F hF, hT.2.fields hc F hF⟩
+  ok hT := h.ok hT.1
+  noBag hT := h.noBag hT.1
+  eqCov hT := hT.2
 
 /-- The type arguments of a sort agree with the environment that binds its type parameters to
 them. -/
@@ -107,6 +121,52 @@ theorem tcvm_of_mem {O : Oracle} {P : Program} {K V : Ty} : ∀ {xs : List MapEn
   | [], _ => .nil
   | .MapEntry a b :: _, h => .cons (h a b (.head _)).1 (h a b (.head _)).2
       (tcvm_of_mem fun x y hy => h x y (.tail _ hy))
+
+theorem valTys_of_zip {cs : List Constructor} {ss : List ADTSort} : ∀ {ts : List Ty} {vs : List Value},
+    vs.length = ts.length → (∀ p ∈ vs.zip ts, valTy cs ss p.2 p.1 = true) → valTys cs ss ts vs = true
+  | [], [], _, _ => by simp [valTys]
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
+  | t :: ts, v :: vs, h, hp => by
+    simp only [valTys, Bool.and_eq_true]
+    exact ⟨hp (v, t) (.head _), valTys_of_zip (by simpa using h) fun p hm => hp p (.tail _ hm)⟩
+
+/-- A value of an erased type of `N` has the shape of the type, whatever the equalities of its data types give. -/
+theorem valTy_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hN : FlatShape P N) {T : Ty} {v : Value}
+    (h : HasE O P T v) : N T → valTy (pCs P) (pSs P) T v = true := by
+  induction h with
+  | @prim T v h =>
+    intro hT
+    have := baseV_of_hasTy (hN.ok hT) h
+    cases T <;> simp_all [valTy, baseV]
+  | generic => exact fun _ => by simp [valTy, baseV]
+  | tuple hl _ ih =>
+    intro hT
+    simp only [valTy]
+    exact valTys_of_zip hl fun p hp => ih p hp (hN.tuple hT _ (List.of_mem_zip hp).2)
+  | @set u b xs hb hd _ ih =>
+    intro hT
+    simp only [valTy, Bool.and_eq_true, storedOk, decide_eq_true_eq]
+    exact ⟨valAll_iff.2 fun x hx => ih x hx (hN.set hT), by rw [← hb, erase_erase], hd⟩
+  | bag => exact fun hT => by have := hN.noBag hT; simp [notBag] at this
+  | @map u w kt vt xs d _ _ _ hk hw hd i1 i2 i3 =>
+    intro hT
+    obtain ⟨n1, n2⟩ := hN.map hT
+    simp only [valTy, Bool.and_eq_true, storedOk, decide_eq_true_eq]
+    refine ⟨⟨⟨valMap_iff.2 fun e he => ?_, i3 n2⟩, by rw [← hk, erase_erase], hd⟩, by rw [← hw, erase_erase]⟩
+    cases e with
+    | MapEntry a b => exact ⟨i1 a b he n1, i2 a b he n2⟩
+  | adt hc hf hl _ _ ih =>
+    intro hT
+    have ha := hN.ok hT
+    simp only [HasTyOk, Bool.and_eq_true] at ha
+    obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1
+    subst h2
+    simp only [valTy, h1, Bool.and_eq_true]
+    exact ⟨by simp, valTys_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2)⟩
+  | @clo _ _ _ v he h =>
+    intro _
+    cases v <;> simp_all [admitted, valTy]
+  | prop => exact fun hT => by have := hN.ok hT; simp [HasTyOk] at this
 
 /-- A value of an erased type of `N` whose collections are stored is one of `TCV`. -/
 theorem tcv_of_hasE {O : Oracle} {P P0 : Program} [KeepsAdmitted O P] {N : Ty → Prop} (hO : O.Sound)

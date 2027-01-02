@@ -43,6 +43,12 @@ def three (f : Expr → Expr → Expr → Expr) : Option Expr → Option Expr �
   | some a, some b, some c => some (f a b c)
   | _, _, _ => none
 
+/-- The Boolean that `e` is, where it is a literal or the negation of one. -/
+def boolLit : Expr → Option Bool
+  | .BooleanLiteral b => some b
+  | .Not (.BooleanLiteral b) => some !b
+  | _ => none
+
 /-- `e` where each variable has the value of its expression, the first bound first. -/
 def letsP : List (Id × Expr) → Expr → Expr
   | [], e => e
@@ -156,8 +162,8 @@ def go (Y B : List Id) (e : Expr) : Option Expr :=
   | .Implies a b => match go Y B a with
     | some (.BooleanLiteral false) => some (.BooleanLiteral true)
     | a' => two .Implies a' (go Y B b)
-  | .And es => (atList Y B es).map .And
-  | .Or es => (atList Y B es).map .Or
+  | .And es => (atBools false Y B es).map .And
+  | .Or es => (atBools true Y B es).map .Or
   | .Tuple es => (atList Y B es).map .Tuple
   | .Application f es => match go Y B f, atList Y B es with
     | some f', some es' => some (.Application f' es')
@@ -182,6 +188,14 @@ def atList (Y B : List Id) : List Expr → Option (List Expr)
   | e :: es => match go Y B e, atList Y B es with
     | some e', some es' => some (e' :: es')
     | _, _ => none
+/-- `go` of each expression, up to the first that is `stop`: the evaluation of a disjunction ends where one
+is true, and that of a conjunction where one is false, and those after it may select fields that the
+constructor doesn't have. -/
+def atBools (stop : Bool) (Y B : List Id) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => match go Y B e with
+    | some e' => if boolLit e' = some stop then some [e'] else (atBools stop Y B es).map (e' :: ·)
+    | none => none
 /-- The parameters `ps` that have the value of `Y` as their arguments, the others, and the arguments
 of the latter. -/
 def atArgs (Y B : List Id) : List Id → List Expr →
@@ -315,6 +329,12 @@ theorem at_bag (h : Le (fevalA A noGraph O P n E2 b) (fevalA A noGraph O P m E1 
     Le (feval_bagA A noGraph O P n E2 b) (feval_bagA A noGraph O P m E1 a) := by
   rw [feval_bagA, feval_bagA]; le_step h; exact Le.refl _
 end
+
+/-- An expression that `boolLit` reads has that value. -/
+theorem boolLit_ok {G : Graph} {P : Program} {E : Env} {e : Expr} {b : Bool} (h : boolLit e = some b) :
+    feval_boolA A G O P n E e = .Ok b := by
+  unfold boolLit at h
+  split at h <;> cases h <;> simp [feval_boolA, fevalA]
 
 /-- Calls of functions without type arguments read no types. -/
 theorem fcallA_nil {G : Graph} {P : Program} {f : Id} (t1 t2 : List TypeBinding) (vs : List Value) :
@@ -583,23 +603,23 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
     rw [fevalA, fevalA]
-    exact (atList_le es hs hE).2.1
+    exact (atBools_le es hs hE).1 rfl
   | .Or es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
     rw [fevalA, fevalA]
-    exact (atList_le es hs hE).2.2
+    exact (atBools_le es hs hE).2 rfl
   | .Tuple es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    have h1 := (atList_le es hs hE).1
+    have h1 := atList_le es hs hE
     rw [fevalA, fevalA]; at_auto
   | .Application f es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
     split at h <;> cases h
     next f' es' hf hs =>
     have h1 := go_le f hf hE
-    have h2 := (atList_le es hs hE).1
+    have h2 := atList_le es hs hE
     rw [fevalA, fevalA]
     le_step h1
     le_step h2
@@ -611,7 +631,7 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
     · cases h
     next ht =>
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    have h1 := (atList_le es hs hE).1
+    have h1 := atList_le es hs hE
     rw [fevalA, fevalA]
     le_step h1
     rw [fconstructA, fconstructA, hE.types ht]
@@ -633,7 +653,7 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
     · cases h
     next ht =>
     obtain ⟨es', hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    have h1 := (atList_le es hs hE).1
+    have h1 := atList_le es hs hE
     rw [fevalA, fevalA, hE.types ht]; at_auto
   | .FunctionInvocation g tps' es =>
     simp only [go, hkeep, Bool.false_eq_true, ↓reduceIte] at h
@@ -644,7 +664,7 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
       swap
       · cases hs
       next ht =>
-      have h1 := (atList_le es hs hE).1
+      have h1 := atList_le es hs hE
       rw [fevalA, fevalA]
       le_step h1
       have : ∀ us, fcallA A noGraph O (.Program fs cs ss is fe ft) m g tps' (env_types E1) us =
@@ -707,34 +727,58 @@ theorem go_le : ∀ (e : Expr) {ty : Bool} {Y B : List Id} {e' : Expr} {E1 E2 : 
 theorem atList_le : ∀ (es : List Expr) {ty : Bool} {Y B : List Id} {es' : List Expr} {E1 E2 : Env},
     atList fs cn ns nil callee ty Y B es = some es' → AtRel cn fields tps vs ns nil ty Y B E1 E2 →
     Inox.Bridge.Le (feval_listA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
-        (feval_listA A noGraph O (.Program fs cs ss is fe ft) m E1 es) ∧
-      Inox.Bridge.Le (feval_andA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
-        (feval_andA A noGraph O (.Program fs cs ss is fe ft) m E1 es) ∧
-      Inox.Bridge.Le (feval_orA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
-        (feval_orA A noGraph O (.Program fs cs ss is fe ft) m E1 es)
+        (feval_listA A noGraph O (.Program fs cs ss is fe ft) m E1 es)
   | [], ty, Y, B, es', E1, E2, h, hE => by
     simp only [atList, Option.some.injEq] at h
     subst h
-    simp only [feval_listA, feval_andA, feval_orA]
-    exact ⟨.refl _, .refl _, .refl _⟩
+    simp only [feval_listA]
+    exact .refl _
   | e :: es, ty, Y, B, es', E1, E2, h, hE => by
     simp only [atList] at h
     split at h <;> cases h
     next e' es' he hes =>
     have h1 := go_le e he hE
-    obtain ⟨h2, h3, h4⟩ := atList_le es hes hE
-    refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA]; at_auto
-    · rw [feval_andA, feval_andA]
-      le_step (at_bool h1)
-      split
-      · exact h3
-      · exact .refl _
-    · rw [feval_orA, feval_orA]
-      le_step (at_bool h1)
-      split
-      · exact .refl _
-      · exact h4
+    have h2 := atList_le es hes hE
+    rw [feval_listA, feval_listA]; at_auto
+/-- `atBools` keeps the values of the conjunction, and of the disjunction. -/
+theorem atBools_le : ∀ (es : List Expr) {stop ty : Bool} {Y B : List Id} {es' : List Expr} {E1 E2 : Env},
+    atBools fs cn ns nil callee ty stop Y B es = some es' → AtRel cn fields tps vs ns nil ty Y B E1 E2 →
+    (stop = false → Inox.Bridge.Le (feval_andA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
+        (feval_andA A noGraph O (.Program fs cs ss is fe ft) m E1 es)) ∧
+      (stop = true → Inox.Bridge.Le (feval_orA A noGraph O (.Program fs cs ss is fe ft) n E2 es')
+        (feval_orA A noGraph O (.Program fs cs ss is fe ft) m E1 es))
+  | [], stop, ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atBools, Option.some.injEq] at h
+    subst h
+    simp only [feval_andA, feval_orA]
+    exact ⟨fun _ => .refl _, fun _ => .refl _⟩
+  | e :: es, stop, ty, Y, B, es', E1, E2, h, hE => by
+    simp only [atBools] at h
+    split at h
+    · next e' he =>
+      have h1 := at_bool (go_le e he hE)
+      split at h
+      · next hl =>
+        cases h
+        rw [boolLit_ok hl] at h1
+        have h1 := h1.resolve_left (by simp)
+        refine ⟨fun hs => ?_, fun hs => ?_⟩ <;> subst hs
+        · rw [feval_andA, feval_andA, feval_andA, boolLit_ok hl, h1]; exact .refl _
+        · rw [feval_orA, feval_orA, feval_orA, boolLit_ok hl, h1]; exact .refl _
+      · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨h3, h4⟩ := atBools_le es hes hE
+        refine ⟨fun hs => ?_, fun hs => ?_⟩
+        · rw [feval_andA, feval_andA]
+          le_step h1
+          split
+          · exact h3 hs
+          · exact .refl _
+        · rw [feval_orA, feval_orA]
+          le_step h1
+          split
+          · exact .refl _
+          · exact h4 hs
+    · cases h
 /-- `letsP` of the arguments of `atArgs` has the value of its body where its variables have the values
 of the parameters. -/
 theorem atArgs_le : ∀ (es : List Expr) {ty : Bool} {Y B ps Y' B' : List Id} {l : List (Id × Expr)}

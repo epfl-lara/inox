@@ -173,7 +173,7 @@ theorem congruentFn_of_T {ts : List Ty} {u : Ty} {f : Value} (h1 : cmpA (cmpSort
       rcases List.mem_cons.1 ht with rfl | ht
       · exact h1.1
       · exact ih h1.2 ht
-  exact ⟨dataT_of_cmpT h, adtCmp_of_cmpT h⟩
+  exact ⟨fnFree_of_cmpT h, adtCmp_of_cmpT h⟩
 
 variable (hO : O.Sound) (hTW : O.TypingWF R.program) (hS : SortsCmp (cmpSorts R.program) R.program)
   (hL : Laws O R.program (R.reps O))
@@ -283,7 +283,7 @@ theorem capBody_of_checked {G' : Graph} {Γ : List (Id × Ty)} {ps : List Param}
     rw [shapeA_eq_map, List.map_map, List.getElem?_map, Option.map_eq_some_iff] at e1
     obtain ⟨t, e1, rfl⟩ := e1
     have ht := cmpA_mem c2 t (List.mem_of_getElem? e1)
-    exact .sh ((argRel_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a a' e1 e2 e3))
+    exact .sh ((argRel_data (fnFree_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a a' e1 e2 e3))
   simp only [capture] at hf he
   rw [fapplyA, show noGraph.app _ = none from rfl] at hf
   dsimp only at hf
@@ -338,8 +338,8 @@ theorem lamReads_of_checked {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} 
   have hrel : Inox.Quotient.ArgsRel O R.program (R.reps O) ts us us := argsRel_iff.2 ⟨hl, hl, fun i t a a' e1 e2 e3 => by
     cases e2.symm.trans e3
     have ht := cmpA_mem c2 t (List.mem_of_getElem? e1)
-    exact (argRel_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).2
-      (Inox.Quotient.alike_refl hO hL ((goodArg_data (dataT_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a e1 e2)))⟩
+    exact (argRel_data (fnFree_of_cmpT ht) (adtCmp_of_cmpT ht)).2
+      (Inox.Quotient.alike_refl hO hL ((goodArg_data (fnFree_of_cmpT ht) (adtCmp_of_cmpT ht)).1 (hus i t a e1 e2)))⟩
   intro bs tys vs' hb henv
   simp only [capture, Env.Env.injEq] at henv
   obtain ⟨rfl, rfl⟩ := henv

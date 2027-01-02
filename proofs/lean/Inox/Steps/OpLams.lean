@@ -115,6 +115,14 @@ theorem opArgs_stuck {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : 
     · next vs hvs => exact .inr ⟨vs, Inox.Joined.vals_list.mp hvs⟩
     · next hvs => exact .inl hvs
     · cases h
+  · split at h
+    · next vs hvs => exact .inr ⟨vs, Inox.Joined.vals_list.mp hvs⟩
+    · next hvs => exact .inl hvs
+    · cases h
+  · split at h
+    · next vs hvs => exact .inr ⟨vs, Inox.Joined.vals_list.mp hvs⟩
+    · next hvs => exact .inl hvs
+    · cases h
 
 /-- An operation gets stuck where its operands do. -/
 theorem stuck_of_args {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n : Int} {env : Env}

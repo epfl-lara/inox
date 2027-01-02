@@ -41,7 +41,7 @@ def polyNonPlain (C : Coverage) : FunDef → Bool
   | .FunDef g tparams _ pts r _ =>
     polyOk C && polyOf C g == some tparams && !polyPlain C g && polyTotal C g &&
       C.sig.funsAt.all (fun e => e.1 != g || atOk C e) && bagsInL C tparams pts && bagsIn C tparams r &&
-      match tparamElems C tparams with
+      match tparamElems C g tparams with
       | some js => match C.sig.sig.funs g js, pkinds C [] pts, pkind C [] r with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
         | _, _, _ => false
@@ -277,11 +277,24 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
       obtain ⟨⟨hce, hbg⟩, hsr⟩ := hE
       obtain ⟨is, h1', h2', h3', hmE⟩ := key (erase_all tps) (erase_all_erase_all _)
         (by rw [erase_all_erase_all]; exact tysBeq_refl _) (hbo hbg) hpas
-      have hsk : scalarKind k = true := by
-        simpa only [scalarResult, hpf, hP.elems, hP.funs] using hsr
+      have hsk : (foKind (foOf C.sig) k = true ∧ elemsIn (fun _ => false) k = true) ∧ foCtors C.sig = true := by
+        simpa only [plainResult, hpf, hP.elems, hP.funs, Bool.and_eq_true] using hsr
       refine .inr (.inr ⟨is, h1', hce, h2', ?_, h3'⟩)
-      rw [h2 is (hmE.trans (erase_all_erase_all _)), kind_scalar _ hsk]
-      exact noFn_scalar _ hsk
+      rw [h2 is (hmE.trans (erase_all_erase_all _))]
+      have hother : ∀ a, foKind (foOf C.sig) ((instSub C tparams (is.map (elemsAt C))).other a) = true ∧
+          elemsIn (sigOf C).foElem ((instSub C tparams (is.map (elemsAt C))).other a) = true := fun a => by
+        simp only [instSub]
+        cases h : ctx_type (zip_params tparams (is.map (elemsAt C))) a with
+        | none => exact ⟨rfl, rfl⟩
+        | some v =>
+          have hv := ctx_type_zip_mem_of h
+          rw [hmE, erase_all_erase_all] at hv
+          have hok := hbo hbg v hv
+          simp only [okTy, Bool.and_eq_true, Bool.or_eq_true] at hok
+          exact ⟨by show foKind _ (Encoded.kindOf (K_of C) v) = true; rw [kindOf_K]; exact hok.1.1.2, elemsIn_of_fo (elemsFo_kindOf v hok.1.2 hok.2)⟩
+      exact ⟨_, noFnKinds_in (sigOf_fo (fo_of hsk.2)),
+        foKind_ksub (fun _ => rfl) (fun a => (hother a).1) _ hsk.1.1,
+        elemsIn_ksub (fun a => (hother a).2) _ hsk.1.2⟩
   refine .inl ?_
   · -- a function of `polyPassed`, at any type arguments
     have hnb : ∀ t ∈ tps, noBag C.names (erase t) = true := by
@@ -337,7 +350,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
         obtain ⟨v, -, rfl⟩ := List.mem_map.1 hi
         have := h _ hi
         rw [foElem_passOf] at this; cases this
-    rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat hnb, ← h1 _ hm', ← h2 _ hm']
+    rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat (fun h => hnb ⟨h.1, h.2.2⟩), ← h1 _ hm', ← h2 _ hm']
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
 theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)

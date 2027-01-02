@@ -173,6 +173,59 @@ theorem eqVars_mono {cs : List Constructor} {ss : List ADTSort} {Γ Γ' : List (
     rw [hT']; exact hq _ _ _ this
   · cases this
 
+/-- Substitutions that give the types of `substSame` give the same type for each type parameter. -/
+theorem substSame_at {σ σ' : List (Id × Ty)} (h : substSame σ σ' = true) (x : Id) :
+    erase (esubst (fun y => σ.lookup y) (.TypeParameter x)) =
+      erase (esubst (fun y => σ'.lookup y) (.TypeParameter x)) := by
+  by_cases hx : x ∈ σ.map (·.1) ++ σ'.map (·.1)
+  · exact ebeq_sound (List.all_eq_true.mp h x hx)
+  · have h0 : ∀ τ : List (Id × Ty), x ∉ τ.map (·.1) → τ.lookup x = none := fun τ hτ => by
+      rw [List.lookup_eq_none_iff]
+      intro q hq
+      exact bne_iff_ne.2 fun (h : x = q.1) => hτ (h ▸ List.mem_map_of_mem hq)
+    simp only [List.mem_append, not_or] at hx
+    simp only [esubst, erase, Inox.Local.tsubst, h0 _ hx.1, h0 _ hx.2]
+
+theorem substSame_mono {σ0 σ σ' : List (Id × Ty)} (hσ : SubstAgree σ σ')
+    (h : substSame σ0 σ = true) : substSame σ0 σ' = true := by
+  simp only [substSame, List.all_eq_true]
+  intro x _
+  rw [substSame_at h x, hσ]
+  exact ebeq_erase _
+
+/-- What `GT` assumes, instances that agree with it assume. -/
+theorem assumedAt_mono {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {σ σ' Γ Γ' : List (Id × Ty)} (hσ : SubstAgree σ σ') (hC : CtxAgree Γ Γ') {p : Expr}
+    (h : assumedAt GT σ Γ p = true) : assumedAt GT' σ' Γ' p = true := by
+  simp only [assumedAt, List.any_eq_true] at h ⊢
+  obtain ⟨⟨c, tps, Ts, U⟩, hq, h⟩ := h
+  have hf : (findK GT c (erase_all tps)).isSome := by
+    unfold findK
+    rw [Option.isSome_map, List.find?_isSome]
+    exact ⟨_, hq, by simp only [beq_self_eq_true, Bool.true_and]; exact ebeqs_erase _⟩
+  obtain ⟨⟨Ts1, U1⟩, hf⟩ := Option.isSome_iff_exists.mp hf
+  obtain ⟨Ts', U', hf', -, -⟩ := hA _ _ _ _ hf
+  unfold findK at hf'
+  obtain ⟨q', hq', -⟩ := Option.map_eq_some_iff.mp hf'
+  have hqp := List.find?_some hq'
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  refine ⟨q', List.mem_of_find?_eq_some hq', ?_⟩
+  rw [hqp.1]
+  dsimp only at h
+  split at h
+  · simp only [Bool.and_eq_true] at h ⊢
+    refine ⟨⟨h.1.1, substSame_mono hσ h.1.2⟩, ?_⟩
+    have h2 := h.2
+    simp only [ctxSame, List.all_eq_true] at h2 ⊢
+    intro z hz
+    have h2 := h2 z hz
+    split at h2
+    · rename_i T T' hT hT'
+      obtain ⟨U2, hU2, e4, -⟩ := hC z T' hT'
+      simpa only [hT, hU2, e4] using h2
+    · cases h2
+  · cases h
+
 set_option hygiene false in
 /-- Splits on the type of the subexpression `x` with the instances of `GT`. -/
 macro "msub " x:term : tactic => `(tactic| (
@@ -693,6 +746,21 @@ theorem tcE_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : I
     · cases h
   | .Lambda ps b, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
+    split at h
+    case isFalse => cases h
+    rename_i hd
+    simp only [Bool.and_eq_true] at hd
+    have hv : ctxVars Γ' (.Lambda ps b) = true := ctxVars_mono hC hd.1
+    have hd' : declared_params ss (freeTc (.Lambda ps b) Γ' Γ') = true := by
+      refine declared_freeTc_self.2 fun x T' hx hf => ?_
+      simp only [ctxVars, List.all_eq_true] at hd
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 (hd.1 x (fvE_sound _ hf))
+      obtain ⟨T'', hT'', he, -⟩ := hC x T hT
+      rw [hx] at hT''
+      cases hT''
+      rw [he]
+      exact declared_freeTc_self.1 hd.2 x T hT hf
+    rw [ite_eq_left (by simp [hv, hd'])]
     rw [hσ.all]
     rcases hx : tcE cs ss GT σ ((param_ids ps).zip (erase_all ((param_types ps).map
       (esubst fun x => σ.lookup x))) ++ Γ) b with _ | X
@@ -746,7 +814,8 @@ theorem tcE_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : I
     revert h
     split
     · rename_i hp
-      rw [ite_eq_left (eqVars_mono hC hp)]; exact tcE_mono_of hA hσ b hC T
+      rw [ite_eq_left (Bool.or_eq_true .. |>.mpr ((Bool.or_eq_true ..).mp hp |>.imp (eqVars_mono hC)
+        (assumedAt_mono hA hσ hC)))]; exact tcE_mono_of hA hσ b hC T
     · intro h; cases h
 
 /-- `tcE_mono_of` for pairs. -/
@@ -784,5 +853,110 @@ theorem tcE_mono {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : Inst
     (Γ : List (Id × Ty)) (T : Ty) (h : tcE cs ss GT σ Γ e = some T) :
     tcE cs ss GT' σ Γ e = some T :=
   tcE_mono_of hA (substAgree_refl σ) e (ctxAgree_refl Γ) T h
+
+/-! ## The type check of propositions -/
+
+theorem paramCtx_mono (hσ : SubstAgree σ σ') (ps : List Param) : paramCtx σ' ps = paramCtx σ ps := by
+  rw [paramCtx, paramCtx, hσ.all]
+
+mutual
+/-- `tcE_mono_of` for propositions. -/
+theorem propTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (p : Expr) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : propTc cs ss GT σ Γ p = true) : propTc cs ss GT' σ' Γ' p = true := by
+  cases p with
+  | Forall ps b =>
+    rw [propTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_mono hσ]
+    exact ⟨paramsTc_mono_of hA hσ ps hC h.1, operTc_mono_of hA hσ b (hC.append _) h.2⟩
+  | PropAnd es | PropOr es => rw [propTc] at h ⊢; exact opersTc_mono_of hA hσ es hC h
+  | PropNot a => rw [propTc] at h ⊢; exact operTc_mono_of hA hσ a hC h
+  | PropImplies a b | PropEquals a b =>
+    rw [propTc, Bool.and_eq_true] at h ⊢
+    exact ⟨operTc_mono_of hA hσ a hC h.1, operTc_mono_of hA hσ b hC h.2⟩
+  | PropIf c a b =>
+    rw [propTc, Bool.and_eq_true, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨operTc_mono_of hA hσ c hC h.1.1, operTc_mono_of hA hσ a hC h.1.2⟩,
+      operTc_mono_of hA hσ b hC h.2⟩
+  | _ => simp only [propTc, Bool.false_eq_true] at h
+termination_by (sizeOf p, 0)
+
+/-- `tcE_mono_of` for operands of propositions. -/
+theorem operTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (e : Expr) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : operTc cs ss GT σ Γ e = true) : operTc cs ss GT' σ' Γ' e = true := by
+  rw [operTc, Bool.or_eq_true] at h ⊢
+  refine h.imp (fun h => ?_) (propTc_mono_of hA hσ e hC)
+  cases hx : tcE cs ss GT σ Γ e with
+  | none => rw [hx] at h; simp [isTy] at h
+  | some T => rw [tcE_mono_of hA hσ e hC T hx, ← hx]; exact h
+termination_by (sizeOf e, 1)
+
+theorem opersTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (es : List Expr) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : opersTc cs ss GT σ Γ es = true) : opersTc cs ss GT' σ' Γ' es = true := by
+  match es with
+  | [] => rw [opersTc]
+  | e :: es =>
+    rw [opersTc, Bool.and_eq_true] at h ⊢
+    exact ⟨operTc_mono_of hA hσ e hC h.1, opersTc_mono_of hA hσ es hC h.2⟩
+termination_by (sizeOf es, 2)
+
+/-- `tcE_mono_of` for the predicates in types. -/
+theorem tyTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (T : Ty) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : tyTc cs ss GT σ Γ T = true) : tyTc cs ss GT' σ' Γ' T = true := by
+  match T with
+  | .RefinementType x u p =>
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [hσ u]
+    exact ⟨tyTc_mono_of hA hσ u hC h.1, operTc_mono_of hA hσ p (hC.cons _) h.2⟩
+  | .TupleType ts => rw [tyTc] at h ⊢; exact tysTc_mono_of hA hσ ts hC h
+  | .SetType u | .BagType u => rw [tyTc] at h ⊢; exact tyTc_mono_of hA hσ u hC h
+  | .MapType u w =>
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tyTc_mono_of hA hσ u hC h.1, tyTc_mono_of hA hσ w hC h.2⟩
+  | .FunctionType ts u =>
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tysTc_mono_of hA hσ ts hC h.1, tyTc_mono_of hA hσ u hC h.2⟩
+  | .PiType ps u =>
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_mono hσ]
+    exact ⟨paramsTc_mono_of hA hσ ps hC h.1, tyTc_mono_of hA hσ u (hC.append _) h.2⟩
+  | .SigmaType ps u =>
+    rw [tyTc, Bool.and_eq_true] at h ⊢
+    rw [paramCtx_mono hσ]
+    exact ⟨paramsTc_mono_of hA hσ ps hC h.1, tyTc_mono_of hA hσ u (hC.append _) h.2⟩
+  | .ADTType .. | .TypeParameter _ | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType .. | .FPType .. | .RoundingModeType | .PropType => simp [tyTc]
+termination_by (sizeOf T, 0)
+
+theorem tysTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (Ts : List Ty) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : tysTc cs ss GT σ Γ Ts = true) : tysTc cs ss GT' σ' Γ' Ts = true := by
+  match Ts with
+  | [] => rw [tysTc]
+  | T :: Ts =>
+    rw [tysTc, Bool.and_eq_true] at h ⊢
+    exact ⟨tyTc_mono_of hA hσ T hC h.1, tysTc_mono_of hA hσ Ts hC h.2⟩
+termination_by (sizeOf Ts, 0)
+
+theorem paramsTc_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    (hσ : SubstAgree σ σ') (ps : List Param) {Γ Γ' : List (Id × Ty)} (hC : CtxAgree Γ Γ')
+    (h : paramsTc cs ss GT σ Γ ps = true) : paramsTc cs ss GT' σ' Γ' ps = true := by
+  match ps with
+  | [] => rw [paramsTc]
+  | .Param x T :: ps =>
+    rw [paramsTc, Bool.and_eq_true] at h ⊢
+    rw [hσ T]
+    exact ⟨tyTc_mono_of hA hσ T hC h.1, paramsTc_mono_of hA hσ ps (hC.cons _) h.2⟩
+termination_by (sizeOf ps, 0)
+end
+
+/-- Propositions that type check do so with instances that agree with those of `GT`. -/
+theorem propTc_mono {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT GT')
+    {Γ : List (Id × Ty)} {p : Expr} (h : propTc cs ss GT σ Γ p = true) :
+    propTc cs ss GT' σ Γ p = true :=
+  propTc_mono_of hA (substAgree_refl σ) p (ctxAgree_refl Γ) h
 
 end Inox.Joined

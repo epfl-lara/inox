@@ -45,7 +45,7 @@ theorem linkCtx_eq_R : @Link.ctxTab = @linkCtxR := rfl
 
 set_option Elab.async false in
 read_once freeBodies linkQuants sourceCheck predsCheck Link.choose chooseParts witDiffs linkCheck typedCheck
-  fnTCheck chooseNamed cxsOk rulesCheck Link.guardSyms safeFree Inox.Rules.strictInsts Inox.Rules.arranged
+  fnTCheck chooseNamed cxsOk okSkolems rulesCheck Link.guardSyms safeFree Inox.Rules.strictInsts Inox.Rules.arranged
   Link.totalDisp
 
 end Inox.Certify

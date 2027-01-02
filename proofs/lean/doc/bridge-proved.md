@@ -311,7 +311,9 @@ decides on terms that evaluating the expression of `t` goes through the call
 `c` in the models where the literals `K` have their values: `c` is `t`, or it
 is reached in an operand that is evaluated. The operands of `ite`, `and`, `or`
 and `=>` after the first are evaluated only when the first has the value that
-selects them, which `red K` has to give.
+selects them, which `red K` has to give. Every other operator evaluates each of
+its operands (`argsOf`, none for a binder), so `reachesW` enters them all by one
+rule, and a new operator needs no case of its own.
 
 `called_of_reaches` concludes that such a call is `Called`: a function of `S` applied to terms
 whose values are those of values of its parameters' types, on which the call is `Ok` at some fuel.
@@ -611,8 +613,8 @@ that `back` reads.
 
 ## Predicates
 
-A function whose body reads as a proposition (a quantifier, or a connective of propositions,
-`BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation: its body is a
+A function whose body reads as a proposition (a quantifier, a connective of propositions, or an
+assumption around one, `BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation: its body is a
 proposition of the fragment that calls no predicate (`pinfer`). The query may call predicates: its
 expressions are of `QTy` or propositions of the fragment. The intended model interprets a predicate as
 true on the arguments where its call holds (`interpP`, `Inox/Props.lean`), and its calls agree with it

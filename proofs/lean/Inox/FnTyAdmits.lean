@@ -47,14 +47,14 @@ theorem FnsTyAt.within {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty
   induction h with
   | base h ho => exact .base h ho
   | sort h hb => exact .sort h hb
-  | @fn b ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu ihs2 ihu =>
     have ht0 := ht
     have hk0 := hk
     simp only [erase, Ty.FunctionType.injEq] at ht
     simp only [argFo, Bool.and_eq_true] at hk
     simp only [Ty.FunctionType.sizeOf_spec] at hn
     exact .fn ⟨hg, by simpa only [Ty.FunctionType.sizeOf_spec] using hn, .fn hg hc hts hu, ht0, hk0⟩ hc
-      (iht (by simp only [erase, ht.1]) (by simp only [argFo]; exact hk.1)
+      (ihs2 (by simp only [erase, ht.1]) (by simp only [argFo]; exact hk.1)
         (by simp only [Ty.TupleType.sizeOf_spec]; have := ty_pos u; omega))
       (ihu ht.2 hk.2 (by omega))
   | @tupleCons b t ts k ks _ _ ih ihr =>

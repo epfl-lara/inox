@@ -347,11 +347,11 @@ theorem lookRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {la lb :
 
 /-- `lookRel_map` at a table over the keys `L`, where each key of `L` is related to some key and
 only keys of `L` are related to keys. -/
-theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List Value}
+theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L X : List Value}
     (hLp : ∀ a ∈ L, IsPrim a = true) (hLr : ∀ a' ∈ L, ∃ a, FoV a ∧ Rk a a')
     (hLm : ∀ a a', Rk a a' → a' ∈ L) {la lb : Value → Value} {es : List MapEntry} {d : Value}
     (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ Rk a (la a) ∧ Rw b (lb b)) (hd : Rw d (lb d)) :
-    TabRel Rk Rw L es d (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) := by
+    TabRel Rk Rw L X es d (es.map fun e => .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb d) := by
   obtain ⟨-, h2, h3, h4⟩ := lookRel_map hk h hd
   rw [tabRel_iff hLp]
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, fun a' ha => ?_, ⟨d, hd⟩, h4⟩
@@ -382,7 +382,7 @@ theorem tabRel_map {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {L : List
   · obtain ⟨a', ra, r⟩ := h2 a ha hn
     exact ⟨a', hLm _ _ ra, ra, r⟩
   · obtain ⟨a, -, ra, -⟩ := h3 a' ha
-    exact hLm _ _ ra
+    exact .inl (hLm _ _ ra)
 
 /-- A set of primitive values is lowered to itself. -/
 theorem any_set_prims {K : CMap} {C : Codes} {CT : DCodes} {b : Ty} {xs : List Value}
@@ -992,24 +992,29 @@ theorem tabK_spec {A B : Ty} {e : LK} (h : tabK τ ds A B = some e) :
   split at h <;> cases h
   next hk hw hc => exact ⟨_, _, hk, hw, hc, rfl⟩
 
-/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors or of characters,
-whose tables are over all the values of the lowered type. -/
+/-- A kind of keys of `ekOf` that has tables is that of the Booleans, of bit-vectors, of characters,
+of rounding modes or of floating-point numbers, whose tables are over values of the lowered type: the values of the lowered type
+are the keys of the tables and those that no key is lowered to (`LK.tabExtra`). -/
 theorem ekOf_tabKeys : ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → k.isTab = true →
-    finTag (lowTy τs M A) = true ∧ k.tabKeys = tagKeys (lowTy τs M A)
-  | .BooleanType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+    finTag (lowTy τs M A) = true ∧ ∀ a, a ∈ tagKeys (lowTy τs M A) ↔ a ∈ k.tabKeys ∨ a ∈ k.tabExtra
+  | .BooleanType, _, h, _ => by cases h; exact ⟨rfl, fun a => by simp [LK.tabKeys, LK.tabExtra, lowTy]⟩
   | .BVType s w, _, h, ht => by
     simp only [ekOf] at h
     split at h <;> cases h
-    cases s <;> simp_all [LK.isTab, LK.tabKeys, lowTy, finTag]
+    cases s <;> simp_all [LK.isTab, LK.tabKeys, LK.tabExtra, lowTy, finTag]
   | .RefinementType _ T _, _, h, ht => by
     simpa only [lowTy] using ekOf_tabKeys (A := T) h ht
-  | .CharType, _, h, _ => by cases h; exact ⟨rfl, rfl⟩
+  | .CharType, _, h, _ => by cases h; exact ⟨rfl, fun a => by simp [LK.tabKeys, LK.tabExtra, lowTy]⟩
+  | .RoundingModeType, _, h, _ => by
+    cases h
+    have e : tagKeys (lowTy τs M .RoundingModeType) = LK.rm.tabKeys ++ LK.rm.tabExtra := rfl
+    exact ⟨rfl, fun a => by rw [e, List.mem_append]⟩
   | .IntegerType, _, h, ht | .RealType, _, h, ht | .StringType, _, h, ht
-  | .UnitType, _, h, ht | .RoundingModeType, _, h, ht => by cases h; simp [LK.isTab] at ht
-  | .FPType _ _, _, h, ht => by
+  | .UnitType, _, h, ht => by cases h; simp [LK.isTab] at ht
+  | .FPType e s, _, h, ht => by
     simp only [ekOf] at h
     split at h <;> cases h
-    simp [LK.isTab] at ht
+    exact ⟨rfl, fun a => Inox.Lowered.mem_tagKeys_fp⟩
   | .TypeParameter _, _, h, ht => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; simp [LK.isTab] at ht
   | .ADTType s Us, _, h, ht => by

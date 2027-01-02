@@ -64,19 +64,19 @@ theorem guard_bool {O : Oracle} (hO : O.Sound) {R : InputRead}
     (interpsTypedAt_nil rfl k) _ hGT [] _ p _ [] _ [] _ hok (lamsAt_collsNA hA) rooted_self hE hBd tyAgree_nil w h)
 
 /-- **The guards hold at `Ask.collsNA`** of the program of the stand-ins, where the interpretations are declared, typed
-and pure, their lambdas pure, the functions come to no assumption, no sort has an equality of its own, and the input is
+and come to no assumption, the functions come to none, no sort has an equality of its own, and the input is
 total where the encoded input is. -/
 theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead} {is : List Interpretation}
     (hO : O.Sound) (hTW : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hNA : InterpsNoAsm ({ R0 with interps := is } : InputRead).program)
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     (htot : GuardsRefined O C R0 Re is) :
     GuardHolds O C R0 Re is (Ask.collsNA O (standInProgram { R0 with interps := is }))
       (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program
       ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := by
   intro qa qb GT f Ts U qs pts r c T' y B q xs v hGT hf hx hl hk hT' hr hlq hv
-  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, hfp, -,
+  obtain ⟨-, -, -, T1, T1', y1, B1, B1', p, p', ks, k, hT1, hT1', hr1, hr1', -, hA, -, hxs, hl1, -, -, -, -, hfp, -,
     -, -, -, -, hgt, -⟩ := guardCheck_spec hk
   rw [hT', Option.some.injEq] at hT1'
   subst hT1'
@@ -107,13 +107,13 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
   have hxa := tcvl_guarded_admitted hO.toSoundRest hk hT1 hxs'
   have hlx : qs.length = xs.length := by rw [hlen0, ← erase_all_len]; exact tcvl_length hx
   -- the body, and the agreement of the input with itself
-  obtain ⟨GT', hGT', -, hok, -, hAc⟩ := bodies_standIn_na hO.toSoundRest hid hit hL hIP GT hGT f [] Ts U hf _ _ _ _ _ _ hl
+  obtain ⟨GT', hGT', -, hok, -, hAc⟩ := bodies_standIn_na hO.toSoundRest hid hit hNA GT hGT f [] Ts U hf _ _ _ _ _ _ hl
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
     evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
   have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is }))
       (standInProgram { R0 with interps := is }) :=
     evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
-  have H := interpHyps_self hO hfna hsne hid hit hL hIP hGT'
+  have H := interpHyps_self hO hfna hsne hid hit hNA hGT'
   -- the result of the body with the oracle's own answers
   obtain ⟨k0, hk0⟩ := hv
   have hvT := eval_answers_typed H hGT' hlx hlen0 hx hok hAc qa k0 v hk0
@@ -168,10 +168,10 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
 /-- The bodies of the interpretations of the input type check in the program of the stand-ins. -/
 theorem bodiesTyped_na {O : Oracle} {R0 : InputRead} {is : List Interpretation} (hO : O.SoundRest)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) :
+    (hNA : InterpsNoAsm ({ R0 with interps := is } : InputRead).program) :
     BodiesTyped (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) is :=
   fun GT hGT f tps Ts U hf _ _ _ _ _ _ hl => by
-    obtain ⟨GT', h1, h2, h3, h4, -⟩ := bodies_standIn_na hO hid hit hL hIP GT hGT f tps Ts U hf _ _ _ _ _ _ hl
+    obtain ⟨GT', h1, h2, h3, h4, -⟩ := bodies_standIn_na hO hid hit hNA GT hGT f tps Ts U hf _ _ _ _ _ _ hl
     exact ⟨GT', h1, h2, h3, h4⟩
 
 /-- **The queries stay true at the guarded interpretations**, where the checks next to the guards hold: `hq_guarded_na`
@@ -181,7 +181,7 @@ the quantifiers agree. -/
 theorem hq_guarded_steps {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Input.Coverage} {R0 Re : InputRead}
     {is : List Interpretation} (hqk : queryGuardOk R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hL : O.LamsPure { R0 with interps := is }) (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hL : O.LamsNA { R0 with interps := is }) (hNA : InterpsNoAsm ({ R0 with interps := is } : InputRead).program)
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     (htot : GuardsRefined O C R0 Re is)
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
@@ -191,11 +191,11 @@ theorem hq_guarded_steps {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inp
       ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
         ∃ n, ftruth noGraph O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n (.Env [] bs) q = .Ok true := by
   have hfna := queryGuardOk_noAsm hqk
-  have hB := bodiesTyped_na hO.toSoundRest hid hit hL hIP
+  have hB := bodiesTyped_na hO.toSoundRest hid hit hNA
   have hAQ : ∀ f us ps pts r c, Interpretation.Interpretation f us ps pts r c ∈ is → AsmsOk (fun _ => False) c :=
-    fun _ _ _ _ _ c hi => asmsOk_of_pure _ c (Nat.lt_succ_self _) (hIP _ _ _ _ _ _ hi).1
-  have hGd := guardHolds_collsNA (C := C) (Re := Re) hO hTA hfna hsne hid hit hL hIP hU htot
-  exact hq_guarded_na hO hTA hqk hsne hid hit hL hIP hU hTWF
+    fun _ _ _ _ _ _ hi => hNA _ _ _ _ _ _ hi
+  have hGd := guardHolds_collsNA (C := C) (Re := Re) hO hTA hfna hsne hid hit hNA hU htot
+  exact hq_guarded_na hO hTA hqk hsne hid hit hNA hU hTWF
     (collsNA_of_admitted_input hO.toSoundRest rfl rfl hL hsne)
     (fun qa qa' n hb => interpsAgreeAt_guard (Pu := standInNil R0) hB hAQ hGd qa qa' n hb)
     (fun qa qa' n hb => interpsAgreeAt_guard_back (Pu := standInNil R0) hO hB hAQ hGd qa qa' n hb) hpa

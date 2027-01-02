@@ -51,7 +51,7 @@ end
 section
 variable {R : Expr → Expr → Prop} {As As' : Asm} {O : Oracle} {P P' : Program}
 
-theorem trR_sim_at {n : Int} (hP : ProgR R P P') (hb : 0 < n → BodiesR R As As' O P P' (n - 1))
+theorem trR_sim_at {n : Int} (hP : ProgR R P P') (hI : InvsBoolP P) (hb : 0 < n → BodiesR R As As' O P P' (n - 1))
     {a a' : Expr} (h : TrR R As As' O P P' a a') : SimR R As As' O P P' n a a' := by
   induction h with
   | lift C C' hC hs _ ih => exact hC n (forall2_of_zip hs ih (fun _ _ h => h))
@@ -62,7 +62,7 @@ theorem trR_sim_at {n : Int} (hP : ProgR R P P') (hb : 0 < n → BodiesR R As As
     exact rcong_FunctionInvocation (simsR_of_forall₂ (forall2_of_zip hs ih (fun _ _ h => h)))
       (callR hP hb)
   | adt k tps hs _ ih =>
-    exact rcong_ADT hP (callR hP hb) k tps
+    exact rcong_ADT hP hI (callR hP hb) k tps
       (simsR_of_forall₂ (forall2_of_zip hs ih (fun _ _ h => h)))
   | ucall g tps hs _ ih =>
     exact rcong_UninterpretedCall hP hb (simsR_of_forall₂ (forall2_of_zip hs ih (fun _ _ h => h)))
@@ -73,11 +73,11 @@ theorem trR_sim_at {n : Int} (hP : ProgR R P P') (hb : 0 < n → BodiesR R As As
 
 /-- Where related bodies are translated into each other, every translation is simulated at every
 fuel. -/
-theorem trR_sim (hP : ProgR R P P') (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
+theorem trR_sim (hP : ProgR R P P') (hI : InvsBoolP P) (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
     {a a' : Expr} (h : TrR R As As' O P P' a a') (n : Int) : SimR R As As' O P P' n a a' := by
   have hB : ∀ n, BodiesR R As As' O P P' n :=
-    bodiesR_all fun n hb b b' hr => trR_sim_at hP hb (hG b b' hr)
-  exact trR_sim_at hP (fun _ => hB _) h
+    bodiesR_all fun n hb b b' hr => trR_sim_at hP hI hb (hG b b' hr)
+  exact trR_sim_at hP hI (fun _ => hB _) h
 
 end
 end Inox.InputNorm

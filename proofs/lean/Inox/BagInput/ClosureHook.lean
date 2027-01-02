@@ -336,12 +336,17 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
     (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
     (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
+  have hg0 : gapFree C.names { K_of C with quant := false } b = true := gapFree_pure (K := { K_of C with quant := false }) hq
+    (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
+    (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
+    (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
   refine ⟨?_, ?_, ?_⟩
   · simp only [gapFree, Bool.not_eq_true'] at hg
     simp [gapFree, anyE, gapE, hg]
     exact ⟨hpk, fun t ht => noBags_mem hpn t ht⟩
   · simp only [bagsOk]
-    refine bagsOk_K_of_typed (K' := K_of C) hgen hcs hgtB (by simp [ctx_type]) (fun x t hx => ?_) hg hty
+    refine bagsOk_K_of_typed (K' := { K_of C with quant := false }) rfl hgen hcs hgtB (by simp [ctx_type])
+      (fun x t hx => ?_) hg0 hty
     rw [ctx_type_append] at hx
     rcases Option.or_eq_some_iff.1 hx with ht' | ⟨-, hx⟩
     · have hm := ctx_type_zip_mem ht'

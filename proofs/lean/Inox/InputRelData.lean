@@ -2,6 +2,7 @@
 module
 
 public import Inox.InputRelSim
+public import Inox.Joined.BoolInv
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
@@ -535,7 +536,7 @@ theorem rcong_SetUnion (hN : RespR R O P P') {a a' b b' : Expr}
     (fun _ _ _ _ _ => by rw [fevalA]; rfl)
     (fun _ _ _ _ _ r1 r2 h => set_insert_all_r hN r2 r1 h) ha hb
 
-theorem rcong_ADT (hP : ProgR R P P') (hc : CallR R As As' O P P' fuel) (k : Id) (tps : List Ty)
+theorem rcong_ADT (hP : ProgR R P P') (hI : InvsBoolP P) (hc : CallR R As As' O P P' fuel) (k : Id) (tps : List Ty)
     {es es' : List Expr} (hs : SimsR R As As' O P P' fuel es es') :
     SimR R As As' O P P' fuel (.ADT k tps es) (.ADT k tps es') := by
   intro env env' v he h
@@ -571,15 +572,12 @@ theorem rcong_ADT (hP : ProgR R P P') (hc : CallR R As As' O P P' fuel) (k : Id)
           simp only [hi, reduceCtorEq] at h
         obtain ⟨w', e2, rw'⟩ := hc' _ _ _ _ _ _ hr hi
         rw [e2]
-        split at h
-        · cases h
-          rw [rw'.bool]
-          exact ⟨_, rfl, .adt r⟩
-        · cases h
-          cases rw' with
-          | scalar hs => simp only [Scalar, Bool.false_eq_true] at hs
-          | prop _ _ => exact ⟨_, rfl, .adt r⟩
-        · cases h
+        obtain ⟨b, rfl⟩ := Inox.Joined.boolInv_fcall (fun _ _ => rfl)
+          (Inox.Joined.invsBool_lookup hI hl) hi
+        rw [rw'.bool]
+        cases b <;> simp only [reduceCtorEq, Result.Ok.injEq] at h ⊢
+        subst h
+        exact ⟨_, rfl, .adt r⟩
 
 theorem rcong_ADTSelector (hP : ProgR R P P') (sel : Id) {a a' : Expr}
     (ha : SimR R As As' O P P' fuel a a') :

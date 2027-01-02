@@ -314,11 +314,11 @@ theorem ccls_per : Full.Per (CCls O P) := ⟨fun h => ⟨h.1, .symm h.2⟩, fun 
 
 theorem csame_per : Full.Per (CSame O P) := ⟨.symm, .trans⟩
 
-theorem ccls_self {T : Ty} {v : Value} : CCls O P T v v ↔ erase T = T ∧ SelfT O P T v :=
+theorem ccls_self [EvalAdmits (.admitted O P) P] {T : Ty} {v : Value} : CCls O P T v v ↔ erase T = T ∧ SelfT O P T v :=
   ⟨fun h => ⟨h.1, (csame_self h.2).1⟩, fun h => ⟨h.1, .step (cstep_self h.2)⟩⟩
 
 /-- A value has one type without refinements. -/
-theorem ccls_uniq (hO : O.SoundRest) {T T' : Ty} {v : Value} (h : CCls O P T v v) (h' : CCls O P T' v v) :
+theorem ccls_uniq [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) {T T' : Ty} {v : Value} (h : CCls O P T v v) (h' : CCls O P T' v v) :
     T = T' :=
   have h := ccls_self.1 h
   have h' := ccls_self.1 h'
@@ -345,7 +345,7 @@ theorem chainCodeT_full {T : Ty} (hT : erase T = T) (v : Value) : chainCodeT O P
   exact ite_eq_left hT
 
 /-- Values of a type that have one code, taken at any types, are of one class of their type. -/
-theorem chainCodeT_inv (hO : O.SoundRest) {T T' A : Ty} {v w : Value} (hT : erase T = T) (hT' : erase T' = T')
+theorem chainCodeT_inv [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) {T T' A : Ty} {v w : Value} (hT : erase T = T) (hT' : erase T' = T')
     (hA : erase A = A) (h : chainCodeT O P T v = chainCodeT O P T' w) (hv : SelfT O P A v)
     (hw : SelfT O P A w) : CSame O P A v w := by
   rw [chainCodeT_full hT, chainCodeT_full hT'] at h
@@ -370,7 +370,7 @@ structure ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Pr
     ∃ w, SelfT O P (erase A) w ∧ cd A w = j
 
 /-- The codes by classes at the erased type. -/
-theorem classCodes_chain (hO : O.SoundRest) : ClassCodes O P (fun T => chainCodeT O P (erase T)) where
+theorem classCodes_chain [EvalAdmits (.admitted O P) P] (hO : O.SoundRest) : ClassCodes O P (fun T => chainCodeT O P (erase T)) where
   same h := chainCodeT_inv hO (erase_erase _) (erase_erase _) (erase_erase _) h
   typed {T T' A u w} h hw hA := by
     simp only [chainCodeT_full (erase_erase _)] at h

@@ -97,7 +97,7 @@ theorem termLets_interps (R : InputRead) (is : List Interpretation) :
 
 /-- **The solutions of `R` are solutions of it with the lets of `termLets`.** -/
 theorem termLets_solution {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R R' : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : termLets R = some R')
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingFull R.program) (hR : termLets R = some R')
     {vs : List Value} (h : InputSolution O R vs) : InputSolution O R' vs := by
   have h0 := h
   obtain ⟨hvs, bs, hbs, hq⟩ := h0

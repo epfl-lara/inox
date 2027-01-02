@@ -69,18 +69,20 @@ the semantics, whatever the interpretations of its uninterpreted functions, of t
 theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
     (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
+    {certificate : Logos.Sexp}
+    (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
-      (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       HoldsComplete O { R with interps := is }.program →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hA hfit hB hC vs hv hc hs =>
-    certify_sound sound hty hO hEC hRsp hTA hAA hLL h hR is hit hA hfit hB vs hv hc
+  fun is hAs hit hA hfit hB hC vs hv hc hs =>
+    certify_sound sound hty hO hEC hRsp hTA hAA hLL h hR is hAs hit hA hfit hB vs hv hc
       (inputSolution_of_semantic hTA hC hs)
 
 /-- Where `certify` holds of a certificate, no values of the variables of its input, of their
@@ -90,16 +92,18 @@ program (`Complete.holdsComplete`). -/
 theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
     (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
-    {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
+    {certificate : Logos.Sexp}
+    (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+    ∀ (is : List Interpretation), AssumptionsAlike O certificate is →
+      InputRead.InterpsOfTypes O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
-      (∀ c ∈ certificatesOf certificate, BagInterpsPure c { R with interps := is }) →
+      (∀ c ∈ certificatesOf certificate, BagInterpsOk c R is) →
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hA hfit hB => certify_sound_semantic sound hty hO hEC hRsp hTA hAA hLL h hR is hit hA hfit hB
-    (holdsComplete hO hRsp ((hAA R.program).typingWF hTA) _)
+  fun is hAs hit hA hfit hB => certify_sound_semantic sound hty hO hEC hRsp hTA hAA hLL h hR is hAs hit hA hfit hB
+    (holdsComplete hO hRsp ((hAA R.program).typingFull hTA |>.toTypingWF) _)
 
 end Inox.Certify

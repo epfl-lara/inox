@@ -40,7 +40,6 @@ structure ApplyLams (S : LSig) : Prop where
   valKinds : ∀ t, S.valKinds t = []
   apptyp : ∀ g t, S.apptyp g t = false
   fps : ∀ g, S.fps g = none
-  nf : ∀ f, S.nf f = none
   tysI : ∀ t, S.tysI t = none
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
@@ -191,7 +190,7 @@ theorem baseSound_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.
     (hUn : UnintLow CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S.base)
     (hC : Ctors Ps P S) (hr : ∀ f o x, S.rfuns f o = some x → S.funs f o = some x)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams) :
@@ -209,7 +208,7 @@ theorem baseSound_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩
   have hGb : ∀ f o g ks k, S.base.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
     fun f o g ks k h hn => hG f o g ks k (hr f o _ h) hn
   have hGF : ∀ f x, S.base.gfuns f = some x → False := fun f _ h => by
     rw [show S.base.gfuns f = S.gfuns f from rfl, hS.gfuns] at h; cases h
@@ -237,7 +236,7 @@ one of that sort, and those that are not constructions are themselves. -/
 structure UpPairs (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (up : Value → Value) (M : List (Id × List Ty × Id)) : Prop where
   prim : ∀ v, IsPrim v = true → up v = v
-  tuple : ∀ vs, up (.TupleV vs) = .TupleV vs
+  tuple : ∀ vs, (∀ v ∈ vs, IsPrim v = true) → up (.TupleV vs) = .TupleV vs
   data : ∀ v' s Ts s' E E', (s, Ts, s') ∈ M → env_types E = [] →
     O.has_type P E' v' (.ADTType s' []) = true →
     O.has_type Ps E (up v') (.ADTType s Ts) = true ∧
@@ -257,13 +256,30 @@ structure TypFnsUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
     O.has_type Ps E (up v') T = true ∧
       Has S.kinds Cd (fieldKindOfTy S.instOf T) (up v') ∧ VK S.cmap C (fieldKindOfTy S.instOf T) (up v') v' CT
 
+/-- The typing symbols of `S.typSyms` (`UpOk`): their calls at values of their sorts have Boolean values, and a value
+of such a sort of collections or tuples that one holds of is lowered from the value of the input that `up` gives, of the
+type of the symbol. -/
+structure TypSymsUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (up : Value → Value) : Prop where
+  wf : ∀ e ∈ S.typSyms, ∀ env v, O.WF (.has_type P env v e.2.2.2)
+  total : ∀ v' T k g A E tenv, (T, k, g, A) ∈ S.typSyms → O.has_type P E v' A = true →
+    ∃ b f0, ∀ f, f0 ≤ f → fcall G O P f g [] tenv [v'] = .Ok (.BoolV b)
+  guarded : ∀ v' T k g A E E', (T, k, g, A) ∈ S.typSyms → symSort A = true → env_types E = [] →
+    O.has_type P E' v' A = true → (∃ f tenv, fcall G O P f g [] tenv [v'] = .Ok (.BoolV true)) →
+    O.has_type Ps E (up v') T = true ∧ Has S.kinds Cd k (up v') ∧ VK S.cmap C k (up v') v' CT
+
+/-- Without typing symbols, there is nothing to say of them. -/
+theorem typSymsUp_nil {up : Value → Value} (h : S.typSyms = []) : TypSymsUp G O Ps P S C Cd CT up :=
+  ⟨fun _ hm => (by rw [h] at hm; cases hm), fun _ _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm),
+    fun _ _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm)⟩
+
 /-- Without typing functions, there is nothing to say of them. -/
 theorem typFnsUp_nil {up : Value → Value} (h : S.typFns = []) : TypFnsUp G O Ps P S C Cd CT up :=
   ⟨fun _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm), fun _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm)⟩
 
 /-- Without quantifiers over data, each value stands for itself. -/
 theorem upPairs_nil : UpPairs O Ps P S C Cd CT id [] :=
-  ⟨fun _ _ => rfl, fun _ => rfl, fun _ _ _ _ _ _ h => by cases h⟩
+  ⟨fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ _ _ _ h => by cases h⟩
 
 /-- A construction is of one sort of the program without type arguments. -/
 theorem sort_unique (hO : O.Sound) (hTP : O.TypingWF P) {v : Value} {s s' : Id} {E E' : Env}
@@ -328,7 +344,7 @@ theorem upPairs_of (hO : O.Sound) (hTP : O.TypingWF P) {M : List (Id × List Ty 
         fun m hm E' ht => absurd ⟨m, hm, E', ht⟩ hv⟩
   choose up h1 h0 h2 using key
   exact ⟨up, ⟨fun v hv => h1 v (by rintro ⟨c, t, xs, rfl⟩; cases hv),
-    fun vs => h1 _ (by rintro ⟨c, t, xs, h⟩; cases h),
+    fun vs _ => h1 _ (by rintro ⟨c, t, xs, h⟩; cases h),
     fun v' s Ts s' E E' hm hE ht => (h2 v' _ hm E' ht).imp_left fun h => h E hE⟩, h0⟩
 
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
@@ -336,30 +352,35 @@ without the typings, the witnesses and the guards of quantifiers over data, hold
 the graph of the query answers the dispatchers of the function values as the input applies these,
 where the signature names lambdas by constants, which the graph of the query
 answers with the lowerings of their closures (`hLam`), and lowers constant maps to calls of functions
-that the graph answers with these maps (`hK`). -/
+that the graph answers with these maps (`hK`), and names the functions of failures by ones that the graph answers
+so (`hNf`). -/
 theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hUn : UnintLow CT S C Cd Gs G O Ps)
     (hRf : RefsLow CT S C Cd Gs G O Ps P)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
-      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+      G g = none ∨ AnsCall S.isPartial Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps ∧
+      (∀ GT, GTOk Pc GT → GTOk Ps GT) ∧ (S.total = false → partialFns Ps = true))
+    {se : Bool} (hSE : se = true → SelfEqs O Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
     (hW : ∀ v' a c s' E', S.wraps a = some (c, s') → O.has_type P E' v' (.ADTType s' []) = true →
       ∃ i, v' = .ADTV c [] [.IntV i])
     (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
-    (hU : UpPairs O Ps P S C Cd CT up M) (hTF : TypFnsUp G O Ps P S C Cd CT up) {qd : Id → Bool}
+    (hU : UpPairs O Ps P S C Cd CT up M) (hTF : TypFnsUp G O Ps P S C Cd CT up)
+    (hTS : TypSymsUp G O Ps P S C Cd CT up)
+    (hNf : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g) {qd : Id → Bool}
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S (fun _ => false) noNx Pc qd (fun _ _ _ _ => false) M Γ [] {} [] [] n q q' = true)
+    (h : holdsCheck S (fun _ => false) (selfNx se) Pc qd (fun _ _ _ _ => false) M Γ [] {} [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
@@ -378,7 +399,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hUn.partialOk (P := P) hS hAp)
     (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
-      fun f _ h => (by rw [hS.nf] at h; cases h), hUn.sem hAp⟩
+      hNf, hUn.sem hAp⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
     (up := up)
     { prim := hU.prim
@@ -387,10 +408,14 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       tuple := hU.tuple
       total := hTF.total
       guarded := hTF.guarded
+      tuples := fun _ _ _ h => (Inox.Lowered.has_type_tuple hO hTP).mp h
+      symWF := hTS.wf
+      symTotal := hTS.total
+      symGuarded := hTS.guarded
       inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
       shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
-    hty noStuckAt_none (witsOk_nil hcl)
+    hty (noStuckAt_self hSE) (witsOk_nil hcl)
     hE (fun _ h => by cases h) (fun _ h => by cases h) hQW
     (fun _ _ _ _ h => by cases h) (fun _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h

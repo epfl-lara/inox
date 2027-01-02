@@ -1137,19 +1137,60 @@ def progPartial : Program → Bool
 /-- The oracle admits every closure at `P`. -/
 def Oracle.AdmitsAll (O : Oracle) (P : Program) : Prop := ∀ t v, O.admits P t v = true
 
+/-- The type at which an ask says which closures of the types of parameters `Ts` and of result `U` are
+opaque: values of their type for their type-checked bodies and captured values, without what the ask
+asks of closures at their type (`Inox.Joined.CloAsk`). No value has this type. -/
+def _root_.Inox.Joined.opaqueTy (Ts : List Ty) (U : Ty) : Ty := .PiType [.Param "$opaque" (.TupleType Ts)] U
+
+/-- The closures that an oracle has as opaque at the types of their parameters and results: those
+that it admits at `opaqueTy`, and not at a second such type, so that an oracle that admits every
+closure has none. The semantics doesn't ask the oracle about either type, which no value has. -/
+def Oracle.Opaque (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f : Value) : Prop :=
+  O.admits P (Inox.Joined.opaqueTy Ts U) f = true ∧ O.admits P (.PiType [.Param "$plain" (.TupleType Ts)] U) f = false
+
+/-- An oracle has no opaque closures. -/
+def Oracle.NoOpaque (O : Oracle) (P : Program) : Prop := ∀ Ts U f, ¬ O.Opaque P Ts U f
+
+/-- Nothing is known of what the closures assume that the oracle admits at `P`: it admits all of them, or only some
+at types where closures are opaque, as that of an encoded program (`Inox.Encoded.encOracle`). -/
+def Oracle.AdmitsAny (O : Oracle) (P : Program) : Prop := O.AdmitsAll P ∨ ¬ O.NoOpaque P
+
 /-- The closures that the proofs of typings take as admitted in `P`: all of them where the oracle
 admits all or where functions are partial, and otherwise those that come to no `PropAssume` when
 applied, calling only safe functions (`noAsmV` of `safeAll P`). The oracle of the semantics admits
 all closures. One whose typings are determined where functions are total (`TypesDet`) admits no
 closure that may assume a proposition that isn't determined, whose termination isn't determined
-(`Inox/Joined/TypesDetCex.lean`). -/
+(`Inox/Joined/TypesDetCex.lean`). Where closures are opaque, the proofs take a closure as admitted only where they
+know that it is, whatever it assumes. -/
 abbrev Oracle.AdmitNeed (O : Oracle) (P : Program) (v : Value) : Prop :=
-  O.AdmitsAll P ∨ progPartial P = true ∨ noAsmV (safeAll P) v = true
+  O.AdmitsAny P ∨ progPartial P = true ∨ noAsmV (safeAll P) v = true
 
 /-- `Oracle.Answered`, where the oracle admits at `P` exactly the closures of `AdmitNeed` (see
-Admissible programs in `semantics.md`). -/
+Admissible programs in `semantics.md`), unless it has opaque closures, which it has only where functions are total. -/
 structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.Answered where
-  admits_iff : ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v
+  admits_iff : O.NoOpaque P → ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v
+  noOpaque_partial : progPartial P = true → O.NoOpaque P
+
+/-- `Oracle.TypingWF` of an oracle that has no opaque closures: it admits at `P` exactly the closures of
+`AdmitNeed`. -/
+structure Oracle.TypingFull (O : Oracle) (P : Program) : Prop extends O.TypingWF P where
+  noOpaque : O.NoOpaque P
+
+/-- An oracle that admits every closure has none opaque. -/
+theorem Oracle.AdmitsAll.noOpaque {O : Oracle} {P : Program} (h : O.AdmitsAll P) : O.NoOpaque P :=
+  fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
+
+/-- An oracle that admits exactly the closures of `AdmitNeed`, whatever their type, has none opaque. -/
+theorem Oracle.TypingFull.of_admits {O : Oracle} {P : Program} (hT : O.Answered)
+    (h : ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v) : O.TypingFull P :=
+  have hN : O.NoOpaque P := fun _ _ _ ⟨h1, h2⟩ => by rw [(h _ _).2 ((h _ _).1 h1)] at h2; cases h2
+  { hT with admits_iff := fun _ => h, noOpaque_partial := fun _ => hN, noOpaque := hN }
+
+/-- An oracle that admits every closure answers as `TypingFull` says, where its answers are determined. -/
+theorem Oracle.AdmitsAll.typingFull {O : Oracle} {P : Program} (h : O.AdmitsAll P) (hT : O.Answered) :
+    O.TypingFull P := .of_admits hT fun t v => ⟨fun _ => .inl (.inl h), fun _ => h t v⟩
+
+instance {P : Program} : CoeOut (O.TypingFull P) (O.TypingWF P) := ⟨(·.toTypingWF)⟩
 
 /-- An oracle that admits every closure answers as determined: the theorems that only need the
 latter take it. -/
@@ -1180,14 +1221,13 @@ theorem Oracle.Answered.det_of_rhs (hT : O.Answered) (_hO : O.Sound)
     fun _ _ _ _ _ ⟨_, _, h1⟩ ⟨_, _, h2⟩ => h1.trans h2.symm,
     fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
 
-theorem Oracle.TypingWF.admits {P : Program} (hT : O.TypingWF P) (t : Ty) (v : Value)
+theorem Oracle.TypingWF.admits {P : Program} (hT : O.TypingWF P) (hN : O.NoOpaque P) (t : Ty) (v : Value)
     (h : O.AdmitNeed P v) : O.admits P t v = true :=
-  (hT.admits_iff t v).2 h
+  (hT.admits_iff hN t v).2 h
 
-/-- An oracle that admits every closure at `P` admits exactly the closures of `AdmitNeed`. -/
-theorem Oracle.admits_iff_of_all {P : Program} (h : O.AdmitsAll P) (t : Ty) (v : Value) :
-    O.admits P t v = true ↔ O.AdmitNeed P v :=
-  ⟨fun _ => .inl h, fun _ => h t v⟩
+theorem Oracle.TypingFull.admits {P : Program} (hT : O.TypingFull P) (t : Ty) (v : Value)
+    (h : O.AdmitNeed P v) : O.admits P t v = true :=
+  hT.toTypingWF.admits hT.noOpaque t v h
 
 /-- Determination determines what such an oracle does. -/
 theorem Oracle.Answered.detC_of_det (hT : O.Answered) {q : Question} {β : Bool}

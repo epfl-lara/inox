@@ -183,6 +183,14 @@ def assumedAlls : Expr → List Expr
   | .Not a => assumedAlls a
   | _ => []
 
+/-- The expressions that hold where `e` does: `e`, and those of its conjuncts and of the bodies of its
+assumptions. -/
+def trueParts : Expr → List Expr
+  | .And es => .And es :: es.attach.flatMap fun ⟨e, _⟩ => trueParts e
+  | .Assume p b => .Assume p b :: trueParts b
+  | .PropAssume p b => .PropAssume p b :: trueParts b
+  | e => [e]
+
 /-- The body `b` of a quantifier over `x : T` is guarded by the call at `x` of a symbol of `gs`, a
 typing symbol whose parameter is of the type `T`: `(=> (g x) b')`. -/
 def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
@@ -194,18 +202,18 @@ def guardedBy (S : List Sig) (gs : List Id) (x : Id) (T : Ty) : Expr → Bool
   | _ => false
 
 /-- The bodies of the universal quantifiers of one parameter that the expressions `qs` of the
-query assume, with the constant of the parameter, where the typing of the parameter's type reads
+query, which hold, and their parts that hold too (`trueParts`) assume, with the constant of the parameter, where the typing of the parameter's type reads
 no constructor (`dataFree`): the refinements of the program's fields then don't restrict the
 values the quantifier ranges over. Or where the body is guarded by the call of a typing symbol of
 `gs` at the parameter (`guardedBy`), which holds only of the values of the type. -/
 def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
     (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
-  qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
+  ((qs.flatMap trueParts).flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
       if (dataFree T || guardedBy S gs x T b) && safeB D S ((x, T) :: Γ) b then
         some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
-    | _ => none
+    | _ => none).eraseDups
 
 /-- Evaluation goes through the call `c` at the argument `u` of a universal quantifier that the
 query assumes, with body `a.2.2` and parameter `(a.1, a.2.1)`: the body, with `u` for the
@@ -254,6 +262,8 @@ structure Paths where
   K0 : List (SmtTerm × Bool)
   /-- the bodies of the universal quantifiers that the query assumes (`allBodies`) -/
   alls : List (native_String × SmtType × SmtTerm) := []
+  /-- the guarded definitions `(=> g (= c rhs))` of constants, as `(g, c, rhs)` -/
+  gdefs : List (SmtTerm × SmtTerm × SmtTerm) := []
 
 /-- The activation literals that have one blocker, with it: they hold only where it does. -/
 def Paths.ones (p : Paths) : List (SmtTerm × SmtTerm) :=
@@ -590,14 +600,12 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
-      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
-      r.guards }
+    alls := allBodies D S Γ (evOf D S Γ qx pq) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
   funext r
-  simp only [pathsOf, pathsOfOnce, TermTab.contains_ofList, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  simp only [pathsOf, pathsOfOnce, TermTab.contains_ofList, baseEv_eq_W, queryEv, plainQuery, plainQueryW]
   rfl
 
 /-- `pathsOf`, without the definitions, the targets and the literals of the steps. -/
@@ -612,9 +620,7 @@ def pathsEvOnce (r : TermSteps) : Paths :=
   let qx := queryOf r.tuples al r.query
   let pq := plainQueryW D S Γ qx
   { eqs := funEqs r, base := baseEvW r al D S Γ qx pq, defs := [], enab := [], K0 := []
-    alls := allBodies D S Γ (pq.filter (fun q => !qhOnly D S Γ q) ++
-      ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
-      r.guards }
+    alls := allBodies D S Γ (evOf D S Γ qx pq) r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsEv_eq_once : @pathsEv = @pathsEvOnce := by
@@ -1614,6 +1620,12 @@ end
 def tyOfD (D : List Data) : SmtType → Option Ty
   | .Int => some .IntegerType
   | .Bool => some .BooleanType
+  | .Real => some .RealType
+  | .Seq .Char => some .StringType
+  | .Set A => (tyOfD D A).map .SetType
+  | .Map A B => match tyOfD D A, tyOfD D B with
+    | some A', some B' => some (.MapType A' B')
+    | _, _ => none
   | .Datatype s _ => (D.find? fun d => decide (nm d.name = s)).bind fun d =>
       if d.tuple then none else some (.ADTType d.name [])
   | _ => none
@@ -1626,18 +1638,6 @@ def flatTy : Ty → Bool
   | .ADTType _ targs => targs.isEmpty
   | _ => false
 
-theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = some A) :
-    flatTy A = true := by
-  unfold tyOfD at h
-  split at h
-  · cases h; rfl
-  · cases h; rfl
-  · obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp h
-    split at h
-    · cases h
-    · cases h; rfl
-  · cases h
-
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/
 theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
@@ -1646,6 +1646,96 @@ theorem has_type_vars_det {O : Oracle} {P : Program} {tys : List TypeBinding}
     O.DetC QEquiv.SQ (.has_type P (Env.Env tys vs) v A) β :=
   h.of_rhs fun qa => by
     cases A <;> simp only [flatTy] at hA <;> (try cases hA) <;> rfl
+
+mutual
+/-- The types whose typing reads no variable and no type binding: the primitive types, the
+datatypes without type arguments, and sets, maps and tuples of these (`fixedTy_closed`). -/
+def fixedTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | .ADTType _ targs => targs.isEmpty
+  | .SetType A => fixedTy A
+  | .MapType A B => fixedTy A && fixedTy B
+  | .TupleType Ts => fixedTys Ts
+  | _ => false
+/-- `fixedTy` of each type. -/
+def fixedTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => fixedTy T && fixedTys Ts
+end
+
+theorem fixedTy_ne_fun {A : Ty} (h : fixedTy A = true) : ∀ As B, A ≠ .FunctionType As B := by
+  intro As B hA; subst hA; simp [fixedTy] at h
+
+theorem flatTy_fixedTy {A : Ty} (h : flatTy A = true) : fixedTy A = true := by
+  cases A <;> simp_all [flatTy, fixedTy]
+
+mutual
+/-- A type of `fixedTy` matches itself under any type bindings and pairing, pairing no variable. -/
+theorem fixedTy_closed : ∀ {A : Ty}, fixedTy A = true → ∀ ta tb rho, pair_type ta tb rho A A = some []
+  | .IntegerType, _, ta, tb, rho | .BooleanType, _, ta, tb, rho | .RealType, _, ta, tb, rho
+  | .StringType, _, ta, tb, rho | .BVType _ _, _, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape]
+  | .ADTType n targs, h, ta, tb, rho => by
+    simp only [fixedTy, List.isEmpty_iff] at h
+    subst h
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape, pair_types]
+  | .SetType A, h, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp only [pair_shape]
+    exact fixedTy_closed (A := A) (by simpa [fixedTy] using h) ta tb rho
+  | .MapType A B, h, ta, tb, rho => by
+    simp only [fixedTy, Bool.and_eq_true] at h
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp [pair_shape, fixedTy_closed h.1 ta tb rho, fixedTy_closed h.2 ta tb rho]
+  | .TupleType Ts, h, ta, tb, rho => by
+    rw [Inox.Equivalent.pair_type_shape (by intro x h; cases h) (by simp [bound])]
+    simp only [pair_shape]
+    exact fixedTys_closed (Ts := Ts) (by simpa [fixedTy] using h) ta tb rho
+/-- `fixedTy_closed` of each type. -/
+theorem fixedTys_closed : ∀ {Ts : List Ty}, fixedTys Ts = true → ∀ ta tb rho, pair_types ta tb rho Ts Ts = some []
+  | [], _, _, _, _ => by simp [pair_types]
+  | T :: Ts, h, ta, tb, rho => by
+    simp only [fixedTys, Bool.and_eq_true] at h
+    simp [pair_types, fixedTy_closed h.1 ta tb rho, fixedTys_closed h.2 ta tb rho]
+end
+
+/-- The types of `tyOfD` are of `fixedTy`. -/
+theorem tyOfD_fixed {D : List Data} : ∀ {T : SmtType} {A : Ty}, tyOfD D T = some A → fixedTy A = true
+  | .Int, _, h | .Bool, _, h | .Real, _, h => by cases h; rfl
+  | .Set U, A, h => by
+    simp only [tyOfD, Option.map_eq_some_iff] at h
+    obtain ⟨A', hA', rfl⟩ := h
+    simpa [fixedTy] using tyOfD_fixed hA'
+  | .Map U V, A, h => by
+    simp only [tyOfD] at h
+    split at h
+    · next A' B' hA hB =>
+      cases h
+      simp [fixedTy, tyOfD_fixed hA, tyOfD_fixed hB]
+    · cases h
+  | .Datatype s _, A, h => by
+    simp only [tyOfD] at h
+    obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · cases h
+    · cases h; rfl
+  | .Seq X, _, h => by cases X <;> first | (cases h; rfl) | simp [tyOfD] at h
+  | .None, _, h | .BitVec _, _, h | .Char, _, h | .RegLan, _, h | .TypeRef _, _, h
+  | .USort _, _, h | .FunType _ _, _, h | .DtcAppType _ _, _, h => by simp [tyOfD] at h
+
+/-- The typing of a value at a type of `fixedTy` is determined alike in any environments: the
+questions are equivalent (`QEquiv.QE.has_type`), as the type reads no variable. -/
+theorem has_type_det_env {O : Oracle} (hTW : O.Answered) {P : Program} {ta tb : List TypeBinding}
+    (v1 v2 : List Binding) (v : Value) {A : Ty} (hA : fixedTy A = true) {β : Bool}
+    (h : O.DetC QEquiv.SQ (.has_type P (Env.Env ta v1) v A) β) :
+    O.DetC QEquiv.SQ (.has_type P (Env.Env tb v2) v A) β :=
+  h.inv hTW.rhs_sq (.inr (.step (QEquiv.QE.has_type (Inox.Equivalent.eqv_refl v)
+    ⟨ta, tb, v1, v2, [], rfl, rfl, [], fixedTy_closed hA ta tb [], fun x y qs hq hm => by
+      simp only [pair_var, Option.some.injEq] at hq
+      subst hq
+      exact absurd (hm _ List.mem_cons_self) List.not_mem_nil⟩)))
 
 /-- The value `v` of the field `f` of the constructor `c` satisfies its refinement of `R`, if it
 has one, as `peval` decides. -/

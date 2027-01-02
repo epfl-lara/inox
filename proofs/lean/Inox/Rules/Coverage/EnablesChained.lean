@@ -67,7 +67,7 @@ theorem onlyClauses_subset_clausesOfIT {r : TermSteps} {Rf : List Inox.Bridge.Re
   intro x hx
   unfold Inox.Rules.clausesOfIT
   simp only [List.mem_append]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hx)))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hx))))))
 
 /-- **`clausesIT` accepts a later `Enables` fact under its premise**, of steps of `r.fresh`. -/
 theorem clausesIT_enables_of_onlyChained {r : TermSteps} {Rf : List Inox.Bridge.Refinement}

@@ -124,12 +124,13 @@ structure BackHints where
   calls : List native_String := []
   props : List Id := []
 
-/-- The expression `e` is read as a proposition: a quantifier, a connective of propositions, or a
-call of a predicate that the hints `al` name. -/
+/-- The expression `e` is read as a proposition: a quantifier, a connective of propositions, a
+call of a predicate that the hints `al` name, or an assumption around one. -/
 def BackHints.propE (al : BackHints) : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropNot _ | .PropImplies _ _ | .PropEquals _ _
   | .PropIf _ _ _ => true
   | .FunctionInvocation f [] _ => al.props.contains f
+  | .Assume _ b | .PropAssume _ b => al.propE b
   | _ => false
 
 /-- The type of the function value that the term `a` is, where the hints name it. -/
@@ -162,11 +163,12 @@ def forallOf : Expr → Option Expr
   | _ => none
 
 /-- The assumption of `p` around `b`: a `PropAssume` of a quantifier (`forallOf`) or of another
-proposition (`BackHints.propE`), and an `Assume` of a condition that is a Boolean. -/
+proposition (`BackHints.propE`), or of a Boolean around a proposition, and an `Assume` of a
+Boolean around a Boolean. -/
 def assumeOf (al : BackHints) (p b : Expr) : Expr :=
   match forallOf p with
   | some q => .PropAssume q b
-  | none => if al.propE p then .PropAssume p b else .Assume p b
+  | none => if al.propE p || al.propE b then .PropAssume p b else .Assume p b
 
 /-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`): those before the first
 quantifier as assumptions of propositions too, as the input assumes them all at once. -/
@@ -182,7 +184,8 @@ def isForall (p : Expr) : Bool := (forallOf p).isSome
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), as a `PropAssume` where it says that a proposition holds (`assumeOf`), and as
+`Inox/Terms.lean`), as a `PropAssume` where it says that a proposition holds or its body is one
+(`assumeOf`), and as
 the assumptions of its conjuncts in turn where it is a conjunction of which one is (`assumeEach`),
 and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
 function of no parameters of its name, and a call of a function of `al` as the application of its
@@ -195,7 +198,7 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
     match backG tl al gl c with
     | .And es =>
       if es.any isForall then assumeEach al es (backG tl al gl a)
-      else .Assume (.And es) (backG tl al gl a)
+      else assumeOf al (.And es) (backG tl al gl a)
     | .PropAnd es =>
       if es.any isForall then assumeEach al es (backG tl al gl a)
       else .PropAssume (.PropAnd es) (backG tl al gl a)
@@ -208,8 +211,9 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite c a b =>
     let a' := backG tl al gl a
     let b' := backG tl al gl b
-    if al.propE a' || al.propE b' then .PropIf (backG tl al gl c) a' b'
-    else .IfExpr (backG tl al gl c) a' b'
+    let c' := backG tl al gl c
+    if al.propE c' || al.propE a' || al.propE b' then .PropIf c' a' b'
+    else .IfExpr c' a' b'
   | .not (.exists s T r) =>
     let (ps, b) := backExG tl al gl r
     .Forall (.Param (idOf s) (tyOf tl T) :: ps) b
@@ -2582,10 +2586,10 @@ mutual
 read as: where the hints have the functions `apps` and the predicates `qs`, `gl` are the constants that are read as calls, and the predicates are `ps` for `t`
 itself. -/
 def isProp (apps qs : List Id) (gl : Thunk (List native_String)) (ps : List Id) : SmtTerm → Bool
-  | .ite (.xor _ (.Boolean false)) _ _ => false
+  | .ite (.xor _ (.Boolean false)) a _ => isProp apps qs gl ps a
   | .ite (.xor (.eq (.String _) (.String _)) (.Boolean true)) _ _ => false
   | .ite (.xor c (.Boolean true)) b _ => !isLets c && isProp apps qs gl ps b
-  | .ite _ a b => isProp apps qs gl qs a || isProp apps qs gl qs b
+  | .ite c a b => isProp apps qs gl qs c || isProp apps qs gl qs a || isProp apps qs gl qs b
   | .not (.exists _ _ _) => true
   | .not a => isProp apps qs gl qs a
   | .imp a b | .eq a b => isProp apps qs gl qs a || isProp apps qs gl qs b
@@ -2615,16 +2619,27 @@ theorem propE_backLets {tl al gl} (al' : BackHints) (c : SmtTerm) (e : Expr) :
 theorem propE_props {al al' : BackHints} (h : al.props = al'.props) (e : Expr) :
     al.propE e = al'.propE e := by
   unfold BackHints.propE; rw [h]
+  split <;> first | rfl | exact propE_props h _
 
-theorem propE_assumeOf (al al' : BackHints) (p b : Expr) : al.propE (assumeOf al' p b) = false := by
+/-- An assumption is read as a proposition where its body is. -/
+theorem propE_assumeOf (al al' : BackHints) (p b : Expr) : al.propE (assumeOf al' p b) = al.propE b := by
   unfold assumeOf; repeat' split
-  all_goals rfl
+  all_goals simp only [BackHints.propE]
 
-theorem propE_assumeEach (al al' : BackHints) {es : List Expr} (h : es.any isForall = true) (b : Expr) :
-    al.propE (assumeEach al' es b) = false := by
-  cases es with
-  | nil => cases h
-  | cons e es => unfold assumeEach; split <;> rfl
+theorem propE_foldr_assumeOf (al al' : BackHints) (es : List Expr) (b : Expr) :
+    al.propE (es.foldr (assumeOf al') b) = al.propE b := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => rw [List.foldr_cons, propE_assumeOf, ih]
+
+theorem propE_assumeEach (al al' : BackHints) (es : List Expr) (b : Expr) :
+    al.propE (assumeEach al' es b) = al.propE b := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    unfold assumeEach; split
+    · simp only [BackHints.propE]; exact propE_foldr_assumeOf al al' es b
+    · simp only [BackHints.propE]; exact ih
 
 
 mutual
@@ -2637,18 +2652,19 @@ theorem propE_backG {tl} (al al' : BackHints) (gl : Thunk (List native_String)) 
     simp only [isProp]
     split
     · split
-      · next h => exact propE_assumeEach al' al h _
-      · rfl
+      · rw [propE_assumeEach]; exact propE_backG al al' gl a
+      · rw [propE_assumeOf]; exact propE_backG al al' gl a
     · split
-      · next h => exact propE_assumeEach al' al h _
-      · rfl
-    · exact propE_assumeOf al' al _ _
+      · rw [propE_assumeEach]; exact propE_backG al al' gl a
+      · simp only [BackHints.propE]; exact propE_backG al al' gl a
+    · rw [propE_assumeOf]; exact propE_backG al al' gl a
   case h_6 c b x h =>
     rw [propE_backLets, propE_backG al al' gl b, isProp]
     exact h
   case h_7 c a b h1 h2 h3 =>
     rw [isProp]
-    · simp only [← propE_backG (tl := tl) al al gl a, ← propE_backG (tl := tl) al al gl b]
+    · simp only [← propE_backG (tl := tl) al al gl c, ← propE_backG (tl := tl) al al gl a,
+        ← propE_backG (tl := tl) al al gl b]
       split <;> simp_all [BackHints.propE]
     all_goals assumption
   case h_9 a h =>
@@ -2954,8 +2970,9 @@ def unintHeads (r : TermSteps) : List (native_String × SmtType) :=
     r.fns.codes.contains (idOf p.1)
 
 /-- The signature `s`, marked as that of a function whose calls never get stuck where it is named
-in `ns`. -/
-def markSig (ns : List String) (s : Sig) : Sig := { s with safe := ns.contains s.name }
+in `ns`, and as that of the failures of the applications of codes where it is named in `cf`. -/
+def markSig (ns : List String) (cf : List Id) (s : Sig) : Sig :=
+  { s with safe := ns.contains s.name, codeFail := cf.contains s.name }
 
 /-- The sort of functions `T` with Booleans for its results. -/
 def boolRes : SmtType → SmtType
@@ -3319,9 +3336,22 @@ def freeHeads (r : TermSteps) : List (native_String × SmtType) :=
       r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
         liftHeads r).eraseDups
 
+/-- The functions that the hints name as those that say where the calls of functions of `S` have no value
+(`FnHints.noVals`): of Booleans, and of the parameters of these. -/
+def noValSigs (ns : List (String × String)) (S : List Sig) : List Sig :=
+  ns.filterMap fun (f, g) => (S.find? (·.name == g)).map fun s =>
+    { name := f, params := s.params, ret := .BooleanType, noVal := some s.name }
+
+theorem noValSigs_spec {ns : List (String × String)} {S : List Sig} {s : Sig} (h : s ∈ noValSigs ns S) :
+    ∃ g ∈ S, s = { name := s.name, params := g.params, ret := .BooleanType, noVal := some g.name } := by
+  obtain ⟨p, -, h⟩ := List.mem_filterMap.mp h
+  obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨g, List.mem_of_find?_eq_some hg, rfl⟩
+
 /-- The signatures of the functions of `freeHeads` that no equation defines, and those of the
 failures of the applications of codes that the hints name (`codeFailHints`), and of those that the
-certificate doesn't have (`FnHints.calls`).
+certificate doesn't have (`FnHints.calls`), and those that say where the calls of the functions of the
+equations have no value (`noValSigs`).
 Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
 their bodies or their graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
@@ -3329,10 +3359,10 @@ def freeSigs (r : TermSteps) : List Sig :=
   -- shared by the functions, as reading the bodies of all equations again for each takes long
   let S := sigsOf r.equations
   let as := fnArgs r
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+  (((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs ++ r.fns.calls).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     S.all fun s => s.name != idOf h.1).map fun h =>
-      markSig r.safe (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
-        (fnOrds r.tuples r.fns) as)
+      markSig r.safe (r.fns.codeFails.map fun p => idOf p.1) (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
+        (fnOrds r.tuples r.fns) as)) ++ noValSigs r.fns.noVals S
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
@@ -3353,6 +3383,10 @@ theorem sigOf_ord (e : Equation) : (sigOf e).ord = false := by
 theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
     ∀ s ∈ freeSigs r, s.ord = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  swap
+  · obtain ⟨g, -, h⟩ := noValSigs_spec hs
+    rw [h]
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [markSig, freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
   repeat' split
@@ -3361,6 +3395,10 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
 /-- No function that no equation defines is a predicate. -/
 theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := by
   intro s hs
+  rcases List.mem_append.mp hs with hs | hs
+  swap
+  · obtain ⟨g, -, h⟩ := noValSigs_spec hs
+    rw [h]
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
   simp only [markSig, freeSigH]
   repeat' split
@@ -3607,6 +3645,22 @@ calls never get stuck where it is marked so (`safeCheck`). -/
 def eqCheckP (D : List Data) (S : List Sig) (e : Equation) : Bool :=
   (if (sigOf e).prop then peqCheck D S e && e.refs.isEmpty else eqCheck D S e) && safeCheck D S e
 
+/-- An expression that reads as a proposition, without the hints of predicates, is no Boolean
+nor any other value of the fragment. -/
+theorem infer_of_propE {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {b : Expr}
+    (hb : ({} : BackHints).propE b = true) : infer D S Γ b = none := by
+  cases b
+  case Assume p b =>
+    simp only [BackHints.propE] at hb
+    simp only [infer, infer_of_propE hb, ite_self]
+  case PropAssume p b =>
+    simp only [BackHints.propE] at hb
+    simp only [infer, infer_of_propE hb, ite_self]
+  case FunctionInvocation f tps args =>
+    cases tps <;> simp [BackHints.propE] at hb
+  all_goals (simp only [BackHints.propE, Bool.false_eq_true] at hb)
+  all_goals simp [infer]
+
 /-- A function whose equation is checked as that of a function is not a predicate: its body
 reads as no proposition. -/
 theorem sigOf_prop_of_check {D : List Data} {S : List Sig} {e : Equation}
@@ -3616,10 +3670,7 @@ theorem sigOf_prop_of_check {D : List Data} {S : List Sig} {e : Equation}
   have hb := sigOf_prop_eq e hp
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨_, hk⟩, hi⟩ := h
-  have hn : infer D S (sigOf e).params (bodyOf e) = none := by
-    generalize bodyOf e = b at hb
-    cases b <;> (simp only [BackHints.propE, Bool.false_eq_true] at hb) <;> (try simp [infer])
-    (rename_i tps _; cases tps <;> simp at hb)
+  have hn : infer D S (sigOf e).params (bodyOf e) = none := infer_of_propE hb
   rw [hn] at hi
   rw [← hi] at hk; cases hk
 

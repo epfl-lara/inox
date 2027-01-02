@@ -889,7 +889,7 @@ def varInst (D : List Data) (Γ : List (Id × Ty)) (Q ψ : Term) : Bool :=
     Inox.Instantiate.instanceOf Q ψ &&
       match Inox.Instantiate.instTerm Q ψ, tyOfD D (__eo_to_smt_type T) with
       | some u, some A => Γ.any fun p => match Γ.lookup p.1 with
-        | some B => simpleEq B A && decide (__eo_to_smt u = .UConst (nm p.1) (trT D A))
+        | some B => tyEqB D B A && decide (__eo_to_smt u = .UConst (nm p.1) (trT D A))
         | none => false
       | _, _ => false
   | _ => false

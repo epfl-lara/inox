@@ -71,11 +71,11 @@ end
 section
 variable {R : Expr → Expr → Prop} {As As' : Asm} {O : Oracle} {P P' : Program}
 
-theorem ttrR_sim_at {n : Int} (hP : ProgR R P P') (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
+theorem ttrR_sim_at {n : Int} (hP : ProgR R P P') (hI : InvsBoolP P) (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
     (hT : 0 < n → TBodiesR R As As' O P P' (n - 1)) {a a' : Expr}
     (h : TTrR R As As' O P P' a a') : TSimR R As As' O P P' n a a' := by
   induction h with
-  | leaf ha ha' h => exact rtsim_leaf ha ha' (trR_sim hP hG h n) hT
+  | leaf ha ha' h => exact rtsim_leaf ha ha' (trR_sim hP hI hG h n) hT
   | forall_ h => exact rtsim_Forall h
   | and_ hs _ ih => exact rtsim_PropAnd (trs_of_zip hs ih (fun _ _ h => h))
   | or_ hs _ ih => exact rtsim_PropOr (trs_of_zip hs ih (fun _ _ h => h))
@@ -84,23 +84,23 @@ theorem ttrR_sim_at {n : Int} (hP : ProgR R P P') (hG : ∀ b b', R b b' → TrR
   | equals _ _ ih1 ih2 => exact rtsim_PropEquals ih1 ih2
   | if_ _ _ _ ih0 ih1 ih2 => exact rtsim_PropIf ih0 ih1 ih2
   | extEquals hN ha hb hag =>
-    exact rtsim_ExtEquals hN (trR_sim hP hG ha n) (trR_sim hP hG hb n) hag
+    exact rtsim_ExtEquals hN (trR_sim hP hI hG ha n) (trR_sim hP hI hG hb n) hag
   | extMember hN he ht hag =>
-    exact rtsim_ExtElementOfSet hN (trR_sim hP hG he n) (trR_sim hP hG ht n) hag
+    exact rtsim_ExtElementOfSet hN (trR_sim hP hI hG he n) (trR_sim hP hI hG ht n) hag
   | extSubset hN ha hb hag =>
-    exact rtsim_ExtSubsetOf hN (trR_sim hP hG ha n) (trR_sim hP hG hb n) hag
+    exact rtsim_ExtSubsetOf hN (trR_sim hP hI hG ha n) (trR_sim hP hI hG hb n) hag
   | extEqualsSelf hX ha hb =>
-    exact rtsim_ExtEquals_self hX (trR_sim hP hG ha n) (trR_sim hP hG hb n)
+    exact rtsim_ExtEquals_self hX (trR_sim hP hI hG ha n) (trR_sim hP hI hG hb n)
   | extMemberSelf hX he ht =>
-    exact rtsim_ExtElementOfSet_self hX (trR_sim hP hG he n) (trR_sim hP hG ht n)
+    exact rtsim_ExtElementOfSet_self hX (trR_sim hP hI hG he n) (trR_sim hP hI hG ht n)
   | extSubsetSelf hX ha hb =>
-    exact rtsim_ExtSubsetOf_self hX (trR_sim hP hG ha n) (trR_sim hP hG hb n)
+    exact rtsim_ExtSubsetOf_self hX (trR_sim hP hI hG ha n) (trR_sim hP hI hG hb n)
   | ref _ hr ih => exact fun env env' b he hb => hr _ _ _ (ih env env' b he hb)
 
 /-- Where related bodies are translated into each other, and related propositions that values
 hold are translated as propositions into each other, every translation of propositions is
 simulated at every fuel. -/
-theorem ttrR_sim (hP : ProgR R P P') (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
+theorem ttrR_sim (hP : ProgR R P P') (hI : InvsBoolP P) (hG : ∀ b b', R b b' → TrR R As As' O P P' b b')
     (hGT : ∀ t t', R t t' → Inox.FMono.propForm t = true →
       Inox.FMono.propForm t' = true ∧ TTrR R As As' O P P' t t')
     {a a' : Expr} (h : TTrR R As As' O P P' a a') (n : Int) : TSimR R As As' O P P' n a a' := by
@@ -110,8 +110,8 @@ theorem ttrR_sim (hP : ProgR R P P') (hG : ∀ b b', R b b' → TrR R As As' O P
     | _ k ih =>
       intro n hn t t' ht hp
       obtain ⟨hp', htt⟩ := hGT t t' ht hp
-      exact ⟨hp', ttrR_sim_at hP hG (fun _ => ih _ (by omega) _ rfl) htt⟩
-  exact ttrR_sim_at hP hG (fun _ => hB _ _ rfl) h
+      exact ⟨hp', ttrR_sim_at hP hI hG (fun _ => ih _ (by omega) _ rfl) htt⟩
+  exact ttrR_sim_at hP hI hG (fun _ => hB _ _ rfl) h
 
 theorem ttcongR_PropAnd {es es' : List Expr} (h : Trs (TTrR R As As' O P P') es es') :
     TTrR R As As' O P P' (.PropAnd es) (.PropAnd es') :=

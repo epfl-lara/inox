@@ -137,6 +137,23 @@ theorem hasVs_retypes {R : LK → Value → Value → Prop}
       exact ⟨ih hr.1 (hF A List.mem_cons_self) h1 h.1,
         hasVs_retypes ih hr.2 (fun B hB => hF B (List.mem_cons_of_mem _ hB)) h2 h.2⟩
 
+/-- The keys of tables that no key is lowered to are, with the stored types of `A`, of the type `A`
+of the keys of the kind. -/
+theorem hasV_tabExtra {k : LK} {T : Option Ty} {A : Ty} {a : Value} (hr : rk D Dk k T A = true)
+    (hF : FragTy D A) (ha : a ∈ k.tabExtra) : HasV D (retype D A a) A := by
+  rw [retype_prim (LK.tabExtra_prim ha)]
+  cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at ha
+  all_goals
+    obtain ⟨x, hx, rfl⟩ := ha
+    cases A <;> simp only [rk, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+      beq_iff_eq] at hr
+    obtain ⟨rfl, rfl⟩ := hr
+    simp only [FragTy] at hF
+  · obtain ⟨⟨h0, h1⟩, -⟩ := mem_fpTabBits.mp hx
+    exact hasV_bv_of hF h0 h1
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;> exact hasV_bv_of hF (by decide) (by decide)
+
 theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k : LK} {T : Option Ty}
     {A : Ty} {v w : Value}, rk D Dk k T A = true → FragTy D A → OfO O P T v → VKn K C CT n k v w →
       HasV D (retype D A w) A
@@ -227,8 +244,9 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       obtain ⟨a, b⟩ := e
       obtain ⟨a0, b0, hm, rfl, rfl⟩ := mem_retypeEs he
       obtain ⟨b1, hb⟩ := mapLooks_vals h a0 b0 hm
-      obtain ⟨a1, ha⟩ := mapLooks_keys h a0 (mem_entryKeys hm)
-      exact ⟨ih hr.1 hF.1 ofO_none ha, ih hr.2 hF.2.1 ofO_none hb⟩
+      rcases mapLooks_keys h a0 (mem_entryKeys hm) with ⟨a1, ha⟩ | ha
+      · exact ⟨ih hr.1 hF.1 ofO_none ha, ih hr.2 hF.2.1 ofO_none hb⟩
+      · exact ⟨hasV_tabExtra hr.1 hF.1 ha, ih hr.2 hF.2.1 ofO_none hb⟩
     · next T A =>
       simp only [VKF] at h
       simp only [Bool.and_eq_true] at hr

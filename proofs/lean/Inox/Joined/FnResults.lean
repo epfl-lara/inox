@@ -189,7 +189,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
 
 /-- **The values of one class at a type with a kind have lowerings of one normal form**, whatever
 sets, maps and datatypes of function values the type has inside. -/
-theorem fnK_csame (hCC : ClassCd O R.program cd)
+theorem fnK_csame (hFit : Fits (World O R.program) (.admitted O R.program) R.program) (hCC : ClassCd O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {CT : DCodes}
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
@@ -199,7 +199,7 @@ theorem fnK_csame (hCC : ClassCd O R.program cd)
     {a b : Value} (hab : CSame O R.program (erase T) a b) :
     canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T a) =
       canonD (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T b) := by
-  refine lowEq_of_csame (lowParts_link (O := O) hK hC hkn) (fun T a b ha hG hs => ?_) ⟨k, h, hn⟩ hab
+  refine lowEq_of_csame (lowParts_link (O := O) hK hC hkn) (fun T a b ha hG hs => ?_) hFit ⟨k, h, hn⟩ hab
   obtain ⟨-, c, rfl, hF⟩ := hCC
   cases T <;> simp only [isArrow, Bool.false_eq_true] at ha
   · refine hF _ _ a b ?_ hs

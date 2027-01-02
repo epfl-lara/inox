@@ -146,8 +146,8 @@ theorem dfltE_ty {cs : List Constructor} {ss : List ADTSort} {S : List (Id × Id
       simp only [erase, ihL hes hAs]
     case FunctionType Ts U =>
       obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [tcE, Option.map_eq_some_iff] at ht
-      obtain ⟨B, hB, rfl⟩ := ht
+      simp only [tcE] at ht
+      obtain ⟨B, hB, rfl⟩ := Option.map_eq_some_iff.mp (ite_none_some ht)
       rw [ih (dfltCtxOk_params hΓ _ _) hb hB]
       simp only [param_types_dflt, erases_esubst hσ, erase]
     case ADTType s Us =>

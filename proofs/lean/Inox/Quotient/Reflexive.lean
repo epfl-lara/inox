@@ -38,7 +38,7 @@ mutual
 def stT : Ty → ST
   | .TupleType ts => if cmpA E false ts then .sh (.tuple (shapeA ts)) else .tup (stA ts)
   | .MapType u w =>
-    if cmpT E false u && cmpT E false w then .sh (.map (shapeT u) (shapeT w))
+    if cmpT E false u && cmpT E false w then .sh (.map (keyTy (shapeT u)) (shapeT u) (shapeT w))
     else .map (shapeT u) (stT w)
   | .ADTType s ts => if E false s && cmpA E true ts then .sh (.adt s ts) else .adt s ts
   | .FunctionType ts u => .fn (stA ts) (stT u)
@@ -373,11 +373,14 @@ theorem r_near {P0 : Program} (hT : O.TypingWF P0) {T : Ty} {v : Value} (h : Has
       · rcases g2 with rfl | g2
         · exact eqs _ d2
         · exact .inr g2
-      · have ik : KeyCnt P (shapeT u) kt := by
-          subst h4; exact keyCnt_of_keysOk (keysOk_shapeT (by rw [← keyT_erase]; exact hk.1.2))
-        exact (r_map ik ik).2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
-          fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, .inl d3, ⟨_, d3⟩, ⟨_, d3⟩, fun k _ =>
-            mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩
+      · have hK : KeysOk (shapeT u) kt := by
+          subst h4; exact keysOk_shapeT (by rw [← keyT_erase]; exact hk.1.2)
+        have ik := countIs_keyTy (P := P) hK
+        have tk : ∀ x, HasS O P D.F Rep (shapeT u) x → KeyTyped P (keyTy (shapeT u)) x := fun x h =>
+          keyTyped_of_keysOk (keysOk_keyTy _) h
+        exact (r_map ik ik).2 ⟨fun x a hx => ⟨⟨(m x a hx).1, tk x (m x a hx).1.1⟩, a, (m x a hx).2⟩,
+          fun x a hx => ⟨⟨(m x a hx).1, tk x (m x a hx).1.1⟩, a, (m x a hx).2⟩, .inl d3, ⟨_, d3⟩,
+          ⟨_, d3⟩, fun k _ => mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩
   | @adt s c tps ts vs hs hf hl h ht ih =>
     intro hst hk
     by_cases hc : cmpT E false (.ADTType s tps) = true

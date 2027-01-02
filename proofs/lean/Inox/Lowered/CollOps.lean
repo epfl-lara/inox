@@ -743,17 +743,17 @@ theorem lookRel_merge (hk : KeepsD Rk) (hl : LeftD Rk) (hw : LeftD Rw) {ks ks' :
     · exact hx.2.2.2 k b hm
 
 /-- A key related to one of a table finds a related value in it. -/
-theorem tabRel_get (hk : KeepsD Rk) {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
-    {xs xs' : List MapEntry} {d d' a a' : Value} (h : TabRel Rk Rw L xs d xs' d') (fa : FoV a)
+theorem tabRel_get (hk : KeepsD Rk) {L X : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+    {xs xs' : List MapEntry} {d d' a a' : Value} (h : TabRel Rk Rw L X xs d xs' d') (fa : FoV a)
     (ha : Rk a a') (haL : a' ∈ L) : Rw (mget xs d a) (mget xs' d' a') := by
   obtain ⟨a0, f0, r0, r⟩ := ((tabRel_iff hL).mp h).1 a' haL
   rwa [mget_congr ((hk _ _ _ _ f0 fa r0 ha).mpr rfl)] at r
 
 /-- Putting related keys and values in a map and its table. -/
-theorem tabRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {L X : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
     {xs xs' : List MapEntry} {d d' a a' v v' : Value} (fk : ∀ a ∈ entryKeys xs, FoV a)
-    (h : TabRel Rk Rw L xs d xs' d') (fa : FoV a) (ha : Rk a a') (haL : a' ∈ L) (hv : Rw v v') :
-    TabRel Rk Rw L (.MapEntry a v :: xs.filter (keyOut a)) d
+    (h : TabRel Rk Rw L X xs d xs' d') (fa : FoV a) (ha : Rk a a') (haL : a' ∈ L) (hv : Rw v v') :
+    TabRel Rk Rw L X (.MapEntry a v :: xs.filter (keyOut a)) d
       (.MapEntry a' v' :: xs'.filter (keyOut a')) d' := by
   rw [tabRel_iff hL] at h ⊢
   refine ⟨fun b' hb => ?_, fun b hb hn => ?_, fun b' hb => ?_, h.2.2.2.1, fun c' w hm => ?_⟩
@@ -778,18 +778,18 @@ theorem tabRel_put (hk : KeepsD Rk) (hl : LeftD Rk) {L : List Value} (hL : ∀ a
         ite_eq_right fun h => hc ((hk _ _ _ _ (fk b hm) fa r1 ha).mpr h)]
       exact r2
   · rcases entryKeys_put hb with rfl | hb
-    · exact haL
+    · exact .inl haL
     · exact h.2.2.1 b' hb
 
 /-- Merging maps and their tables by sets of related keys. -/
-theorem tabRel_merge (hk : KeepsD Rk) (hl : LeftD Rk) {L : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
+theorem tabRel_merge (hk : KeepsD Rk) (hl : LeftD Rk) {L X : List Value} (hL : ∀ a ∈ L, IsPrim a = true)
     {ks ks' : List Value} {xs xs' ys ys' zs zs' : List MapEntry} {d1 d1' d2 d2' : Value}
     (hks : Pm Rk ks ks') (hkL : ∀ a' ∈ ks', a' ∈ L)
     (hx : ∀ a a', FoV a → Rk a a' → a' ∈ L → Rw (mget xs d1 a) (mget xs' d1' a'))
     (hxe : (∃ b, Rw b d1') ∧ ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b')
-    (hy : TabRel Rk Rw L ys d2 ys' d2') (fk : ∀ a ∈ ks, FoV a) (fy : ∀ a ∈ entryKeys ys, FoV a)
+    (hy : TabRel Rk Rw L X ys d2 ys' d2') (fk : ∀ a ∈ ks, FoV a) (fy : ∀ a ∈ entryKeys ys, FoV a)
     (h : MergeC ks xs d1 ys d2 zs) (h' : MergeC ks' xs' d1' ys' d2' zs') :
-    TabRel Rk Rw L zs d2 zs' d2' := by
+    TabRel Rk Rw L X zs d2 zs' d2' := by
   have hin : ∀ {a a'}, FoV a → Rk a a' →
       ((∃ x ∈ ks, canonD x = canonD a) ↔ ∃ x ∈ ks', canonD x = canonD a') := by
     intro a a' fa r
@@ -829,7 +829,7 @@ theorem tabRel_merge (hk : KeepsD Rk) (hl : LeftD Rk) {L : List Value} (hL : ∀
       rw [h.get, ite_eq_right hc, h'.get, ite_eq_right fun h => hc ((hin (fy a hm) r1).mpr h)]
       exact r2
   · rcases h'.key b' hb with hb | hb
-    · exact hkL b' hb
+    · exact .inl (hkL b' hb)
     · exact hy'.2.2.1 b' hb
 
 end Rel
@@ -970,8 +970,7 @@ theorem map_get_vk (hk : elK E kk = true)
         (has_foV hE.fo ha.1 fo) ha.2 (vk_tab_mem hL ha.2)
   refine ⟨map_get_m hO fun k hm => (eqC2_has hO hE hs hk (hx k hm) ha.1).1 fuel,
     map_get_m hO fun k hm => ?_, has_mget hm a, rg⟩
-  obtain ⟨b, hb⟩ := mapLooks_keys rm k hm
-  exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
+  exact (eqC2_lowKey hO hK hE hne hP hk (mapLooks_keys rm k hm) (.inl ⟨_, ha.2⟩)).1 fuel
 
 include hO hK hE hs hne hP in
 /-- Related maps stay related where related keys are updated with related values. -/
@@ -1012,8 +1011,7 @@ theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
       · exact h1 k b (List.mem_of_mem_filter h)
       · cases h; exact hv.1
       · exact h2 k b (List.mem_of_mem_filter h)
-  · obtain ⟨b, hb⟩ := mapLooks_keys rm k hm
-    exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
+  · exact (eqC2_lowKey hO hK hE hne hP hk (mapLooks_keys rm k hm) (.inl ⟨_, ha.2⟩)).1 fuel
 
 include hO hK hE hs hne hP in
 /-- The merges of related maps at related sets of keys are related. -/
@@ -1046,9 +1044,9 @@ theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Optio
   rw [h2] at e2
   cases e2
   obtain ⟨rest', zs', e1', e2', hz'⟩ := map_merge_m hO
-    (Q := fun a' => ∃ a, VK K C kk a a' CT) (Ps := P) (fuel := fuel)
-    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hP hk ha hb).1 fuel)
-    (fun x h => let ⟨a, _, r⟩ := hks.2 x h; ⟨a, r.2⟩)
+    (Q := LowKey K C CT kk) (Ps := P) (fuel := fuel)
+    (fun a b ha hb => (eqC2_lowKey hO hK hE hne hP hk ha hb).1 fuel)
+    (fun x h => let ⟨a, _, r⟩ := hks.2 x h; .inl ⟨a, r.2⟩)
     (mapLooks_keys rx) (d1 := d') (mapLooks_keys ry) d2'
   have rx := (mapLooks_none hA3).mp rx
   have rz : MapLooks (fun x x' => VK K C kk x x' CT) (fun x x' => VK K C w x x' CT) A kk zs d2 zs'

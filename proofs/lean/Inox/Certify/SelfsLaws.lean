@@ -73,10 +73,40 @@ theorem selfs_refl_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
   rw [h1] at h2
   cases h2; rfl
 
+/-- The sorts that `cmpSorts` says are comparable are, where `selfEqOk` holds. -/
+theorem sortsCmp_of_selfEqOk {R : InputRead} (h : selfEqOk R = true) :
+    Inox.Quotient.SortsCmp (cmpSorts R.program) R.program := by
+  have hc' : cmpSortsB R.sorted = true := ((Bool.and_eq_true _ _).mp h).2
+  rw [Inox.Quotient.cmpSorts_congr (P := R.program) (P' := R.sorted) rfl rfl]
+  have h := sortsCmp_cmpSorts hc'
+  exact ⟨h.weak, h.fields, h.one⟩
+
+/-- An input of `selfsNone` without equalities that are propositions has no quotients. -/
+theorem noQuots_of_selfsNone {R : InputRead} (h : selfsNone R = true) (hp : noPropEqs R = true) :
+    ¬ HasQuotients R.program := by
+  rintro ⟨c, f, hc⟩
+  have hn : (R.sorts.any fun | .Sort _ _ _ eq => eq.isSome) = false := by
+    unfold selfsNone at h
+    unfold noPropEqs at hp
+    rw [hp] at h
+    simpa using h
+  simp only [InputRead.program, sort_equality] at hc
+  split at hc
+  · split at hc
+    · next srt _ _ _ eq hs =>
+      have h1 := (List.any_eq_false.mp hn) _ (Inox.Simplified.lookup_sort_mem hs)
+      subst hc
+      simp at h1
+    · cases hc
+  · cases hc
+
 /-- The values of the variables of `selfs` are equal to themselves, where the arm checks `selfsOk`, by the
-laws of the quotients of the program of the input. -/
+laws of the quotients of the program of the input, and so are typed values of comparable types where
+`selfEqOk` holds (`selfEqs_of_linkLaws`). -/
 theorem selfsRefl_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hq : QuotLawsOf O R.program R.props) (hs : selfsOk R = true) : R.SelfsRefl O := by
+  refine ⟨?_, fun hse => selfEqs_of_linkLaws hO hTW (sortsCmp_of_selfEqOk hse) hq
+    (noPropEqs_spec ((Bool.and_eq_true _ _).mp hse).1)⟩
   intro bs
   unfold selfsOk at hs
   rcases Bool.or_eq_true_iff.mp hs with he | hs
@@ -135,7 +165,8 @@ theorem SelfsLaws.refl {O : Oracle} (hO : O.Sound) {R : InputRead} {is : List In
     (hs : selfsOk R = true) : InputRead.SelfsRefl O { R with interps := is } := by
   rcases h with h | h
   · exact selfsRefl_of hO hTW h hs
-  · intro bs x hx
+  · refine ⟨fun bs x hx => ?_, fun hse => selfEqs_of_laws hO hTW (sortsCmp_of_selfEqOk hse) fun hq =>
+      absurd hq (noQuots_of_selfsNone (R := { R with interps := is }) h ((Bool.and_eq_true _ _).mp hse).1)⟩
     have : ({ R with interps := is } : InputRead).selfs = [] := selfs_nil (R := { R with interps := is }) h
     rw [this] at hx
     cases hx

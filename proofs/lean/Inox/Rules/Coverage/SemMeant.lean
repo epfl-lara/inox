@@ -1,18 +1,16 @@
 import Inox.Rules.Coverage.BlocksMeant
+import Inox.Rules.BlockerConsts
 
 /-!
 # The targets that mean their calls, in steps that have an order
 
-Of what `EnablesMeant` asks, `enablesMeant_of_apart` left the reach of the targets that mean their
-calls: that their blockers reach the calls that they start (`enablesSemBP`), after what the calls
-mention (`callsBefore`). Where the steps have an order, so that each block is one step, that is what
-picks these targets: `semTargetsP` takes a target that starts calls where its calls come after what
-they mention and its blockers reach them, with the targets before it as they are then. The targets
-after it don't change what the check reads of the steps before it (`enablesSemBP_congr`), as long as
-no two steps have the same target (`sem_selected`). `enablesMeant_of_ordered` puts it together:
-`EnablesMeant` of steps that are apart in turn follows from their shape, that each target has
-blockers (`Read.blockers`) and that the constants of the blockers of the other targets come before
-them.
+A target of `semTargets` means that its calls give values. The check chose it because what the calls mention
+comes before its block and because its blockers reach them, and this still holds given the targets that it
+chose later (`semTargetsP_meant`, for blocks of any steps). The other targets mean their blockers, which are of
+the steps before them where the steps have an order. So `EnablesMeant` of steps that are apart in turn follows
+from their shape (`enablesMeant_of_ordered`): that each target has blockers (`Read.blockers`) and that the
+constants of the blockers come before them. For steps in any order, the check of the intended model asks only that each
+block is fresh (`blocksMeant_of_fresh`, `intendedCheck_of_fresh`).
 -/
 
 namespace Inox.Rules.Coverage.SemMeant
@@ -20,250 +18,235 @@ namespace Inox.Rules.Coverage.SemMeant
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Rules.Coverage.Introduced
   Inox.Rules.Coverage.Loops Inox.Rules.Coverage.MeantBlocks
 
-theorem targetsOf_cons' (st : Step) (sts : List Step) :
-    targetsOf (st :: sts) = (match st with
-      | .enables c _ => [c]
-      | _ => []) ++ targetsOf sts := by
-  cases st <;> simp [targetsOf]
+/-- The targets of two `Enables` steps differ. -/
+def TargetsApart (a b : Step) : Prop :=
+  ∀ c bs c' bs', a = .enables c bs → b = .enables c' bs' → __eo_to_smt c ≠ __eo_to_smt c'
 
-theorem mem_targetsOf' {c : Term} {bs : List Term} :
-    ∀ {sts : List Step}, Step.enables c bs ∈ sts → c ∈ targetsOf sts
-  | [], h => absurd h List.not_mem_nil
-  | st :: sts, h => by
-    rw [targetsOf_cons']
-    rcases List.mem_cons.mp h with rfl | h
-    · simp
-    · exact List.mem_append_right _ (mem_targetsOf' h)
+theorem eq_of_target {l : List Step} {c c' : Term} {bs bs' : List Term} (h : l.Pairwise TargetsApart)
+    (h1 : Step.enables c bs ∈ l) (h2 : Step.enables c' bs' ∈ l) (he : __eo_to_smt c = __eo_to_smt c') :
+    c = c' ∧ bs = bs' := by
+  induction h with
+  | nil => cases h1
+  | cons ha _ ih =>
+    rcases List.mem_cons.mp h1 with h1' | h1' <;> rcases List.mem_cons.mp h2 with h2' | h2'
+    · have := h1'.trans h2'.symm
+      cases this
+      exact ⟨rfl, rfl⟩
+    · exact absurd he (ha _ h2' _ _ _ _ h1'.symm rfl)
+    · exact absurd he.symm (ha _ h1' _ _ _ _ h2'.symm rfl)
+    · exact ih h1' h2'
 
-theorem targetsOf_append (xs ys : List Step) : targetsOf (xs ++ ys) = targetsOf xs ++ targetsOf ys :=
-  List.filterMap_append
+theorem flatten_map_single (l : List Step) : (l.map ([·])).flatten = l := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => rw [List.map_cons, List.flatten_cons, ih]; rfl
 
-/-- The targets of the steps `done` are of `cyc` where they are of `cyc'`. -/
-def SameOn (cyc cyc' : List SmtTerm) (done : List Step) : Prop :=
-  ∀ c bs, Step.enables c bs ∈ done → isCyc cyc c = isCyc cyc' c
-
-theorem SameOn.tail {cyc cyc' : List SmtTerm} {st : Step} {done : List Step}
-    (h : SameOn cyc cyc' (st :: done)) : SameOn cyc cyc' done :=
-  fun c bs hm => h c bs (List.mem_cons_of_mem _ hm)
-
-theorem doneEnab_congr {cyc cyc' : List SmtTerm} :
-    ∀ {done : List Step}, SameOn cyc cyc' done → doneEnab cyc done = doneEnab cyc' done
-  | [], _ => rfl
-  | st :: done, h => by
-    have ih := doneEnab_congr h.tail
-    unfold doneEnab at ih ⊢
-    cases st with
-    | enables c bs => simp only [List.filterMap_cons, h c bs List.mem_cons_self, ih]
-    | _ => simpa only [List.filterMap_cons] using ih
-
-theorem doneTargets_congr {cyc cyc' : List SmtTerm} :
-    ∀ {done : List Step}, SameOn cyc cyc' done → doneTargets cyc done = doneTargets cyc' done
-  | [], _ => rfl
-  | st :: done, h => by
-    have ih := doneTargets_congr h.tail
-    unfold doneTargets at ih ⊢
-    cases st with
-    | enables c bs => simp only [List.filterMap_cons, h c bs List.mem_cons_self, ih]
-    | _ => simpa only [List.filterMap_cons] using ih
-
-/-- The check of the reach of a target reads of the targets that mean their calls only which of
-those of the steps before it are. -/
-theorem enablesSemBP_congr {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
-    {cyc cyc' : List SmtTerm} {done : List Step} (h : SameOn cyc cyc' done) (c : Term) (bs : List Term) :
+/-- The check of the meaning of a target asks of `cyc` only which targets of the steps before it are of it. -/
+theorem enablesSemBP_congr {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)} {cyc cyc' : List SmtTerm}
+    {done : List Step} (h : ∀ c bs, Step.enables c bs ∈ done → isCyc cyc c = isCyc cyc' c) (c : Term) (bs : List Term) :
     enablesSemBP s p0 cands cyc done c bs = enablesSemBP s p0 cands cyc' done c bs := by
+  have h1 : doneEnab cyc done = doneEnab cyc' done := by
+    unfold doneEnab
+    refine List.filterMap_congr fun st hst => ?_
+    cases st with
+    | enables c bs => simp only [h c bs hst]
+    | _ => rfl
+  have h2 : doneTargets cyc done = doneTargets cyc' done := by
+    unfold doneTargets
+    refine List.filterMap_congr fun st hst => ?_
+    cases st with
+    | enables c bs => simp only [h c bs hst]
+    | _ => rfl
   unfold enablesSemBP pathsSemP candsOf
-  rw [doneEnab_congr h, doneTargets_congr h]
+  rw [h1, h2]
 
-/-- What `semTargetsP` takes of a block of the one step `st`. -/
-def selOf (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
-    (done : List Step) (assums : List Term) : Step → List SmtTerm
-  | .enables c bs =>
-    if (cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums &&
-        enablesSemBP s p0 cands (cyc ++ [__eo_to_smt c]) done c bs) = true then [__eo_to_smt c] else []
-  | _ => []
+/-- The targets that `semOfBlock` keeps are some of those given, and the blockers of each reach its calls, given
+the others. -/
+theorem semOfBlock_spec {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)} {done : List Step}
+    {cyc : List SmtTerm} : ∀ (n : Nat) (new : List (Term × List Term)), ∀ q ∈ semOfBlock s p0 cands done cyc n new,
+      q ∈ new ∧ enablesSemBP s p0 cands
+        (cyc ++ (semOfBlock s p0 cands done cyc n new).map fun q => __eo_to_smt q.1) done q.1 q.2 = true
+  | 0, _, _, h => nomatch h
+  | n + 1, new, q, h => by
+    rw [semOfBlock] at h ⊢
+    split at h
+    · rename_i he
+      rw [ite_eq_left he]
+      have hl := List.filter_eq_self.mp (List.filter_sublist.eq_of_length (eq_of_beq he))
+      exact ⟨h, hl q h⟩
+    · rename_i he
+      rw [ite_eq_right he]
+      have ⟨h1, h2⟩ := semOfBlock_spec n _ q h
+      exact ⟨(List.mem_filter.mp h1).1, h2⟩
 
-/-- `semTargetsP` of a block of one step. -/
-theorem semTargetsP_single (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (cyc : List SmtTerm) (done : List Step) (assums : List Term) (st : Step) (l : List (List Step)) :
-    semTargetsP s p0 cands cyc done assums ([st] :: l) =
-    semTargetsP s p0 cands
-      (cyc ++ (semOfBlock s p0 cands done cyc (([st].filterMap fun st => match st with
-      | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
-      | _ => none).length + 1) ([st].filterMap fun st => match st with
-      | .enables c bs =>
-        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
-      | _ => none)).map fun q => __eo_to_smt q.1)
-      (done ++ [st]) (assums ++ [st].flatMap Step.clauses) l := rfl
-
-theorem semTargetsP_cons (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
-    (cyc : List SmtTerm) (done : List Step) (assums : List Term) (st : Step) (l : List (List Step)) :
-    semTargetsP s p0 cands cyc done assums ([st] :: l) =
-      semTargetsP s p0 cands (cyc ++ selOf s p0 cands cyc done assums st) (done ++ [st])
-        (assums ++ st.clauses) l := by
-  rw [semTargetsP_single]
-  have hcl : [st].flatMap Step.clauses = st.clauses := by simp
-  rw [hcl]
-  congr 1
+theorem mem_startsOfBlock {cands : List (SmtTerm × SmtTerm)} {late : Std.HashSet SmtTerm} {assums : List Term}
+    {b : List Step} {q : Term × List Term} (h : q ∈ startsOfBlock cands late assums b) :
+    Step.enables q.1 q.2 ∈ b ∧ callsBefore cands q.1 assums = true := by
+  unfold startsOfBlock at h
+  obtain ⟨st, hst, h⟩ := List.mem_filterMap.mp h
   cases st with
   | enables c bs =>
-    simp only [List.filterMap_cons, List.filterMap_nil, selOf]
-    cases hA : cands.any (·.1 == __eo_to_smt c) <;> cases hB : callsBefore cands c assums <;>
-      cases hC : enablesSemBP s p0 cands (cyc ++ [__eo_to_smt c]) done c bs <;> simp [semOfBlock, hC]
-  | _ => simp [semOfBlock, selOf]
+    dsimp only at h
+    rw [Option.ite_none_right_eq_some, Bool.and_eq_true, Bool.and_eq_true, Option.some.injEq] at h
+    obtain ⟨hc, rfl⟩ := h
+    exact ⟨hst, hc.2.2⟩
+  | _ => cases h
 
-/-- The targets that `semTargetsP` adds to `cyc` are of the steps. -/
-theorem semTargetsP_sub (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
-    ∀ (l : List Step) (cyc : List SmtTerm) (done : List Step) (assums : List Term),
-      ∃ X, semTargetsP s p0 cands cyc done assums (l.map ([·])) = cyc ++ X ∧
-        ∀ x ∈ X, x ∈ (targetsOf l).map __eo_to_smt
-  | [], cyc, _, _ => ⟨[], by rw [List.append_nil]; rfl, by simp⟩
-  | st :: l, cyc, done, assums => by
-    obtain ⟨X, hX, hs⟩ := semTargetsP_sub s p0 cands l (cyc ++ selOf s p0 cands cyc done assums st)
-      (done ++ [st]) (assums ++ st.clauses)
-    refine ⟨selOf s p0 cands cyc done assums st ++ X, ?_, fun x hx => ?_⟩
-    · rw [List.map_cons, semTargetsP_cons, hX, List.append_assoc]
-    · rw [targetsOf_cons', List.map_append, List.mem_append]
-      rcases List.mem_append.mp hx with hx | hx
-      · left
-        cases st with
-        | enables c bs =>
-          simp only [selOf] at hx
-          split at hx
-          · simpa using hx
-          · cases hx
-        | _ => cases hx
-      · exact .inr (hs x hx)
+/-- The targets of `semTargetsP` are those of `cyc` and targets of the blocks. -/
+theorem mem_semTargetsP {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
+    {late : Std.HashSet SmtTerm} :
+    ∀ {l : List (List Step)} {cyc : List SmtTerm} {done : List Step} {assums : List Term} {x : SmtTerm},
+      (x ∈ cyc → x ∈ semTargetsP s p0 cands late cyc done assums l) ∧
+      (x ∈ semTargetsP s p0 cands late cyc done assums l →
+        x ∈ cyc ∨ ∃ c bs, Step.enables c bs ∈ l.flatten ∧ x = __eo_to_smt c)
+  | [], _, _, _, _ => ⟨id, Or.inl⟩
+  | b :: l, cyc, done, assums, x => by
+    rw [semTargetsP]
+    refine ⟨fun h => mem_semTargetsP.1 (List.mem_append_left _ h), fun h => ?_⟩
+    rw [List.flatten_cons]
+    rcases mem_semTargetsP.2 h with h | ⟨c, bs, hm, he⟩
+    · rcases List.mem_append.mp h with h | h
+      · exact Or.inl h
+      · obtain ⟨q, hq, he⟩ := List.mem_map.mp h
+        exact Or.inr ⟨q.1, q.2, List.mem_append_left _ (mem_startsOfBlock (semOfBlock_spec _ _ q hq).1).1, he.symm⟩
+    · exact Or.inr ⟨c, bs, List.mem_append_right _ hm, he⟩
 
-theorem isCyc_append {cyc X : List SmtTerm} {c : Term} :
-    isCyc (cyc ++ X) c = (isCyc cyc c || X.contains (__eo_to_smt c)) := by
-  simp [isCyc]
+/-- **The targets of `semTargetsP` mean their calls**: what these calls mention comes before the block of the target,
+and its blockers reach them, given all these targets. -/
+theorem semTargetsP_meant {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)}
+    {late : Std.HashSet SmtTerm} :
+    ∀ {l : List (List Step)} {cyc : List SmtTerm} {done : List Step} {assums : List Term},
+      (done ++ l.flatten).Pairwise TargetsApart →
+      (∀ x ∈ cyc, ∃ c bs, Step.enables c bs ∈ done ∧ x = __eo_to_smt c) →
+      ∀ {pre b post c bs}, l = pre ++ b :: post → Step.enables c bs ∈ b →
+        isCyc (semTargetsP s p0 cands late cyc done assums l) c = true →
+        callsBefore cands c (assums ++ pre.flatten.flatMap Step.clauses) = true ∧
+        enablesSemBP s p0 cands (semTargetsP s p0 cands late cyc done assums l) (stepsAt (done ++ pre.flatten) b) c bs
+          = true
+  | [], _, _, _, _, _, pre, _, _, _, _, he, _, _ => by cases pre <;> cases he
+  | b :: l, cyc, done, assums, hd, hy, pre, b', post, c, bs, he, hm, hc => by
+    rw [semTargetsP] at hc ⊢
+    have hd' : ((done ++ b) ++ l.flatten).Pairwise TargetsApart := by
+      rw [List.append_assoc, ← List.flatten_cons]
+      exact hd
+    cases pre with
+    | cons b0 pre =>
+      cases he
+      have hy' : ∀ x ∈ cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc
+          ((startsOfBlock cands late assums b).length + 1) (startsOfBlock cands late assums b)).map
+            (fun q => __eo_to_smt q.1), ∃ c bs, Step.enables c bs ∈ done ++ b ∧ x = __eo_to_smt c := by
+        intro x hx
+        rcases List.mem_append.mp hx with hx | hx
+        · obtain ⟨c, bs, h1, h2⟩ := hy x hx
+          exact ⟨c, bs, List.mem_append_left _ h1, h2⟩
+        · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
+          exact ⟨q.1, q.2, List.mem_append_right _ (mem_startsOfBlock (semOfBlock_spec _ _ q hq).1).1, he.symm⟩
+      have := semTargetsP_meant hd' hy' rfl hm hc
+      rw [List.flatten_cons, List.flatMap_append, ← List.append_assoc, ← List.append_assoc]
+      exact this
+    | nil =>
+      cases he
+      simp only [List.flatten_nil, List.flatMap_nil, List.append_nil]
+      have hpost : ∀ d ds, Step.enables d ds ∈ done ++ b → ∀ d' ds', Step.enables d' ds' ∈ l.flatten →
+          __eo_to_smt d ≠ __eo_to_smt d' := fun d ds h1 d' ds' h2 =>
+        (List.pairwise_append.mp hd').2.2 _ h1 _ h2 _ _ _ _ rfl rfl
+      have hcyc : ∀ d ds, Step.enables d ds ∈ done ++ b →
+          isCyc (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc ((startsOfBlock cands late assums b).length + 1)
+            (startsOfBlock cands late assums b)).map fun q => __eo_to_smt q.1) d =
+          isCyc (semTargetsP s p0 cands late (cyc ++ (semOfBlock s p0 cands (stepsAt done b) cyc
+            ((startsOfBlock cands late assums b).length + 1) (startsOfBlock cands late assums b)).map
+              fun q => __eo_to_smt q.1) (done ++ b) (assums ++ b.flatMap Step.clauses) l) d := by
+        intro d ds hds
+        rw [Bool.eq_iff_iff]
+        simp only [isCyc, List.contains_iff_mem]
+        refine ⟨mem_semTargetsP.1, fun h => ?_⟩
+        rcases mem_semTargetsP.2 h with h | ⟨d', ds', h1, h2⟩
+        · exact h
+        · exact absurd h2 (hpost d ds hds d' ds' h1)
+      have hmb := List.mem_append_right done hm
+      rw [← hcyc c bs hmb] at hc
+      simp only [isCyc, List.contains_iff_mem] at hc
+      rcases List.mem_append.mp hc with hc | hc
+      · obtain ⟨d, ds, h1, h2⟩ := hy _ hc
+        rw [List.flatten_cons] at hd
+        exact absurd h2.symm ((List.pairwise_append.mp hd).2.2 _ h1 _ (List.mem_append_left _ hm) _ _ _ _ rfl rfl)
+      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hc
+        obtain ⟨h1, h2⟩ := semOfBlock_spec _ _ q hq
+        obtain ⟨h1, h3⟩ := mem_startsOfBlock h1
+        have hq' : q = (c, bs) := by
+          have hb := (List.pairwise_append.mp (List.pairwise_append.mp hd').1).2.1
+          obtain ⟨h4, h5⟩ := eq_of_target hb h1 hm he
+          exact Prod.ext h4 h5
+        subst hq'
+        refine ⟨h3, ?_⟩
+        rw [← h2]
+        refine (enablesSemBP_congr (fun d ds hds => hcyc d ds ?_) c bs).symm
+        unfold stepsAt at hds
+        split at hds
+        · exact List.mem_append_left _ hds
+        · exact hds
 
-/-- **The targets that mean their calls are those whose blockers reach them**, where each block
-is one step: a target of the steps `l` that `semTargetsP` takes after the steps `done`, of which no
-two have the same target, has its calls after what they mention, and its blockers reach them with
-the targets that `semTargetsP` takes. -/
-theorem sem_selected {s : CondSrc} {p0 : Paths} {cands : List (SmtTerm × SmtTerm)} {c : Term}
-    {bs : List Term} {post : List Step} :
-    ∀ (pre : List Step) (cyc : List SmtTerm) (done : List Step) (assums : List Term),
-      (∀ t ∈ targetsOf (pre ++ Step.enables c bs :: post), isCyc cyc t = false) →
-      ((targetsOf (done ++ pre ++ Step.enables c bs :: post)).map __eo_to_smt).Nodup →
-      isCyc (semTargetsP s p0 cands cyc done assums ((pre ++ Step.enables c bs :: post).map ([·]))) c = true →
-      callsBefore cands c (assums ++ pre.flatMap Step.clauses) = true ∧
-      enablesSemBP s p0 cands (semTargetsP s p0 cands cyc done assums
-        ((pre ++ Step.enables c bs :: post).map ([·]))) (done ++ pre) c bs = true
-  | [], cyc, done, assums, h1, hnd, hc => by
-    simp only [List.nil_append, List.map_cons] at hc h1 hnd ⊢
-    rw [semTargetsP_cons] at hc ⊢
-    obtain ⟨X, hX, hs⟩ := semTargetsP_sub s p0 cands post
-      (cyc ++ selOf s p0 cands cyc done assums (.enables c bs)) (done ++ [.enables c bs])
-      (assums ++ (Step.enables c bs).clauses)
-    rw [hX] at hc ⊢
-    have hc0 : isCyc cyc c = false := h1 c (by rw [targetsOf_cons']; simp)
-    -- the targets of `done` and of `post` are not `c`, nor each other
-    simp only [List.append_nil, targetsOf_append, targetsOf_cons', List.singleton_append,
-      List.map_append, List.map_cons] at hnd
-    have hndX : ∀ x ∈ X, x ≠ __eo_to_smt c ∧ x ∉ (targetsOf done).map __eo_to_smt := by
-      intro x hx
-      have hx' := hs x hx
-      have hnd' := hnd
-      rw [List.nodup_append] at hnd'
-      obtain ⟨-, hnd2, hdis⟩ := hnd'
-      rw [List.nodup_cons] at hnd2
-      refine ⟨fun he => hnd2.1 (he ▸ hx'), fun hd => hdis _ hd x (List.mem_cons_of_mem _ hx') rfl⟩
-    simp only [selOf] at hc ⊢
-    by_cases hsel : ((cands.any fun x => x.1 == __eo_to_smt c) && callsBefore cands c assums &&
-        enablesSemBP s p0 cands (cyc ++ [__eo_to_smt c]) done c bs) = true
-    · simp only [hsel, ↓reduceIte] at hc ⊢
-      simp only [Bool.and_eq_true] at hsel
-      refine ⟨by simpa using hsel.1.2, ?_⟩
-      simp only [List.append_nil]
-      rw [enablesSemBP_congr (cyc' := cyc ++ [__eo_to_smt c]) ?_ c bs]
-      · exact hsel.2
-      · intro c' bs' hm
-        rw [isCyc_append (cyc := cyc ++ [__eo_to_smt c])]
-        cases hx : X.contains (__eo_to_smt c')
-        · simp
-        · obtain ⟨-, hn⟩ := hndX _ (List.contains_iff_mem.mp hx)
-          exact absurd (List.mem_map_of_mem (mem_targetsOf' hm)) hn
-    · simp only [Bool.not_eq_true] at hsel
-      simp only [hsel, Bool.false_eq_true, ↓reduceIte, List.append_nil] at hc
-      rw [isCyc_append, hc0, Bool.false_or] at hc
-      exact absurd rfl (hndX _ (List.contains_iff_mem.mp hc)).1
-  | st :: pre, cyc, done, assums, h1, hnd, hc => by
-    simp only [List.cons_append, List.map_cons] at hc ⊢
-    rw [semTargetsP_cons] at hc ⊢
-    have h1' : ∀ t ∈ targetsOf (pre ++ Step.enables c bs :: post),
-        isCyc (cyc ++ selOf s p0 cands cyc done assums st) t = false := by
-      intro t ht
-      rw [isCyc_append, h1 t (by rw [List.cons_append, targetsOf_cons']; exact List.mem_append_right _ ht),
-        Bool.false_or]
-      cases st with
-      | enables c' bs' =>
-        simp only [selOf]
-        split
-        · -- `t` and `c'` are targets of two steps
-          simp only [List.append_assoc, List.cons_append, targetsOf_append, targetsOf_cons',
-            List.map_append, List.map_cons, List.nodup_append,
-            List.nodup_cons] at hnd
-          have ht' : __eo_to_smt t ∈ (targetsOf (pre ++ Step.enables c bs :: post)).map __eo_to_smt :=
-            List.mem_map_of_mem ht
-          rw [targetsOf_append, targetsOf_cons'] at ht'
-          simp only [List.contains_cons, List.contains_nil, Bool.or_false]
-          cases he : (__eo_to_smt t == __eo_to_smt c')
-          · rfl
-          · rw [beq_iff_eq] at he
-            rw [he] at ht'
-            exact absurd (by simpa using ht') hnd.2.1.1
-        · rfl
-      | _ => rfl
-    have hnd' : ((targetsOf ((done ++ [st]) ++ pre ++ Step.enables c bs :: post)).map __eo_to_smt).Nodup := by
-      simpa only [List.append_assoc, List.singleton_append, List.cons_append, List.nil_append] using hnd
-    obtain ⟨hcb, hen⟩ := sem_selected pre _ (done ++ [st]) (assums ++ st.clauses) h1' hnd' hc
-    refine ⟨by simpa only [List.flatMap_cons, List.append_assoc] using hcb, ?_⟩
-    simpa only [List.append_assoc, List.singleton_append] using hen
+/-- The check of the `Enables` steps of a block of `r`, whatever the order of its steps: those whose targets mean their
+calls do so (`semTargetsP_meant`), and the others only need blockers. -/
+theorem enablesOkB_of_blocks {r : TermSteps} (hd : r.fresh.Pairwise TargetsApart)
+    (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ []) {pre : List (List Step)} {b : List Step} {post : List (List Step)}
+    (he : blocksOf r.fresh = pre ++ b :: post) {st : Step} (hst : st ∈ b) :
+    enablesOkB (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) (stepsAt pre.flatten b)
+      (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true := by
+  cases st with
+  | enables c bs =>
+    have hf : (blocksOf r.fresh).flatten = r.fresh := flatten_blocksOf _
+    have hm : Step.enables c bs ∈ r.fresh := by
+      rw [← hf, he, List.flatten_append, List.flatten_cons]
+      exact List.mem_append_right _ (List.mem_append_left _ hst)
+    simp only [enablesOkB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    refine ⟨hne c bs hm, ?_⟩
+    cases hc : isCyc (semTargets r) c with
+    | false => exact .inl rfl
+    | true =>
+      refine .inr ?_
+      have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (late := lateTargets r) (cyc := []) (done := [])
+        (assums := modelBase r) (by rw [List.nil_append, hf]; exact hd) (fun _ h => nomatch h) he hst hc
+      rw [List.nil_append] at this
+      unfold semTargets
+      exact this
+  | _ => rfl
 
-theorem exists_of_mem_targetsOf {c : Term} : ∀ {sts : List Step}, c ∈ targetsOf sts →
-    ∃ bs, Step.enables c bs ∈ sts
-  | [], h => by simp [targetsOf] at h
-  | st :: sts, h => by
-    rw [targetsOf_cons'] at h
-    rcases List.mem_append.mp h with h | h
-    · cases st with
-      | enables c' bs => exact ⟨bs, by simp only [List.mem_singleton] at h; rw [h]; exact List.mem_cons_self⟩
-      | _ => cases h
-    · obtain ⟨bs, hm⟩ := exists_of_mem_targetsOf h
-      exact ⟨bs, List.mem_cons_of_mem _ hm⟩
+/-- **`BlocksMeant` from the freshness of the blocks**, for steps in any order: where targets are distinct and have
+blockers, the check asks of each block only that it is fresh after those before it, and of a target on its own that doesn't mean
+its calls that its blockers are about what comes before. What the targets that mean their calls need holds by the
+choice of these targets. -/
+theorem blocksMeant_of_fresh {r : TermSteps} (hd : r.fresh.Pairwise TargetsApart)
+    (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ [])
+    (h : ∀ pre b post, blocksOf r.fresh = pre ++ b :: post →
+      let names := addClauseNames (addClauseNames {} (modelBase r)) (pre.flatten.flatMap Step.clauses)
+      (∃ st, b = [st] ∧ freshB st names = true ∧
+        blockersBefore (semTargets r) (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true) ∨
+      ((∀ st, b ≠ [st]) ∧ blockFreshB (isCyc (semTargets r)) b names = true)) : BlocksMeant r := by
+  intro pre b post he
+  rcases h pre b post he with ⟨st, rfl, h1, h2⟩ | ⟨hb, h1⟩
+  · exact .inl ⟨st, rfl, h1, enablesOkB_of_blocks hd hne he (List.mem_singleton_self _), h2⟩
+  · refine .inr ⟨h1, fun st hst => ?_⟩
+    have := enablesOkB_of_blocks hd hne he hst
+    unfold stepsAt at this
+    split at this
+    · exact absurd rfl (hb _)
+    · exact this
 
-/-- No two steps have the same target where their constants are numbered apart. -/
-theorem targets_smt_nodup : ∀ {sts : List Step}, (∀ st ∈ sts, ∃ i T, st.const = .UConst i T) →
-    sts.Pairwise (fun st st' => constNumber st.const ≠ constNumber st'.const) →
-    ((targetsOf sts).map __eo_to_smt).Nodup
-  | [], _, _ => by simp [targetsOf]
-  | st :: sts, hc, hn => by
-    rw [List.pairwise_cons] at hn
-    have ih := targets_smt_nodup (fun st' h' => hc st' (List.mem_cons_of_mem _ h')) hn.2
-    rw [targetsOf_cons']
-    cases st with
-    | enables c bs =>
-      simp only [List.singleton_append, List.map_cons, List.nodup_cons]
-      refine ⟨fun hm => ?_, ih⟩
-      obtain ⟨c', hc', he⟩ := List.mem_map.mp hm
-      obtain ⟨bs', hm'⟩ := exists_of_mem_targetsOf hc'
-      obtain ⟨i, T, hi⟩ := hc _ List.mem_cons_self
-      obtain ⟨j, U, hj⟩ := hc _ (List.mem_cons_of_mem _ hm')
-      simp only [Step.const] at hi hj
-      subst hi hj
-      simp only [__eo_to_smt, SmtTerm.UConst.injEq] at he
-      exact hn.1 _ hm' (by simp [Step.const, constNumber, uconst_name_inj he.1])
-    | _ => simpa using ih
+/-- `intendedCheck_of_blocks`, where only the freshness of the blocks is left. -/
+theorem intendedCheck_of_fresh {r : TermSteps} (hn : r.fresh.Pairwise fun a b => symName a ≠ symName b)
+    (hd : r.fresh.Pairwise TargetsApart) (hne : ∀ c bs, Step.enables c bs ∈ r.fresh → bs ≠ [])
+    (h : ∀ pre b post, blocksOf r.fresh = pre ++ b :: post →
+      let names := addClauseNames (addClauseNames {} (modelBase r)) (pre.flatten.flatMap Step.clauses)
+      (∃ st, b = [st] ∧ freshB st names = true ∧
+        blockersBefore (semTargets r) (modelBase r ++ pre.flatten.flatMap Step.clauses) st = true) ∨
+      ((∀ st, b ≠ [st]) ∧ blockFreshB (isCyc (semTargets r)) b names = true)) : intendedCheck r = true :=
+  intendedCheck_of_blocks hn (blocksMeant_of_fresh hd hne h)
 
 /-- **`EnablesMeant` of steps in order, from their shape**: steps that are apart in turn, of
-which no two have the same target, where each `Enables` step introduces its target and has blockers,
-and each constant of its blockers is mentioned by the base clauses or is the constant of one of the
+which each `Enables` step introduces its target and has blockers, and each constant of its blockers is mentioned by the base clauses or is the constant of one of the
 steps whose clauses mention it. -/
 theorem enablesMeant_of_ordered {r : TermSteps} (ho : r.fresh.Pairwise Apart)
-    (hnd : ((targetsOf r.fresh).map __eo_to_smt).Nodup)
     (h : ∀ pre c bs post, r.fresh = pre ++ Step.enables c bs :: post → bs ≠ [] ∧ Introduces (Step.enables c bs) ∧
       ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b), (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
         ∃ st' ∈ r.fresh, SelfClause st' ∧ __eo_to_smt st'.const = .UConst p.1 p.2) :
@@ -272,11 +255,27 @@ theorem enablesMeant_of_ordered {r : TermSteps} (ho : r.fresh.Pairwise Apart)
   intro pre c bs post he
   obtain ⟨h1, hi, hcl⟩ := h pre c bs post he
   refine ⟨h1, fun hc => ?_, fun _ => ?_⟩
-  · have hsem : semTargets r = semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] (modelBase r)
-        ((pre ++ Step.enables c bs :: post).map ([·])) := by
-      unfold semTargets; rw [blocksOf_ordered ho, he]
-    rw [hsem] at hc ⊢
-    exact sem_selected pre [] [] (modelBase r) (fun _ _ => rfl) (by simpa [← he] using hnd) hc
+  · unfold semTargets at hc ⊢
+    rw [blocksOf_ordered ho] at hc ⊢
+    have hd : r.fresh.Pairwise TargetsApart := by
+      refine ho.imp_of_mem fun {a b} ha hb hab c bs c' bs' hac hbc hcc => ?_
+      subst hac; subst hbc
+      obtain ⟨pre, post, he⟩ := List.append_of_mem ha
+      obtain ⟨pre', post', he'⟩ := List.append_of_mem hb
+      obtain ⟨hne, _, _⟩ := h _ _ _ _ he
+      obtain ⟨_, hi', _⟩ := h _ _ _ _ he'
+      obtain ⟨s, T, hs, -, -⟩ := hi'.const
+      obtain ⟨b0, hb0⟩ := List.exists_mem_of_ne_nil _ hne
+      refine hab s (by simp [symName, hs, asConst]) ⟨Extend.mkImp b0 c, List.mem_map_of_mem hb0, ?_⟩
+      have hs' : __eo_to_smt c = .UConst s T := hcc.trans hs
+      simp [eo_to_smt_mkImp, hs', mentionsName]
+    have := semTargetsP_meant (s := condSrcOf r) (p0 := pathsOf r) (cands := startCands r) (late := lateTargets r)
+      (l := r.fresh.map ([·])) (cyc := []) (done := []) (assums := modelBase r) (pre := pre.map ([·]))
+      (b := [.enables c bs]) (post := post.map ([·])) (c := c) (bs := bs)
+      (by rw [List.nil_append, flatten_map_single]; exact hd) (fun _ h => nomatch h) (by rw [he]; simp)
+      (List.mem_singleton_self _) hc
+    rw [flatten_map_single] at this
+    exact this
   · unfold termsBefore
     rw [List.all_eq_true]
     exact fun b hb => (constsBefore_of_apart (he ▸ ho) hi (he ▸ hcl) b hb).mentioned
@@ -290,8 +289,53 @@ theorem enablesMeant_of_read {apps : List App} {r : TermSteps} (hr : Read apps r
       (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
         ∃ st' ∈ r.fresh, SelfClause st' ∧ __eo_to_smt st'.const = .UConst p.1 p.2) :
     EnablesMeant r :=
-  enablesMeant_of_ordered ho (targets_smt_nodup hr.const hr.nodup) fun _ c bs _ he =>
+  enablesMeant_of_ordered ho fun _ c bs _ he =>
     have hm : Step.enables c bs ∈ r.fresh := he ▸ List.mem_append_right _ List.mem_cons_self
     ⟨hr.blockers c bs hm, hi _ hm, hcl c bs hm⟩
+
+/-- The steps that the rule reader gives have clauses that mention their constants, but for the
+`outside` steps, whose sets may be none. -/
+theorem _root_.Inox.Rules.Coverage.Introduced.Read.selfClause {apps : List App} {sts : List Step} (hr : Read apps sts) {st : Step}
+    (hst : st ∈ sts) (ho : ∀ c g sets, st ≠ .outside c g sets) : SelfClause st := by
+  have h1 := hr.notFact st hst
+  have h2 := (hr.notSkolem st hst).1
+  cases st with
+  | fact => cases h1
+  | skolem c q ψ => exact absurd rfl (h2 c q ψ)
+  | outside c g sets => exact absurd rfl (ho c g sets)
+  | enables c bs => exact hr.blockers c bs hst
+  | _ => trivial
+
+/-- **`EnablesMeant` of the steps that the rules give, in order**, where each constant of a blocker
+is mentioned by the base clauses of the model or is the constant of a step that isn't an `outside`
+step. -/
+theorem enablesMeant_of_read' {apps : List App} {r : TermSteps} (hr : Read apps r.fresh)
+    (ho : r.fresh.Pairwise Apart) (hi : ∀ st ∈ r.fresh, Introduces st)
+    (hcl : ∀ c bs, Step.enables c bs ∈ r.fresh → ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b),
+      (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+        ∃ st' ∈ r.fresh, (∀ c g sets, st' ≠ .outside c g sets) ∧ __eo_to_smt st'.const = .UConst p.1 p.2) :
+    EnablesMeant r :=
+  enablesMeant_of_read hr ho hi fun c bs hm b hb p hp =>
+    (hcl c bs hm b hb p hp).imp_right fun ⟨st', hst', hno, he⟩ => ⟨st', hst', hr.selfClause hst' hno, he⟩
+
+theorem blockerConstsB_spec {r : TermSteps} (h : blockerConstsB r = true) :
+    ∀ c bs, Step.enables c bs ∈ r.fresh → ∀ b ∈ bs, ∀ p ∈ addConsts [] (__eo_to_smt b),
+      (∃ a ∈ modelBase r, mentions p.1 p.2 (__eo_to_smt a) = true) ∨
+        ∃ st' ∈ r.fresh, (∀ c g sets, st' ≠ .outside c g sets) ∧ __eo_to_smt st'.const = .UConst p.1 p.2 := by
+  intro c bs hm b hb p hp
+  have h1 := List.all_eq_true.mp h _ hm
+  simp only [List.all_eq_true] at h1
+  have h2 := h1 b hb p hp
+  simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h2
+  refine h2.imp id fun ⟨st', hst', hno, he⟩ => ⟨st', hst', fun c g sets hc => ?_, he⟩
+  subst hc
+  cases hno
+
+/-- **`EnablesMeant` of the steps that the rules give, in order, by the check of the constants of
+their blockers** (`blockerConstsB`). -/
+theorem enablesMeant_of_check {apps : List App} {r : TermSteps} (hr : Read apps r.fresh)
+    (ho : r.fresh.Pairwise Apart) (hi : ∀ st ∈ r.fresh, Introduces st) (hb : blockerConstsB r = true) :
+    EnablesMeant r :=
+  enablesMeant_of_read' hr ho hi (blockerConstsB_spec hb)
 
 end Inox.Rules.Coverage.SemMeant

@@ -114,6 +114,8 @@ structure Runs (O : Oracle) (P : Program) : Prop where
   eval_ev : ∀ {n : Int} {E1 E2 : List Binding} {e : Expr}, LookEV E1 E2 →
     Inox.Equivalent.RR Inox.Equivalent.EV (eval O P true n (.Env [] E1) e)
       (eval O P true n (.Env [] E2) e)
+  /-- what type-checked bodies assume holds alike in related environments -/
+  asm : AsmAlike O P
 
 set_option smartUnfolding false in
 theorem eval_withAdmits (a : Program → Ty → Value → Bool) :
@@ -140,8 +142,9 @@ theorem respects_answers (hO : O.SoundRest) {qa : Question → Bool}
         (.inr (.step (.assumption_fails hpq)))⟩
 
 /-- The oracle of answers that agree with determination by class. -/
-theorem runs_withAnswers (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
+theorem runs_withAnswers [KeepsAdmitted O P] (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
     Runs (O.withAnswers qa) P where
+  asm := AsmsAlike.asms hqa
   rest := O.soundRest_withAnswers hO.toSoundRest qa
   mono := fun g _ _ hnm f tps tenv vs => by
     rw [← Inox.QEquiv.call_with_eq]
@@ -162,28 +165,27 @@ theorem runs_withAnswers (hO : O.Sound) {qa : Question → Bool} (hqa : O.Consis
     exact (Inox.Equivalent.eqr_iff _ _).1 (Inox.Equivalent.eval_respects
       (respects_answers hO.toSoundRest hqa.1) n [] [] hp (h.rel hd))
 
-theorem runs_of_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs O P := by
+/-- `Runs` of an oracle `W` that admits no more than `O`. -/
+structure RunsAt (O W : Oracle) (P : Program) : Prop extends Runs W P where
+  adm : AskOf (.admitted O P) W P
+
+theorem runsAt_withAnswers [KeepsAdmitted O P] (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
+    RunsAt O (O.withAnswers qa) P := ⟨runs_withAnswers hO hqa, askOf_withAnswers.2 rfl⟩
+
+theorem runs_of_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs O P := by
   have := runs_withAnswers (P := P) hO hTW.consistentC
   exact this
 
 /-- Applications eventually related, with the oracle's fuel lemmas: `tr_apply_leaf` at every fuel. -/
-theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {l : Leaf}
-    (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys)
-    (hx : List.Forall₂ (leafAsks l) Ts xs) (hy : List.Forall₂ (leafAsks l) Ts ys) {n : Int}
+theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {L : LeafRel}
+    [ht : Takes A P (some L)] [hs : LeafSym P L] (hl : LeafOk Ws P (some L))
+    (hq : AskOf A O P) {Ts : List Ty} {U : Ty} {f g : Value}
+    (hfg : TRq Ws P (some L) (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P (some L) Ts xs ys)
+    (hx : List.Forall₂ (leafAsks (some L)) Ts xs) (hy : List.Forall₂ (leafAsks (some L)) Ts ys) {n : Int}
     {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P l U a b := by
+    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P (some L) U a b := by
   obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) hW (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (n - 1)) hl hfg hxy hx hy a ha
-  exact ⟨N, b, hN N (Int.le_refl _), hab⟩
-
-/-- `tr_apply_allR` for a sound oracle. -/
-theorem tr_apply_all {Ws : Oracle → Prop} (hW : Ws O) (hO : O.Sound) {Ts : List Ty} {U : Ty}
-    {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g) {xs ys : List Value}
-    (hxy : TRL Ws P Ts xs ys)
-    {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TR Ws P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) hW (fun _ => tr_congr hW hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
+    tr_apply_leaf (n := n) hW (fun _ => id) (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (hO.asm ht hs hW hl hq) (n - 1)) hl hfg hxy hx hy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 end Inox.Joined

@@ -38,9 +38,10 @@ fact while Inox runs; most facts of these kinds have no such chain (below).
 | `DispatchFailure` | `DerivesG`, `YieldsG`, `saturate_completeG`, `hornFact_{of_derivesG,completeG}` ([`Horn.lean`](../Inox/Rules/Coverage/Horn.lean)); `clausesIT_dispatchFailure`, `_same`, `Yields.of_orAll_false`, `YieldsG.of_orAll`, `UDerives.of_orAll`, `mem_condClause`, `mem_codeFailClauses_lam`, `mem_codeFailClauses_called`, `guardRefuted_{false,of_derives_not,not_of_derives,of_stepChain_not,not_of_stepChain}`, `clausesIT_of_chainG`, `clausesIT_dispatchFailure_of_{orAll,subst_orAll_false,subst_orAll_false_imp,subst_orAll,subst_orAll_imp,guardedSubst,guardedSubst_selAll}`, `_of_codeFail_{orAll,direct,subst,subst_orAll_false,subst_orAll,called,called_stepChain}` ([`DispatchFailure.lean`](../Inox/Rules/Coverage/DispatchFailure.lean)) | Eliminates `GapClause` via `Inox.Certify.codeFailClauses` for direct/substituted/called cases, `or (.Boolean false) y` and arbitrary non-`false` guards refuted by `isFalseP` (`DerivesG`/`YieldsG`/`clausesIT_of_chainG`), and `guardedSubst` (`entailedBy`) |
 | `SameLambda`, `LambdaEquality` | `clausesIT_of_premises`, `clausesIT_of_conclusion`, `clausesIT_of_impAll`, `clausesIT_of_lamEqClause`, `clausesIT_of_lamEqClauses`, `_no_guards`, `_rev`, `clausesIT_lamEq_refl`, `clausesIT_sameLambda_of_lamEqClauses`, `clausesIT_lambdaEquality_of_lamEqClauses` ([`LamEq.lean`](../Inox/Rules/Coverage/LamEq.lean)) | Built directly on `Inox.Rules.mem_lamEqClauses`, given derived premises. Nothing on the intensional equality of different bodies |
 | `Unfold`, `Instance` of an expression | `coveredITX_role`, `clausesBaseIT_of_typedFn`, `coveredITX_typedFn`, `_of_step`, `clausesIT_adt_guarded_eq_and`, `coveredITX_adt_guarded_{eq_and,of_typedFn}`, `coveredITX_refinement_{of_clause,of_hornSubst,and}` ([`Instance.lean`](../Inox/Rules/Coverage/Instance.lean)) | That the clause has one of the roles of `Role` once the meanings are in place, and that the literals decide what the role reads (`GapUnknown`, `GapSubstStable`). `Instance.lean` covers `typedFn`, `type-adttype guarded`, and uninterpreted-call refinement clauses under `clausesIT`/`hornSubst` |
+| `Unfold`, `Instance`: the clauses of the generator | `GenClause`, `GenClause.role`, `coveredITX_genClause`, `coveredITX_genEquation`, `coveredITX_genEquationUnder`, `coveredITX_genTrue`, `role_{then,else,last,reduces,failure,holds,holds_true,path,let,short,and_short,or_short}`, `Guarded`, `AndTo`, `OrTo`, `known_under_of_makes`, `known_short_of_consistent` ([`Generated.lean`](../Inox/Rules/Coverage/Generated.lean)) | That the clause, with the meanings in place, is one of the clauses that the generator makes of `if-expr`, `and`, `or`, the failures, the typings and the local definitions (`GenClause`), or an equation of a body whose call gives a value under the guard (`eqInstS`), with what the role reads of the literals of each operand of the guard: that they give the terms it reads their values (`Inox.known`, which `Consistent` and `Makes` give), `GapUnknown` and the Boolean typing. On the 509 regression certificates, 12,700 of the 17,512 clauses of instances meet it and 36 more pass the check of the sources; the other 4,776 are refused by that check too: the template of the query, bodies at calls that no start gives a value, instances of quantifiers, typings whose meaning is a step, clauses under blockers whose meaning is no step |
 | `Unfold` of the templates of captures, quotients and values of ground calls | `capture_holds_*`, `capture_decreases_*` (incl. `_setSplit`, `_congEq`, `_derivesG`, `_transG`, `_of_defineGuarded`, `_entailedBy_{clausesIT,coveredITX}`), `capture_order_eq_{cong,congB,trans_defs}_coveredITX`, `quotientRead_{eq,free_typing,invariant}_*`, `quotientPair_eq_{self,red,cong,cong_apps_same,trans_defs,setSplit,clash}_coveredITX`, `quotientPair_eq_{clausesIT_*,stepChain_clausesIT}`, `quotientPair_holds_coveredITX`, `quotientPoint_{then,else}_coveredITX`, `quotientHalf_*`, `quotientTie_*`, `quotient_quant_{queryIT,axiomB}_coveredITX`, `BoolEqChain` (incl. `.derivesG_fwd`), `RedEqChain` (incl. `.trans`, `.symm`), `reachesBody_of_eq`, `valueTemplate_{eqInst,eqInst_reaches_eq,eq_*,body_role,failure,failurePath,bool_eval_chain,bool_eval_chainG}_*` (incl. `valueTemplate_eq_{chain2,chain2_right,trans_defs,cong_apps_same,red_trans}_coveredITX`, `valueTemplate_eq_derivesG_clausesIT`) ([`Templates.lean`](../Inox/Rules/Coverage/Templates.lean)) | Under `Role` / `verifyS` (`eqInstS`) / `clausesIT` premises (`GapUnknown`, `GapSubstStable`, Boolean typing, `Lits`), including live transitive `Inox.congB` (no consistency premise), `DerivesG`, `setSplit`/`clash`, `StepChain`, free typing conjunctions, mixed per-leaf `valueTemplate_eq_cases`, `reachesBody`, `quotientPoint`/`Half`/`Tie`/`quant`, and `BoolEqChain`/`RedEqChain` (with `.trans`/`.symm`) multi-step chains for all non-`RegLan` sorts. Remaining gaps: `CaptureTemplate`'s `(< (order f) (order c))` without `unless` holds only under intensional equality (not extensional equality); arbitrary multi-step `evaluator.eval` beyond `eqInstB`/`reachesBody`/`red`/`RedEqChain`/transitive `congB`/`setSplit`/`clash`/`entailedBy` |
 | `Instance` of an axiom | `substIter_{boolean,imp,eq,not,and,or,ite}`, `qNoReal_*`, `exsNoReal_of_non_exists`, `axiomB_of_skolem`, `_red`, `_setSplit`, `_clash`, `_or`, `_query`, `_query_{true,congEq,red,setSplit,clash}`, `_body_defineGuarded`, `_body_defineGuarded_true`, `_body_define`, `_body_define_true`, `_true`, `_congEq`, `coveredITX_axiom`, `groundInstW_of_{groundInst,imp}`, `varInstW_of_{varInst,imp}`, `orFailInstW_of_{orFailInst,imp}`, `orFailInst_of_varInst`, `queryIT_of_instQuery`, `_orFailQuery`, `_orFailInst`, `_orFailInst_imp`, `_assumedQuery`, `_substitutedE`, `_foldedE`, `_substitutedE_orFail`, `_foldedE_orFail`, `_substitutedE_ground`, `_foldedE_ground`, `_plain`, `_plain_imp`, `_ground`, `_ground_imp`, `_var`, `_var_imp`, `instQuery_typed_mono`, `queryIT_typed_mono`, `coveredITX_query_*` ([`Axiom.lean`](../Inox/Rules/Coverage/Axiom.lean)) | That the axiom satisfies the `axiomB` premises (membership in `skolemsJ`, `instanceOf`, binder-free 3-step substitution, and `verify`) or the `queryIT` premises (`qNoReal`/`instanceOfW`, `groundInstW`, `varInstW`, `orFailInstW`, `assumesW`, `qSafeB`). `groundInstW`, `varInstW`, and `orFailQuery` do not require `qNoReal`, so quantifiers over reals and failing call-result instantiations are accepted via those branches when their premises hold; proving Inox satisfies those premises for arbitrary terms remains unproved |
-| `Instance` of a counterexample | `skolemB_forall1`, `_iff`, `freshB_skolem`, `_spec`, `stepsFreshB_cons_skolem`, `mem_clausesOfIT_skolem`, `clausesIT_skolem`, `_of_derives`, `_of_stepChain`, `cxsOk_iff`, `_of_empty`, `_cxCheck`, `_cxVacCheck`, `cxCheck_of_all`, `cxsOk_of_free_all`, `vacSkolemB_of_not_inst`, `_of_ant`, `cxVacCheck_iff`, `_of_all`, `_of_not_inst_all`, `_of_ant_all`, `cxsOk_of_vac_all` ([`Counterexample.lean`](../Inox/Rules/Coverage/Counterexample.lean)) | `withSkolems` places every `Step.skolem` in a fresh order wherever the steps with those of the counterexamples have one (`withSkolems_fresh`, `withSkolems_mem` in [`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)). Of Inox: that they have one, that the base clauses mention no constant of a counterexample, and that no two steps introduce the same. What is missing is that every counterexample satisfies `cxCheck` (free variable in `cxVars` + base entailment) or `cxVacCheck` (base entailment of `¬ψ` or `¬A ∨ ¬ψ`) |
+| `Instance` of a counterexample | `skolemB_forall1`, `_iff`, `freshB_skolem`, `_spec`, `stepsFreshB_cons_skolem`, `mem_clausesOfIT_skolem`, `clausesIT_skolem`, `_of_derives`, `_of_stepChain`, `cxsOk_iff`, `_of_empty`, `_okSkolems`, `vacSkolemB_of_not_inst`, `_of_ant` ([`Counterexample.lean`](../Inox/Rules/Coverage/Counterexample.lean)) | `withSkolems` places every `Step.skolem` in a fresh order wherever the steps with those of the counterexamples have one (`withSkolems_fresh`, `withSkolems_mem` in [`Introduced.lean`](../Inox/Rules/Coverage/Introduced.lean)). Of Inox: that they have one, that the base clauses mention no constant of a counterexample, and that no two steps introduce the same. That a counterexample is one needs no premise: the checker runs the rules on steps that keep only those shown to be ones, and reads the others as any constants (`cxsOk_choicesOf`, [`Accepted.lean`](../Inox/Rules/Coverage/Accepted.lean)), so `cxsOk` holds of every certificate. On the regression certificates, the checker reads 35 counterexamples as ones of the query: 23 are shown to be ones, 3 more are steps, and the certificates of the other 9 are accepted without |
 
 ## Where Inox has no chain
 
@@ -128,7 +129,11 @@ integration suite 243 are, of 6376 (the counts of a run depend on how far the so
   the check asks, and a block of several steps is fresh together, `blockMonoB` included, and its
   `Enables` steps mean what the check asks with the block done), and proves that the check then
   accepts the steps (`intendedCheck_of_blocks`, which `intendedCheck_of_ordered` is the case of
-  blocks of one step of). `RuleChecker` checks `blockMonoB` on the blocks of the steps at each
+  blocks of one step of). A block whose constants occur only positively in the blockers and right-hand sides of its steps,
+  as parts of conjunctions and disjunctions, and not in its guards, is monotone, so the check accepts the steps in any order
+  where each block of several is of this shape, and so it does once their loops are cut
+  ([`PositiveBlocks.lean`](../Inox/Rules/Coverage/PositiveBlocks.lean), `intendedCheck_arranged_of_positive`). That the template
+  generator only gives such blocks is not proved. `RuleChecker` checks `blockMonoB` on the blocks of the steps at each
   refutation, with the later blockers (`MONO` lines of the report, and `-Dinox.chains.fail=Mono`
   fails on a block without a start that isn't monotone). On the unit suite all 11 blocks have a start of a call,
   and all are monotone. On the integration suite, 7 of 41 blocks have no start; they are blocks of
@@ -139,6 +144,11 @@ integration suite 243 are, of 6376 (the counts of a run depend on how far the so
 - 60 of starts of calls. With the meanings of the starts of calls too, as where the checker reads
   a start as meaning its blockers, 189 of the 243 are left (an experiment, which `RuleChecker` can't
   do in general: which starts mean their calls is up to `semTargets`).
+
+The 183 need no chain: the checker gives a target that doesn't mean that its calls give values each later blocker in its step
+(`arrangement`), or finds that the blocker only holds where the target does. So it accepts these `Enables` rules whatever their blockers depend on
+(`clausesIT_laterEnables`, [`Coverage/LaterEnables.lean`](../Inox/Rules/Coverage/LaterEnables.lean)), where the steps as it arranges them have an
+intended model, for which levels suffice (below). `OnlyChained` is left for the 60 of starts of calls that mean that their calls give values.
 
 ### What premises the others need
 
@@ -171,7 +181,7 @@ them chained. A premise for each would have to say:
   earlier one subsumes, and the quantification holds where `p` does. The premise is
   `HoldsCx C sts p i` ([`CongruenceCx.lean`](../Inox/Rules/Coverage/CongruenceCx.lean)): `i` is the
   literal of an instance of a counterexample among the steps (`CxSide`), unit propagation over `C`
-  shows a quantifier `q'` where `p` holds, such as one that the query asserts there, and the
+  shows a quantifier `q'`, a part of a clause of `C`, where `p` holds, such as one that the query asserts there, and the
   equalities of the closures `σ`, and the quantifier of `i` is `q'` with `σ` in place.
   `holdsCx_holds` proves the fact in the models of `C` and of the steps. Inox states 2 `Holds` facts
   on the integration suite and none on the regression files whose certificates the corpus has.
@@ -186,9 +196,12 @@ them chained. A premise for each would have to say:
   equalities of the closures `σ` where `p` holds, and the quantifier and the typing of the second
   are those of the first with `σ` in place. `congCx_holds` proves the fact in the models of `C` and
   of the clauses of the steps (through binders, by `eval_substQ`). `cx_lit_true` is the case of
-  `true`, from the premise of `Holds` for `q`. The checker has no check of `CongCx` yet; on the
-  same certificates, it accepts 19 of the 21 `Congruence` facts by unit propagation, and the 2
-  others by the checks that `factsLeft` tries after `coveredITX` (`entailedQuick`, `follows` and the others).
+  `true`, from the premise of `Holds` for `q`. The checker decides both premises: `cxFactCheck`
+  tries `congCxB` and `holdsCxB` ([`CongruenceCxCheck.lean`](../Inox/Rules/Coverage/CongruenceCxCheck.lean)),
+  which find the closures by walking the two quantifiers together, and accept exactly the facts
+  whose premise holds (`congCxB_iff`, `holdsCxB_iff`), at any types. On the same certificates, it accepts 19 of the
+  21 `Congruence` facts by unit propagation, and the 2 others by the checks that `factsLeft` tries
+  after `coveredITX` (`entailedQuick`, `follows` and the others).
 
 Every kind but `Typed` has facts without a chain, so the check fails no test by default:
 `-Dinox.chains.fail=<kinds>` (or `all`) makes it fail on the facts of those kinds that have none,
@@ -218,14 +231,182 @@ is `InOrder` without what the blockers of such targets mention, and suffices for
 where the steps depend on each other, `arranged` leaves out of the blockers of these targets what they say of the
 constants of the loops (`cutLoops`), and has their clauses as facts. `acyclic_cutLoops` and `cutLoops_fresh`
 prove that the steps then have an order, and that the checker finds it; `intendedCheck_cut`, that the check of the intended model
-accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules. That the
-blockers that are left still reach the calls is not proved: it is part of `EnablesMeant`.
+accepts them where it accepts what the `Enables` steps mean (`EnablesMeant`). `Read.loops_fresh` says so of the steps of the rules.
+`intendedCheck_arranged_of_leveled` ([`Coverage/Levels.lean`](../Inox/Rules/Coverage/Levels.lean)) asks for less than an order, with or without the cut: that the symbols have levels
+(`Leveled`), where a step mentions no symbol of a higher level than its own, and those of its own level only positively, as a Boolean (`PosStep`).
+Such symbols have a least fixed point. `Leveled.of_acyclic` and `Leveled.of_loopsCut` say that `InOrder` and `LoopsCut` are cases of it. The other premises are on the shape of the steps (`StepsGiven`): each symbol is new and
+introduced once, each target has blockers, and the constants of these and of the definitions are those of base clauses or of steps (`ConstsGiven`).
+The checker chooses the targets that mean their calls after the cut. One whose blockers don't reach its calls any more means that one of its blockers holds,
+and what the blockers said before the cut is left as facts.
+
+**Levels from the template generator.** `inst_leveled` and `inst_leveled_unique`
+([`Coverage/GeneratorBridge.lean`](../Inox/Rules/Coverage/GeneratorBridge.lean)) are about the steps of the
+`Instance` rules (`RuleAcc.inst`, the steps of `ruleSteps`): the definitions `(=> g (= c rhs))` of the constants of
+`RuleEnv.own`. Where the printed clauses are those of the model of the generator, these steps are `Acyclic`, so
+`Leveled`. The steps that `intendedCheck` runs over are more: `termStepsOfW` adds the definitions of the local
+symbols of the instances (`addDefinitions`), the plain equations `(= c meaning)` of `Checked.defined` for the
+symbols of one definition that no base clause names, which aren't in `RuleEnv.own`. **The next gap**: levels for
+those, that the meaning the generator stores for a symbol (`G.meaning`) mentions only symbols whose meanings it
+stored before, as `Ranked` says of the guarded steps, and that together with the steps of the rules (`Enables`,
+`Define` of the paths, `Typed`, `Dispatched`) they keep levels.
+
+**The calls of the templates are reached.** `bodySites_reach`
+([`Coverage/GeneratorReach.lean`](../Inox/Rules/Coverage/GeneratorReach.lean)) shows, of the model of the generator,
+that each site `(b, fi)` that `bodySites` lists for a body is a call `s` of the source at the arguments that the
+generator made, which evaluation reaches (`Reach L true e (plainOf s)`) under the source conditions `L` whose
+generated forms define the blockers on the way from the start to `b` (`PathLits`). `reachesW_of_reach` and
+`enablesSemBQ_of_reach` take such a derivation to the check of the `Enables` step, where `red` gives the
+conditions of `L` their values under the literals of `b`. What the program gives the generator is `Hyp`
+(calls are applications of constants, fresh symbols aren't calls, definedness conditions mention only the
+calls of their operation). `reachesW_of_site`
+([`Coverage/GeneratorMeanings.lean`](../Inox/Rules/Coverage/GeneratorMeanings.lean)) takes a site to `reachesW`
+under literals that make its blocker hold, where the definition of each blocker on the path makes its path and
+its condition hold (what `closeK` does with `(= b (and g c))`, `holds_path`), and the literals of each
+generated condition give the source ones their values (`Linked`). That is so where the generator keeps the
+condition as it is (`Keep`, `rec_keep`: operators and calls, negations, and the simple `ite`, conjunctions,
+disjunctions and implications that `andC`, `orC` and `impliesC` rebuild as they are): `linked_pos`,
+`linked_neg`, `linked_andG`, `linked_orG`. `site_red` puts these together under the literals that the check makes of the blocker (`Paths.under`,
+`Paths.withNorm`): where the certificate prints the model's clauses through the view of the instance
+(`PrintedAs`, `View`, [`Coverage/GeneratorPrinted.lean`](../Inox/Rules/Coverage/GeneratorPrinted.lean), which
+gives the definitions of the blockers, `defs_of_printed`), `red` gives the conditions of the path their values,
+and where the generator keeps the arguments of the call (`Keep`), the call that it emits is the plain source
+call (`site_call_keep`), as `enablesSemBQ_of_reach` asks. It doesn't ask the literals to be coherent: where they
+clash (`clashK`), the blocker can't hold and the check accepts the call for that, so `site_red` takes
+`clashK K = false`, which also keeps `false` from holding (`noFalse_of_clashK`). `red_of_dec_clash`
+([`Coverage/GeneratorClash.lean`](../Inox/Rules/Coverage/GeneratorClash.lean)) gives the values from that: since
+`clashK` also flags a literal of a connective whose operands reduce to the values that give it the opposite
+one (`connVal`, sound by `eval_connVal`), a term can't get the other value than the one that the literals
+derive for it. The path may have more blockers than `closeK` takes rounds: a round follows the
+definitions of all the literals that the one before made, so each definition on the path is at the end of a
+walk through distinct definitions (`Walk.nodup`, `dec_of_closeK`), which the rounds cover. The blockers of the
+rows are constants through the view, as the generator makes them fresh (`Blk`, `bodyRows_blk`,
+`rowConst_of_blk`). The links of the conditions are asked only for those that the site is under (`WithinU`,
+`Within.used`), and `site_red_kept` gives them where these are kept (`KeptConds`) and so are the groups of
+operands of the conjunctions and disjunctions that the generator splits among them (`linkedIn_of_kept`); where
+they aren't, the generator names them with fresh symbols (gap 7). `enablesSemBQ_of_sites`
+([`Coverage/GeneratorAccept.lean`](../Inox/Rules/Coverage/GeneratorAccept.lean)) puts it into
+`enablesSemBQ_of_reach`, with the activation of the call `j` known true as the path goes back to its start
+(`start_mem_closeK`), and lists in one place the premises left: the view (`Homo`, fresh blockers and the start
+constants, agreeing with the parameters of `j` on the conditions), the printed rows (`hrow`), the fresh
+blockers, `KeptCondsNeg` and `KeptCalls`, and the site. `enablesSemBQ_of_body`
+takes the rows, the fresh blockers and the site from the run of the generator on the body of the equation and
+the printed template (`PrintedAs`, `defs_of_printed`, `bodyRows_blk`, `bodySites_site`), which leaves the printed
+instance, `KeptCondsNeg` and `KeptCalls`. Inox prints an instance as its template with
+one substitution (the parameters by the arguments, the symbols of the template by those of the instance), as in
+`smtlib3/refined-calls/in-recursive-function-3`, where the path `(= b!8 (and start!1 (>= x!0 0)))` of the
+template of `fun4!0` is printed `(= b!0 (and d!0 (>= 2 0)))` for the call `(fun4!0 2 2)` activated by `d!0`,
+and the same for the recursive call with the arguments `(- 2 1)`: one view per instance. `enablesSemBP_of_printed`
+([`Coverage/GeneratorEnables.lean`](../Inox/Rules/Coverage/GeneratorEnables.lean)) lifts it to every `Enables`
+step of a target that means its calls, as the intended model check asks (`LoopCut.enablesMeant_iff`), from one
+premise on the certificate, `PrintedThroughViews`: each instance is printed from its template through its view
+(`PrintedInstance.Ok`), and each blocker and candidate of such a step clash or are those of a site of an instance
+printed before the step, activated by a call that the steps before activate; with `KeptConds` and `KeptCalls` of
+the bodies. The other premise is that the view is the substitution of the parameters on the subterms of the
+body: reaching a site consults only conditions of the body (`Reach.sub`). An earlier form asked it of every
+literal list under which the site is reached, which no view can meet, since `Reach` holds for any list that
+contains the literals it consults.
+
+The checker doesn't read the rows as printed, though: it reads the definition of a local symbol of an instance as
+its meaning with the local symbols inside replaced by their own meanings (`Meanings.meanings`), so the row
+`(= b!12 (and b!13 (not (= x!0 0))))` under `(= b!13 (and start!1 (>= x!0 0)))` is the step
+`(define b!12 (and (and start!1 (>= x!0 0)) (not (= x!0 0))))` (`smtlib3/partial-operations/error-is-infeasible`).
+[`Coverage/GeneratorExpand.lean`](../Inox/Rules/Coverage/GeneratorExpand.lean) states the chain for that
+form: the rows are seen through two views, `w`, which names the blocker of the row, and `v`, which expands the
+blockers that the row mentions (`v b = v (and g c)`, `PrintedExp`) and keeps the start. One round of `closeK` on
+the blocker of a site then gives the expanded path, whose literals hold of every row above it
+(`holds_of_pathLits`), so no walk along the definitions is needed (`start_mem_under`, `dec_of_under_exp`,
+`site_red_exp`, `enablesSemBQ_of_sites_exp`, `enablesSemBQ_of_body_exp`); `PrintedThroughViews` and
+`enablesSemBP_of_printed` use this form.
+A call whose arguments the generator rewrites (a conjunction, an `ite`, a let among them) is emitted with the
+symbols that the generator made for them, which only `Paths.normCall` and the definitions of these symbols
+could take back to the source call: another place where the check may not find the call.
+The body must be tame (`Tame`), which leaves out these gaps, where
+the checker looks less far than the generator:
+
+1. a call in the condition of an assumption, which only `condReached` finds;
+2. a call in the value of a let, which the generator evaluates at the let and the equation only where the
+   variable is used;
+3. a path under a disjunction (the then branch of an `ite` whose condition is a disjunction, an operand of a
+   disjunction after a conjunction), which only the case split of `reachedInCases` finds. The else branch of an
+   `ite` whose condition is a conjunction or an `ite` is not one where the condition is of `negBack` (`negate`
+   makes its negation a disjunction or an `ite` that `unneg` reads back: comparisons, Booleans and other atoms,
+   conjunctions of such operands that Logos reads as built and `orC` keeps, `ite` of such branches): the check
+   also reads the literals under the negations of the disjunctions and `ite` that they make known (`negLits`,
+   `withNeg`, sound by `eval_unneg`), where `dec_of_holds_notC_withNeg` gives the condition the value false and
+   `enablesSemBQ_of_reached_neg` accepts the call. `linked_neg_to`, `site_red_neg` and `site_red_kept_neg` run the
+   site under these literals, so `enablesSemBQ_of_sites` asks only `KeptCondsNeg` (`negClear` or `negBack` for
+   the conditions that a site is under where they are false), which `KeptConds` gives (`KeptConds.neg`);
+4. a conjunction or a disjunction of one operand that isn't simple, which `recAnd` and `recOr` keep whole;
+5. a condition that the generator replaces by a fresh Boolean symbol (a conjunction, a disjunction, an `ite`
+   or an implication that mentions calls): the literals of the blocker are about the symbol, whose meaning
+   `Paths.norm` doesn't put back (`bindsOf` leaves out Boolean constants), and no definition in `closeK` gives
+   it, so `red` can't give the source condition a value;
+8. quotients and constructions with an invariant (`Hyp.noQuotEq`, `noQuotArg`, `noClass`, `noInv`): their
+   clauses call the equivalence of the quotient or the invariant of the sort, which the source doesn't call, and
+   read representatives stored in the state of the generator (`quotRep`), so their sites are not the source's.
+   The branches of a conditional, which the generator runs with builds and reads of their own (`G.own`), keep
+   what the clauses do (`spec_own`), as `Inv` is about the clauses alone.
+9. a call in the body of a quantifier (`Tame.bodies`): evaluation doesn't reach it, and its clauses are those
+   of the quantifier's own template, at its instances. The calls of a term (`CallIn`) include those in the bodies
+   of its quantifiers, so a body whose only calls are there goes the way of a body without calls (`spec_free`,
+   `spec_recForall`), and the clauses of hidden tags (`hiddenTag`, the meanings of instance and failure literals),
+   which are not printed, have no sites (`bodySites`, `spec_guardedHidden`).
+
+The model keeps, as clauses of hidden tags, guarded definitions of the literals that no printed clause defines:
+the literal of the instances of a quantifier (`recForall`) and the failure literal of an assumption that Inox
+leaves free on its path. They give those literals a step before any printed clause. The printed clauses alone
+don't always: a quantifier that is an operand of an equality, at no polarity, makes its literal `inst` the
+operand, so the root clause `(=> start (= inst y))` is the first clause of the instance that defines `inst`, and
+the checker reads it as the step of `inst`, whose meaning (the quantifier) is stored before `y` is computed.
+That step is unranked, so dropping the hidden clauses needs a generator that binds such an operand to a fresh
+symbol, or a premise that rules the case out.
+
+Where the calls of a function in both branches of a conditional are merged (`mergeCalls`), each argument of
+the merged call is a conditional on the blocker of the then branch, so the conditions of the paths of its
+clauses mention a blocker that the instance makes: the paths theorem (`ok_gen`) is about the blockers that
+`isC` says, none of them fresh, rather than all blockers.
+
+Which applications are calls depends only on the chain of applications of their function (`spine`: the
+function's symbol and how many arguments it is given, `Hyp.callHead`), so calls are told apart by their symbol.
+The generator keeps that chain where it walks an application that isn't special (`Hyp.chain`, `spine_rec`), so
+it keeps which of them are calls (`call_withArgsOf_out`). In a let, the variable is replaced by the value, if
+that is a constant, or by a fresh symbol, and its applications become applications of that constant; they are
+not calls as long as the constant is not the function of a call (`Headless`). Inox's typing gives that: a
+function symbol only appears applied. The model asks it of the values of the lets of a body without calls
+(`LetsOk`, a premise of `spec_free`, which also shows that what the generator makes of a `Bare` term is
+`Bare`); a tame body has no lets (`Tame.letsOk`).
+
+The check also looks where the generator names values by fresh symbols under a guard, in two disjuncts that it
+tries after the others, so that the certificates it already accepts don't pay for them. `reachedG` puts in place
+the guarded definitions `(=> g (= c rhs))` of the steps before (`Paths.gdefs`, `doneGuarded`) whose guards the
+literals reduce to true (`gBinds`, Booleans included, sound by `gBinds_sound` from `Ctx.gdefs`), in the call, the
+calls before and the literals, then reaches the call (`called_of_reachedG`): the values of lets and of the
+conditions that the generator names where their paths hold. It runs where such a definition applies and the call or
+the literals mention its symbol (`reachedGG`). `reachedMerged` reaches a call that Inox merged from the branches of a
+conditional (`mergeCalls`): under the literals, and in each case of a disjunction that they make true
+(`mergeCases`), it puts the definitions in place with the conditionals that the literals decide taken to their
+branch (`pickTop`, `pickNorm`). That covers an argument named by a constant whose definition is a conditional,
+including a Boolean one (`pickConst`), an argument that isn't simple and that the generator names by a fresh
+constant with a guarded definition under each branch (`pickG`, whose guards `condVal` decides), and a case that
+the literals exclude (`clashK`, in `mergeLeaf`). It runs for calls whose arguments mention such a constant
+(`mergeRel`); a merged call without one has the arguments of both branches, and the case split of
+`reachedInCases` reaches it (`called_of_reachedMerged`, `called_of_mergeCases`).
+
+The model of the generator walks a body to the depth `genFuel` (three times its number of subterms, `termSize`, and
+one), which is enough for each of its cases, so the size of the body is no premise.
+
+Before it cuts, `firstArranged` reads the guarded definition `(=> g (= c rhs))` of a constant `c` in a loop that isn't a
+proposition as `(= c rhs)`, with the guarded clause as a fact (`cyclicReps`): `c` has the value of `rhs` whether or not `g`
+holds, and the guarded clause holds of that value (`Step.define_guarded_of_define`, `Step.define_extends_guarded`). Inox
+makes such loops where `mergeCalls` defines a call that it merges from the branches of a conditional under the disjunction
+of the paths to it, some of which are only reached where conditions that read the call fail, and where a lambda is equal to
+its representative. A proposition keeps its guard, being true where its guard is false (`Step.Only`).
 
 The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut (those of `firstArranged r` in
 `arranged`) and the cut steps `withSteps r (cutArranged r q)`, are:
 
 - `hi : ∀ st ∈ q.1, Introduces st`: each step introduces its constant;
-- `hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} (modelBase r)).contains s = false`: no step defines a
+- `hb : ∀ st ∈ q.1, ∀ s, symName st = some s → (addClauseNames {} (modelBase (withSteps r (cutArranged r q)))).contains s = false`: no step defines a
   constant of the base clauses, nor the function symbol of a call that a target starts (`modelBase`, `symEqs`);
 - `hd : q.1.Pairwise fun a b => symName a ≠ symName b`: no two steps define the same constant;
 - `hl : LoopsCut (startsCall r) q.1`: every loop goes through the blocker of a target that starts a call;
@@ -241,40 +422,25 @@ The exact hypotheses of `intendedCheck_cut`, for the steps `q.1` before the cut 
   mentioned by no base clause is the constant of some step (`constsBefore_of_apart`), which can be neither the step
   itself (`Introduces`) nor one after it (`Apart`).
   [`Coverage/SemMeant.lean`](../Inox/Rules/Coverage/SemMeant.lean) gets the rest for steps in order:
-  `semTargetsP` takes a target where its calls come after what they mention and its blockers reach them with the
-  targets before it as they are then, and what the targets after it add doesn't change what `enablesSemBP` reads of
-  the steps before it (`enablesSemBP_congr`), where no two steps have the same target (`sem_selected`). So
+  the calls of a target that means them come after what they mention and its blockers reach them, given all these
+  targets (`semTargetsP_meant`, for blocks of any steps), as the check keeps only such targets. So
   `enablesMeant_of_ordered` derives `EnablesMeant` from the order, the blockers being there and `ConstsBefore`'s
-  premise, and `enablesMeant_of_read` gets the first two from what the rule reader proves of its steps:
-  `Introduced.Read.blockers` (each `Enables` step has blockers, as `RuleAcc.enables` only adds a target with one) and
-  `Read.nodup` (the constants are numbered apart, so the targets are too, `targets_nodup`). What it still takes as
+  premise, and `enablesMeant_of_read` gets the second from what the rule reader proves of its steps:
+  `Introduced.Read.blockers` (each `Enables` step has blockers, as `RuleAcc.enables` only adds a target with one). What it still takes as
   premises is that the steps are apart in turn, that each introduces its constant, and that each constant of a blocker
   is mentioned by the base clauses of the model (`modelBase`) or is the constant of a step whose clauses mention it.
+  `enablesMeant_of_read'` narrows the last to the constants of the base and of the steps that are no `outside`
+  steps, as the clauses of each other step that the reader gives mention its constant (`Read.selfClause`).
+  `blockerConstsB` checks that last premise of `r`, and `enablesMeant_of_check` takes it in its place;
+  `inox-solution --blockers` prints, for each reading of the steps of a certificate, the constants of the blockers
+  that it finds before none of them (`blockerMisses`).
+  Where the steps have no order, `intendedCheck_of_fresh` asks of each block only that it is fresh after those before it, and of a target
+  on its own that doesn't mean its calls that its blockers are about what comes before.
 
-The first four are syntactic, and `RuleChecker` checks `hl`. The last is a result of the checker. What it asks of
-the cut targets depends on what the cut leaves out, which Inox's rules decide.
-[`Coverage/LoopCut.lean`](../Inox/Rules/Coverage/LoopCut.lean) names that as a premise on the rules, `CutFree`: each
-conjunct that the cut drops from the blocker of a target in a loop (`droppedOf`, the conjuncts of `partsOf` that
-mention a constant of a loop) is the constant `x` of a guarded definition `defineGuarded x g rhs` of the steps whose
-guard `g` is one of the conjuncts that the cut keeps (`FreeDrop`). That is `b_free` above, which
-`LambdaTemplates.registerFunction` defines under the blocker of the call. `arranged` only cuts where `cutFreeB`
-holds (`cutFreeB_iff`), so that the certificates tell whether Inox meets it, and `LoopCut.intendedCheck_arranged`
-takes `CutFree` as a premise. That the conjuncts that are kept reach the calls is still not derived: under `b_free`,
-`enablesSemHeld` has the literals of `b_free` and its definition, and they are not there under the cut blocker.
+The first four are syntactic, and `RuleChecker` checks `hl`. `intendedCheck_cut_of_positive` needs no `hm`, as it follows from the shape of the steps (`StepsGiven`).
 
-Where the cut gives an intended model, the certificates drop no other kind of conjunct. Of the 270 regression
-certificates and the input above, the first arrangement fails `intendedCheck` on two. On the input above the cut drops
-`b_free` from the blockers of its 8 call targets (`defineGuarded`, under the active blocker, which the cut keeps), and
-passes. On `tip/UNSAT/Instantiation.scala-0` the cut fails `intendedCheck` as well (the certificate also fails
-`linkCheck`): there the target is a conjunct of its own blocker through a plain definition, and the cut drops it and a
-term with two other constants of the loop. On 23 other loops of 13 inputs the first arrangement passes, and there is
-no cut; in one of them (`tip/UNSAT/Closures2.scala-3`, 30 targets) the cut would drop more than `b_free`s. (The few
-certificates that took over two minutes each are left out of this count.) `RuleChecker` counts what the cut would drop
-in its own loops, which are wider (every block of steps that depend on each other, with the later blockers too, and
-not only where the first arrangement fails): on the integration suite, `b_free` 4 times, and blockers `b` 18 and
-`s` 33 times, where the dropped conjunct is the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`); on the
-unit suite, `b` 500 and `s` 114 times. Whether the checker would cut those loops is not known from these runs: where
-the certificates have such loops, the first arrangement passes.
+The cut may leave out any conjunct. In the regression certificates it is the `b_free` above, which `LambdaTemplates.registerFunction` defines under the
+blocker of the call. In the loops that `RuleChecker` counts, which are wider, it is also the whole blocker of a start (`d <- b`, `d <- bs` with `bs := s`).
 
 `RuleChecker` checks `LoopsCut` at every refutation, for the steps of the rules, of the symbols that the instances make,
 and of the counterexamples, with the first blocker of each target. It holds at all of them, on the unit suite (1448) and the

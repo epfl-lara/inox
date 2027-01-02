@@ -108,7 +108,7 @@ at its result type, given the instances `GT`. -/
 def tcGtOne (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) (q : Callee × List Ty × List Ty × Ty) : Bool :=
   match q.1 with
-  | .UninterpretedFun _ => false
+  | .UninterpretedFun _ | .Assumption .. => false
   | .DefinedFun g => match lookup_fun fs g with
   | .Ok (.FunDef _ tparams ids pts r body) =>
     let s := esubst fun x => (tparams.zip q.2.1).lookup x
@@ -135,6 +135,7 @@ theorem tcGtOne_ok {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | UninterpretedFun => cases this
+  | Assumption => cases this
   | DefinedFun g =>
   unfold tcGtOne at this
   dsimp only at this

@@ -32,8 +32,8 @@ In it:
   The certificate gives the start and the call of each such instance (`TermSteps.starts`, read
   from the instance's blocker and its template's source), so the meaning comes from the
   template and not from the shapes of the clauses around it, as `callCands` reads it;
-- the start of any other instance, or one whose blockers aren't shown to reach its call, means that
-  one of its blockers holds. Which targets have which meaning is chosen target by target
+- the start of any other instance, or one whose blockers aren't shown to reach its call, or whose step doesn't depend
+  on itself through others and has all the blockers of the target, means that one of its blockers holds. Which targets have which meaning is chosen target by target
   (`semTargets`);
 - every other symbol that a step introduces is what its step makes it (`Step.Only`): a defined
   symbol, such as a local blocker or value of an instance, is its definition, a `Hypothesis`
@@ -83,14 +83,15 @@ theorem startMeans_sem {r : TermSteps} {c : Term} {M : SmtModel}
 variable (G O P D S) in
 /-- The intended models of a solution `env` of the query `Γ`: the calls and the variables agree
 with it, each target of an `Enables` step holds exactly where its meaning does (`StartMeans`), and
-each other step is as `Step.Only` says. -/
+each other step is as `Step.Only` says. `CondOk` says that the query evaluates in the solution, so that the calls in the
+conditions of its assumptions give values. -/
 def Intended (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) : Prop :=
-  Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, SemOnly (StartMeans G O P D S r) st M
+  Agrees G O P D S Γ env M ∧ (∀ st ∈ r.fresh, SemOnly (StartMeans G O P D S r) st M) ∧ CondOk G O P D S Γ env r
 
 /-- The calls of the starts give values where their targets hold, in the intended models. -/
 theorem inv_startsI {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) : Inv G O P D S M (startsI r) :=
-  inv_sem (all := r.fresh) hM.2
+  inv_sem (all := r.fresh) hM.2.1
 
 /-! ## The intended model exists -/
 
@@ -198,7 +199,11 @@ theorem strata_obligations [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Lo
     · intro M' hM hd hs hpre c bks h hcy b0 hb0 hbv
       simp only [mixMeans, hcy, ↓reduceIte]
       refine enables_sem_obligation_of hO hTW hty hS hP hEnv ((hen' c bks h).2 hcy).2 hbase hE
-        halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
+        halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun c' g rhs h' => ?_) (fun st h' => ?_) b0
+        hb0 hbv
+      · rcases List.mem_append.mp h' with h' | h'
+        · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
+        · exact (hpre _ h').1 _ (by simp [Step.clauses])
       · rcases List.mem_append.mp h' with h' | h'
         · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
         · exact (hpre _ h').1 _ (by simp [Step.clauses])
@@ -321,7 +326,11 @@ theorem extend_sat_blocks [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Log
             intro M' ⟨hM, hd⟩ hs hpre c bks h hcy b0 hb0 hbv
             simp only [mixMeans, hcy, ↓reduceIte]
             refine enables_sem_obligation_of hO hTW hty hS hP hEnv (hen' c bks h hcy).2 hbase hE
-              halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun st h' => ?_) b0 hb0 hbv
+              halls hcs hnd hdin' (hgoodA M' hM) hs.1 (fun c' rhs h' => ?_) (fun c' g rhs h' => ?_)
+              (fun st h' => ?_) b0 hb0 hbv
+            · rcases List.mem_append.mp h' with h' | h'
+              · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
+              · exact (hpre _ h').1 _ (by simp [Step.clauses])
             · rcases List.mem_append.mp h' with h' | h'
               · exact hs.2 _ (hsub _ h' _ (by simp [Step.clauses]))
               · exact (hpre _ h').1 _ (by simp [Step.clauses])
@@ -410,11 +419,17 @@ omit [FunTyping] [FunCodes] in
 /-- The clauses that the check of the intended model starts from hold where the base clauses do. -/
 theorem satisfies_modelBase {M : SmtModel} {r : TermSteps} (h : Satisfies M r.base) :
     Satisfies M (modelBase r) := by
-  refine ⟨h.1, fun t ht => (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_⟩
-  obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
-  rw [Extend.eo_to_smt_mkEq]
-  simp only [__smtx_model_eval]
-  exact eval_eq_self _
+  refine ⟨h.1, fun t ht => ?_⟩
+  rcases List.mem_append.mp ht with ht | ht
+  · refine (List.mem_append.mp ht).elim (h.2 t) fun ht => ?_
+    obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
+  · obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+    rw [Extend.eo_to_smt_mkEq]
+    simp only [__smtx_model_eval]
+    exact eval_eq_self _
 
 /-- An accepted certificate whose steps `intendedCheckExt` accepts (as it accepts those that
 `intendedCheck` does, `intendedCheck_imp_intendedCheckExt`) has no model of its base clauses
@@ -456,7 +471,7 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
     rw [extend_eq_append]
     refine ⟨hs1.1, fun t ht => hs1.2 t ?_⟩
     simp only [modelBase, List.mem_append] at ht ⊢
-    exact ht.elim (fun h => .inl (.inl h)) .inr
+    exact ht.elim (fun h => .inl (.inl (.inl h))) .inr
   rw [flatten_blocksOf, List.nil_append] at ho1
   obtain ⟨cmds, hParse⟩ := hassums
   simp only [closedCheck, Bool.and_eq_true, List.all_eq_true, Std.HashSet.contains_ofList,
@@ -467,7 +482,7 @@ theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sou
     stepsOk_append (stepsOk_facts hfacts)
       (stepsOk_derived hty _ (fun t ht => mem_extend ht) fun d hd =>
         ⟨(hderived d hd).1.1, (hderived d hd).1.2, (hderived d hd).2⟩)
-  obtain ⟨M2, _, hs2⟩ := extend_sat_good hty _ _ _ hrest M1 ⟨⟨hA1, ho1⟩, hK1⟩ hs1
+  obtain ⟨M2, _, hs2⟩ := extend_sat_good hty _ _ _ hrest M1 ⟨⟨hA1, ho1, hcs⟩, hK1⟩ hs1
   rw [← extend_append] at hs2
   have hs2' : Satisfies M2 (extend r.base r.steps) := by
     simpa [TermSteps.steps, List.append_assoc] using hs2

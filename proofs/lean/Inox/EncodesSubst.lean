@@ -368,7 +368,7 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
     (h : InvCall S Te cl u g tps k) : InvCall S Te' cl (u && b) g tps (σ.kind k) := by
   obtain ⟨kb, hkb, h | ⟨h1, h2, h3⟩⟩ := h
   · obtain ⟨is, h1, h2, h3, h4⟩ := h
-    have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
+    have e : σ.kind kb = kb := by subst hkb; rfl
     obtain ⟨tps0, h0⟩ : ∃ tps0, ElemTys Te is tps0 := h2.elim (⟨_, ·⟩) (⟨_, ·.2⟩)
     have hf := hσ.funs _ _ _ _ _ h0 h1
     simp only [List.map_cons, List.map_nil, e] at hf
@@ -376,7 +376,7 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
       fun hu' => ?_, fun hc => hσ.total _ _ _ h0 (h4 hc)⟩⟩
     simp only [Bool.and_eq_true] at hu'
     exact (hb hu'.2).flat _ _ (h3 hu'.1)
-  · have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
+  · have e : σ.kind kb = kb := by subst hkb; rfl
     refine ⟨kb, hkb, .inr ⟨?_, by rw [h2, Bool.false_and], h3⟩⟩
     have := hσ.funsAt _ _ _ _ h1
     simpa only [List.map_cons, List.map_nil, e] using this
@@ -473,6 +473,7 @@ theorem Encodes.tuple_length {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {c
   induction h <;> intro es ks he hk <;> (try cases he) <;> (try cases hk) <;> try rfl
   case tupleCons ih => simp only [List.length_cons, ih rfl rfl]
   case primOp hk _ => cases ‹Prim.PrimK› <;> cases hk
+  case rebuild ih => exact ih rfl rfl
 
 set_option hygiene false in
 /-- Gives `KSub.FitsQ` or the absence of the constructs of `isQ`, and `KSub.FitsCmp` or the absence of
@@ -501,6 +502,17 @@ local macro "sb" : tactic => `(tactic| first
     | exact KSub.Fits.total ‹_› _ _ _ ‹_› (by apply_assumption <;> assumption)
     | exact Inhab.subst ‹_› ‹_› (by apply_assumption <;> assumption)
     | (apply_assumption <;> assumption)))
+
+/-- The components of a rebuilt tuple under a substitution of kinds. -/
+theorem rebuildComps_subst (hσ : σ.Fits N S Te Te') : ∀ {ks : List Kind} {Ts : List (Option Ty)},
+    Inox.Bags.Pairs (RebuildComp S N Te) ks Ts → Inox.Bags.Pairs (RebuildComp S N Te') (ks.map σ.kind) Ts
+  | _, _, .nil => .nil
+  | _, _, @Inox.Bags.Pairs.cons _ _ _ k T _ _ h hr => by
+    refine .cons ?_ (rebuildComps_subst hσ hr)
+    rcases T with _ | A
+    · trivial
+    · obtain ⟨i, rfl, hA, ht⟩ := h
+      exact ⟨σ.bag i, by simp only [KSub.kind_bag], hA, fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)⟩
 
 set_option linter.unusedTactic false in
 set_option maxHeartbeats 1000000 in
@@ -625,6 +637,11 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_bag, Bool.false_and] at h1
     rw [KSub.kind_bag, Bool.false_and]
     exact .drop hS hT0 (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
+  case rebuild _ _ d ks Ts e e' es' hS hTs hne hpf hl _ hes ih =>
+    have h1 := ih hQ hΓ
+    rw [KSub.kind_tuple, Bool.false_and] at h1
+    rw [KSub.kind_tuple, Bool.false_and]
+    exact .rebuild hS (rebuildComps_subst hσ hTs) hne hpf hl h1 hes
   case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty hlt ihb =>
     have hfl' := (hQ.2.resolve_right (by simp [anyE, isLam])) _ _ hlt hty
     rw [KSub.kind_fn]

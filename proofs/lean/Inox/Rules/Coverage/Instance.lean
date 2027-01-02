@@ -58,7 +58,23 @@ that nothing covers are of them:
   reals, which `qNoReal` refuses (quantified-collection-instances, certificate 6); an instance at
   the result of a call, not at a variable of the query or a ground term, of a body that may fail
   (quantifiers-with-failing-instances, certificate 3); an instance whose domain is a refined call
-  (path-refined-call-in-a-quantifier-domain, certificate 1).
+  (path-refined-call-in-a-quantifier-domain, certificate 1); an instance of a quantifier over
+  function values of a type with a refined domain whose body calls a function of the input that
+  applies its parameter (function-quantifiers, certificate n2, `(forall k (> (ap k) x))` with
+  `ap h = (@ h bag.empty)`, instantiated at `f`). The query reads the quantifier as
+  `forall k:Int, typing k → ap k > x`, and its term is the quantifier's, but `qSafeB` refuses it:
+  the graph answers `ap` by the closure that calls it (`giGraph`), which has values only at the
+  codes of function values that Inox types (where functions are total, these terminate at
+  arguments of the refined domain, such as the empty bag), and not at the codes of the other
+  type-checked closures, which the link doesn't type at the erased type (`Link.clTyped` is false
+  there), so `ap` is not marked safe (`safeFree`, `AnswersNS` asks for all arguments). Its calls
+  are safe only where the typing guard of the quantifier holds. Covering it would take a safety
+  check of the Bridge (`safeE`) that accepts the calls of a function marked safe at typed
+  arguments under the facts that its guard makes known (the typing of the codes), with the
+  semantic premise that such functions have values at arguments whose typing holds, and the link
+  model proving that premise for `giGraph` from `TotalFns`, the typing of the codes and a check
+  that the body applies its function parameters only to ground arguments of their refined
+  domains. With `ap` forced safe in the interpreter, all 7 facts of n2 are covered.
 * the `Holds` clause `(=> pathVar inst)` that `QuantificationTemplates.instantiateQuantification`
   returns where a positive quantifier's structure is subsumed by one instantiated before, `inst`
   being that quantifier's literal, printed among the clauses of the enclosing `Instance` or

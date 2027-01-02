@@ -1,0 +1,13 @@
+; Under propositional quantifiers, a function that returns a quantifier is a predicate. A
+; recursive one keeps its calls, so the query that this script asserts is a call of a predicate
+; and nothing else, under the assumptions of the typings of its free variables.
+(set-option :quantifiers propositional)
+(define-fun-rec bounded ((f (-> Int Int)) (n Int) (r Int)) Bool
+  (ite (<= n 0)
+    (and (forall ((x Int)) (<= (f x) r)) (> (f n) r))
+    (bounded f (- n 1) r)))
+(declare-const f (-> Int Int))
+(declare-const r Int)
+(set-info :status unsat)
+(assert (bounded f 2 r))
+(check-sat)

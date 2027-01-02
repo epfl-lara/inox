@@ -252,8 +252,8 @@ theorem map_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD
     exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
 
 theorem tab_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw) {A B A' B' : Ty}
-    {L : List Value} {xs ys xs' : List MapEntry} {d e d' : Value} (h : TabRel Rk Rw L xs d xs' d')
-    (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L ys e xs' d' := by
+    {L X : List Value} {xs ys xs' : List MapEntry} {d e d' : Value} (h : TabRel Rk Rw L X xs d xs' d')
+    (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : TabRel Rk Rw L X ys e xs' d' := by
   have hg := mget_canonD he
   have hd := (canonD_map_get.mp he).1
   refine ⟨fun a' ha => ?_, fun a ha hn => ?_, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
@@ -884,6 +884,45 @@ theorem eqC2_low (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : elK E k = true)
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' :=
   eqC2_cl hO hK hE.cl hne hP (elK_clK (fun _ h => h) hk) h1 h2
+
+/-- The semantics compares bit-vectors by their normal forms. -/
+theorem eqC2_bvv (hO : O.Sound) {s s' : Bool} {w w' x y : Int} :
+    EqC2 O P (.BVV s w x) (.BVV s' w' y) := by
+  constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+
+/-- What a key of a kind of elements is lowered to, or a key of the tables of the kind that no key is
+lowered to (`LK.tabExtra`). -/
+def LowKey (K : CMap) (C : Codes) (CT : DCodes) (k : LK) (a' : Value) : Prop :=
+  (∃ a, VK K C k a a' CT) ∨ a' ∈ k.tabExtra
+
+/-- `eqC2_low`, where keys may also be keys of tables that no key is lowered to. -/
+theorem eqC2_lowKey (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK}
+    (hk : elK E k = true) {a' b' : Value} (h1 : LowKey K C CT k a') (h2 : LowKey K C CT k b') :
+    EqC2 O P a' b' := by
+  have hx : ∀ {c'}, c' ∈ k.tabExtra → ∃ w i, c' = .BVV false w i := fun h => by
+    cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at h <;>
+      obtain ⟨i, -, rfl⟩ := h <;> exact ⟨_, i, rfl⟩
+  have hv : ∀ {c c' d'}, d' ∈ k.tabExtra → VK K C k c c' CT → ∃ w i, c' = .BVV false w i :=
+    fun hm h => by
+      cases k <;> simp only [LK.tabExtra, List.mem_map, List.not_mem_nil] at hm
+      · simp only [VK] at h
+        obtain ⟨x, -, rfl, -⟩ := h
+        exact ⟨_, _, rfl⟩
+      · simp only [VK] at h
+        obtain ⟨m, -, rfl⟩ := h
+        exact ⟨_, _, rfl⟩
+  rcases h1 with ⟨a, h1⟩ | h1 <;> rcases h2 with ⟨b, h2⟩ | h2
+  · exact eqC2_low hO hK hE hne hP hk h1 h2
+  · obtain ⟨_, _, rfl⟩ := hv h2 h1
+    obtain ⟨_, _, rfl⟩ := hx h2
+    exact eqC2_bvv hO
+  · obtain ⟨_, _, rfl⟩ := hv h1 h2
+    obtain ⟨_, _, rfl⟩ := hx h1
+    exact eqC2_bvv hO
+  · obtain ⟨_, _, rfl⟩ := hx h1
+    obtain ⟨_, _, rfl⟩ := hx h2
+    exact eqC2_bvv hO
 
 theorem rels_foV {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → ∀ {a a'}, R k a a' → FoV a') :

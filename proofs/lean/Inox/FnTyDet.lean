@@ -330,7 +330,7 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     intro v v' hr _ _
     cases hr
     exact (nil_typed hO _ _ _).2.2 rfl
-  | tupleCons h h' iht ihr =>
+  | tupleCons h h' ihs2 ihr =>
     simp only [PartsOf] at ho
     replace ihr := fun v v' => ihr ho.2.2 (v := v) (v' := v')
     rw [hO.resolve] at ihr ⊢
@@ -343,7 +343,7 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
       have hc := hc.tuple
       obtain ⟨_, _, e, t1, t2⟩ := (tuple_cons_iff hO hTP).1 hv
       cases e
-      exact (tuple_cons_iff hO hTP).2 ⟨_, _, rfl, iht ho.2.1 h1 t1 hc.1, ihr _ _ h2 t2 hc.2⟩
+      exact (tuple_cons_iff hO hTP).2 ⟨_, _, rfl, ihs2 ho.2.1 h1 t1 hc.1, ihr _ _ h2 t2 hc.2⟩
 
 end
 
@@ -394,7 +394,7 @@ theorem fnTy_det
   | sort h _ =>
     rw [(hD _ _ _ _ h).1]
     exact hDd _ _ _ _ h
-  | @fn b ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu ihs2 ihu =>
     have hfw := hfw _ _ _ _ (.fn hg hc hts hu) ht
     have htf := ht
     simp only [erase, Ty.FunctionType.injEq] at ht
@@ -403,7 +403,7 @@ theorem fnTy_det
     have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hts hp hadm hte
       (by simp only [argFo]; exact hkf.1)
     have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hu hp hadm ht.2 hkf.2
-    have ht1 := iht hte (by simp only [argFo]; exact hkf.1)
+    have ht1 := ihs2 hte (by simp only [argFo]; exact hkf.1)
     have hu1 := ihu ht.2 hkf.2
     have det : TypeDet O Ps (O.resolve tys (.TupleType ts)) :=
       hdt.elim ht1.1 fun h => argTy_det hB hSo hC hT (h _ _ _ _ (.fn hg hc hts hu) htf) hte
@@ -505,7 +505,7 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     cases hs hb.symm
     rw [(hD _ _ _ _ h).1]
     exact hDb _ _ _ h
-  | @fn b ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu ihs2 ihu =>
     have hf := ht
     have hft := FnsTyAt.fn (b := true) hg hc hts hu
     simp only [erase, Ty.FunctionType.injEq] at ht

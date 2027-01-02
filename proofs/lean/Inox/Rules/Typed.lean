@@ -4,6 +4,7 @@ module
 public import Inox.Rules.Theorem
 public import Inox.Reached.Theorem
 public import Inox.Reached.BodyInst2Sound
+public import Inox.Reached.BodyCx
 public import Inox.AdtTypings.Sound
 public import Inox.Rules.Coverage.Subst
 public import Inox.Rules.Coverage.Units
@@ -130,7 +131,8 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
     exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
     substClauses r cov ++
-    asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
+    asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++
+    (if Rf.isEmpty then bodyCxClauses D S (pathsI r) (callsI r) r.fresh else []) ++ X
 
 /-- The facts that follow from `clausesOfIT` directly, including `entailedBy`, `guardedSubst`,
 `typedFn` over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true
@@ -177,14 +179,14 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 omit [FunTyping] [FunCodes] in
-/-- Non-function-typed variables (`AdtOkNF`) determine oracle typing for every flat type
-(`flatTy`), since flat types are never function types (`flatTy_ne_fun`). -/
-theorem hTy_of_adtOkNF {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : Env}
+/-- Non-function-typed variables (`AdtOkNF`) determine oracle typing for every type of `fixedTy`,
+which are never function types (`fixedTy_ne_fun`), in any environment (`has_type_det_env`). -/
+theorem hTy_of_adtOkNF {O : Oracle} (hTW : O.Answered) {P : Program} {Γ : List (Id × Ty)} {env : Env}
     (htys : env_types env = [])
-    (hbound : ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : Inox.AdtTypings.AdtOkNF O P Γ env) :
-    ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+    ∀ x A, fixedTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true := by
   intro x A hflat hx
   obtain ⟨w, hw⟩ := hbound x A hflat hx
@@ -193,16 +195,16 @@ theorem hTy_of_adtOkNF {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : 
   | Env tys vars =>
     simp only [env_types] at htys
     subst htys
-    exact has_type_vars_det vars [] w hflat (hAdt x A w hx hw (flatTy_ne_fun hflat))
+    exact has_type_det_env hTW [] vars w hflat (hAdt x A w hx hw (fixedTy_ne_fun hflat))
 
-private theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : Env}
+private theorem hTy_of_adtOk {O : Oracle} (hTW : O.Answered) {P : Program} {Γ : List (Id × Ty)} {env : Env}
     (htys : env_types env = [])
-    (hbound : ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : Inox.AdtTypings.AdtOk O P Γ env) :
-    ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+    ∀ x A, fixedTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
-  hTy_of_adtOkNF htys hbound (Inox.AdtTypings.adtOkNF_of_adtOk hAdt)
+  hTy_of_adtOkNF hTW htys hbound (Inox.AdtTypings.adtOkNF_of_adtOk hAdt)
 
 private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
@@ -334,7 +336,7 @@ theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Logo
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOkNF O P Γ env)
     {t : Term} (h : queryIT r Rf typed t = true) {assums : List Term}
@@ -342,9 +344,9 @@ theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Logo
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
   have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
-  have hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+  have hTy : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
-    fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
+    fun ht => hTy_of_adtOkNF hTW (htys ht) (hbound ht) (hAdt ht)
   simp only [queryIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter, Bool.and_eq_true,
     decide_eq_true_eq] at h
   rcases h with (H | ⟨q, ⟨hmem, he, H⟩, rfl⟩) | h
@@ -437,7 +439,7 @@ and the typings of the query (`coveredITX`), with the clauses `X` that hold in t
 intended models that `K` selects. -/
 def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {typed : Bool} (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOkNF O P Γ env)
     (K : SmtModel → Prop) (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) (X : List SmtTerm)
@@ -452,9 +454,9 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
     have hnd := C.nodup
     obtain ⟨_, hO, _, hty, hS, hP, hEnv, _, _, _, _, _, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr,
       ⟨eqs, extra, fe, hpw⟩, hqs⟩ := C
-    have hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+    have hTy : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A → ∃ w,
         lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
-      fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
+      fun ht => hTy_of_adtOkNF hTW (htys ht) (hbound ht) (hAdt ht)
     have hsub' : extend r.base r.fresh ⊆ assums :=
       fun a ha => hsub a (List.mem_append_left _ ha)
     simp only [coveredITX, Bool.or_eq_true] at ht
@@ -474,7 +476,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         htys hbound hAdt ht hsub' M hMK.1 hsat
     · refine holds_clausesIT hty ht hsub'
         (fun M hMK _ st hst _ => by
-          have h := hMK.1.2 st hst
+          have h := hMK.1.2.1 st hst
           cases st <;> first | exact h | simp_all [isEnablesStep])
         (fun M hMK hsat d hd =>
           (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)
@@ -500,7 +502,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc
-      rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
+      rcases hc with ((((((hc | hc) | hc) | hc) | hc) | hc) | hc) | hc
       · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
         rcases List.mem_append.mp hu with hu | hu
         · exact hext u hu
@@ -537,6 +539,15 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
         · exact hbc _ hq'
       · subst hDr hSr hΓr
         exact asmClauses_sound hO hty hS hP hpw hEnv hC hqs hc
+      · split at hc
+        · next hR =>
+          subst hDr hSr
+          refine bodyCxClauses_sound hO hty hS hP
+            (progPlain_programWithR_nil hpw (List.isEmpty_iff.mp hR)) hC hEB hJ
+            (fun k q ψ hst => ?_) hc
+          have := hext _ (clause_mem_extend (t := Extend.mkImp ψ q) hst (List.mem_singleton.mpr rfl))
+          simpa using this
+        · cases hc
       · exact hX M hM hKM ⟨hsat.1, hext⟩ c hc
 
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
@@ -563,7 +574,7 @@ theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (htys : typed = true → env_types env = [])
-    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+    (hbound : typed = true → ∀ x A, fixedTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOkNF O P Γ env)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const) {X : List SmtTerm}

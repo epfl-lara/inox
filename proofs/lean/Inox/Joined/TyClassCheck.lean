@@ -156,7 +156,7 @@ theorem leaf_agree [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpH
     | none => simp [isTy]
     | some T => intro h; simp only [isTy] at h; rw [ebeq_sound h]
   have hL := lamsAt_of_hasLam (A := A) (P := P0) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
-    (vs0 := vars) (Γ := Γ) h2
+    (vs0 := vars) (Γ := Γ) h2 (noAsm_sound _ e (Nat.lt_succ_self _) h3)
   have he := noAsm_sound _ e (Nat.lt_succ_self _) h3
   have hS := fun qa => Oracle.soundRest_withAnswers H.sound.toSoundRest qa
   refine ⟨fun qa qa' r hr => ?_, fun qa n v hv => ?_⟩

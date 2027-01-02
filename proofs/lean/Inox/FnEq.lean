@@ -3,6 +3,7 @@ module
 
 public import Inox.Source
 public import Inox.Bridge.Props
+public import Inox.Lowered.SubstA
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -70,8 +71,15 @@ def failS (S : List Sig) (f : Id) : Bool :=
   | some s => s.fail
   | none => false
 
+/-- Whether the function `f` says where the applications of the codes of function values fail
+(`Sig.codeFail`). -/
+def codeFailS (S : List Sig) (f : Id) : Bool :=
+  match findSig S f with
+  | some s => s.codeFail
+  | none => false
+
 /-- Whether `e` has an equality of function values, or the failure of an application of a function
-value (`failS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in
+value (`failS`) or of a code of one (`codeFailS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in
 their conditions too) and equalities of expressions of the type of the Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Equals a b => arrowTyB (tyE D S Γ a) ||
@@ -82,7 +90,7 @@ def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Boo
   | .IfExpr c a b => hasFnEq D S Γ c || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .And es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | .Or es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
-  | .FunctionInvocation f [] _ => failS S f
+  | .FunctionInvocation f [] _ => failS S f || codeFailS S f
   | _ => false
 
 /-- Expressions equal to themselves and conjunctions of them and of `true`, with at least one of
@@ -130,14 +138,73 @@ def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List
   | .FunctionInvocation f [] args => if failS S f then [] else [.FunctionInvocation f [] args]
   | e => [e]
 
-/-- The expressions of the query of `r` that evaluate where it holds: those without equalities of
-function values, and the conjuncts (`atomsQ`) of the others. -/
+/-- The expression `e` is a conjunction, under assumptions: where it holds, it evaluates to `true`. -/
+def endsAnd : Expr → Bool
+  | .And _ => true
+  | .Assume _ b | .PropAssume _ b => endsAnd b
+  | _ => false
+
+/-- The calls that an expression assumes where it has a value, when it is a chain of lets that
+ends with the assumption of a call, with the values of the lets substituted in (`subst`): such as
+the invariant of a value that the expression builds, as the lowering of a construction under its
+invariant has it; and those that the values of the lets assume, such as the invariants of the
+fields of that value. -/
+def letAsms : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, .Let x v b => letAsms n v ++ (letAsms n b).filterMap fun g =>
+    match Inox.Simplified.subst x v 1000 g with
+    | some (.FunctionInvocation f tps as) => some (.FunctionInvocation f tps as)
+    | _ => none
+  | _ + 1, .PropAssume (.FunctionInvocation f tps as) _ => [.FunctionInvocation f tps as]
+  | _ + 1, _ => []
+
+/-- The calls that the arguments of a call assume where it has a value (`letAsms`). -/
+def callAsms : Expr → List Expr
+  | .FunctionInvocation _ _ args => args.flatMap (letAsms 100)
+  | _ => []
+
+/-- The expressions that hold where the proposition `e` holds: the operands of its conjunctions,
+under its assumptions, and the negations of the operands of its negations, as the query of a
+proposition has them, with the calls that the arguments of its calls assume (`callAsms`). -/
+def propAtoms : Expr → List Expr
+  | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => propAtoms e
+  | .PropAssume _ b => propAtoms b
+  | .PropNot a => .Not a :: callAsms a
+  | e => e :: callAsms e
+
+/-- The expressions among `pq`, the expressions `qx` of a query that are of `QTy`, that evaluate where the
+query holds: those without equalities of
+function values, the conjuncts (`atomsQ`) of the others, and those of the conjunctions of `qx` that aren't of
+`QTy`, such as one of an equality between a Boolean and a quantifier. -/
+def evOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qx pq : List Expr) : List Expr :=
+  pq.filter (fun q => !qhOnly D S Γ q) ++
+    ((pq.filter (qhOnly D S Γ) ++ qx.filter fun q => (inferQ D S Γ q).isNone && endsAnd q).flatMap
+      (atomsQ D S Γ)).filter (fun q => (inferQ D S Γ q).isSome) ++
+    ((qx.filter fun q => (inferQ D S Γ q).isNone && !endsAnd q).flatMap propAtoms).filter
+      fun q => (inferQ D S Γ q).isSome
+
+/-- Whether `e` is a call of a predicate of `S` on arguments of the fragment. -/
+def isPredCall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .FunctionInvocation f [] args =>
+    match findSig S f with
+    | some s => s.prop && inferArgs D S Γ args (s.params.map Prod.snd)
+    | none => false
+  | _ => false
+
+/-- The expressions of the query of `r` that evaluate where it holds (`evOf`). -/
 def queryEv (r : TermSteps) : List Expr :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  (plainQuery r).filter (fun q => !fnEqOf r q) ++
-    (((plainQuery r).filter (fnEqOf r)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+  evOf D S Γ (queryOf r.tuples (appIds r) r.query) (plainQuery r)
+
+/-- The calls of predicates that hold where the query of `r` does (`propAtoms`). -/
+def queryPreds (r : TermSteps) : List Expr :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  (((queryOf r.tuples (appIds r) r.query).filter fun q => (inferQ D S Γ q).isNone && !endsAnd q).flatMap
+    propAtoms).filter (isPredCall D S Γ)
 
 /-- The terms of which `t` is made, `t` included. -/
 def subTerms : Term → List Term
@@ -219,9 +286,8 @@ def queryEvOnce (r : TermSteps) : List Expr :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let pq := plainQueryW D S Γ (queryOf r.tuples (appIdsW S r) r.query)
-  pq.filter (fun q => !qhOnly D S Γ q) ++
-    ((pq.filter (qhOnly D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
+  let qx := queryOf r.tuples (appIdsW S r) r.query
+  evOf D S Γ qx (plainQueryW D S Γ qx)
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem queryEv_eq_once : @queryEv = @queryEvOnce := rfl
@@ -266,12 +332,27 @@ theorem baseEv_eq_W (r : TermSteps) :
   rfl
 
 theorem mem_queryEv {r : TermSteps} {q : Expr} (h : q ∈ queryEv r) :
-    (q ∈ plainQuery r ∧ fnEqOf r q = false) ∨ ∃ q0 ∈ plainQuery r,
+    (q ∈ plainQuery r ∧ fnEqOf r q = false) ∨ (∃ q0,
+      (q0 ∈ plainQuery r ∨ q0 ∈ queryOf r.tuples (appIds r) r.query ∧
+        (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+          q0).isSome = false ∧ endsAnd q0 = true) ∧
       q ∈ atomsQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q0 ∧
       (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q).isSome) ∨ ∃ q0, q0 ∈ queryOf r.tuples (appIds r) r.query ∧
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q0).isSome = false ∧ q ∈ propAtoms q0 ∧
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         q).isSome := by
-  simp only [queryEv, List.mem_append, List.mem_filter, List.mem_flatMap, Bool.not_eq_true'] at h
-  exact h.imp_right fun ⟨⟨q0, h0, h1⟩, h2⟩ => ⟨q0, h0.1, h1, h2⟩
+  have hnone : ∀ {o : Option Expr}, (o.isNone = true) → o.isSome = false := fun {o} h => by
+    cases o <;> simp_all
+  simp only [queryEv, evOf, List.mem_append, List.mem_filter, List.mem_flatMap, Bool.not_eq_true',
+    Bool.and_eq_true] at h
+  rcases h with (h | h) | ⟨⟨q0, ⟨h0, hn, -⟩, h1⟩, h2⟩
+  · exact .inl h
+  · refine .inr (.inl ?_)
+    obtain ⟨⟨q0, h0, h1⟩, h2⟩ := h
+    exact ⟨q0, h0.imp And.left (fun h => ⟨h.1, hnone h.2.1, h.2.2⟩), h1, h2⟩
+  · exact .inr (.inr ⟨q0, h0, hnone hn, h1, h2⟩)
 
 theorem mem_conjEv {r : TermSteps} {t : Term} (h : t ∈ conjEv r) :
     ∃ q ∈ plainQuery r, ∃ e ∈ atomsQ (dataOf r) (sigsR r)

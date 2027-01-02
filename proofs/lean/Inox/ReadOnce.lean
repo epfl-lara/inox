@@ -7,6 +7,8 @@ public import Inox.Source
 public import Inox.Joined.LamSteps
 public import Inox.Joined.Names
 public import Inox.Joined.Foralls
+public import Inox.Joined.TotalPred
+public import Inox.Rules.ModelCheck
 
 @[expose] public section
 
@@ -59,6 +61,8 @@ structure Reads where
   sigs : Thunk (List Inox.Bridge.Sig)
   data : Thunk (List Inox.Bridge.Data)
   vars : Thunk (List (Inox.Semantics.Id × Inox.Semantics.Ty))
+  paths : Thunk Paths
+  evs : Thunk Paths
 
 /-- What the functions of the link read from `r`. -/
 def readsOf (r : TermSteps) : Reads :=
@@ -75,7 +79,9 @@ def readsOf (r : TermSteps) : Reads :=
         props := (eqs.get.filter (·.prop)).map (·.name) }
     steps := Thunk.mk fun _ =>
       { dataT := data, freeT := free, sigsT := sigs, foT := .mk fun _ => foDatas data.get }
-    vars := Thunk.mk fun _ => varsOf r.tuples (fnVars r.tuples r.fns) sigs.get r.query }
+    vars := Thunk.mk fun _ => varsOf r.tuples (fnVars r.tuples r.fns) sigs.get r.query
+    paths := Thunk.mk fun _ => Inox.Rules.pathsI r
+    evs := Thunk.mk fun _ => pathsEv r }
 
 /-- `freeSigs`, of what is read once. -/
 def freeSigsR (r : TermSteps) : List Inox.Bridge.Sig := (readsOf r).free.get
@@ -93,6 +99,10 @@ def eqFunsR (r : TermSteps) : List Inox.Semantics.FunDef := (readsOf r).funs.get
 def appIdsR (r : TermSteps) : BackHints := (readsOf r).ids.get
 /-- `stepsOnce`, of what is read once. -/
 def stepsOnceR (r : TermSteps) : StepsOnce := (readsOf r).steps.get
+/-- `pathsI`, of what is read once. -/
+def pathsIR (r : TermSteps) : Paths := (readsOf r).paths.get
+/-- `pathsEv`, of what is read once. -/
+def pathsEvR (r : TermSteps) : Paths := (readsOf r).evs.get
 
 theorem eqSigs_eq_R : @eqSigs = @eqSigsR := rfl
 theorem eqFuns_eq_R : @eqFuns = @eqFunsR := rfl
@@ -102,6 +112,8 @@ theorem freeSigs_eq_R : @freeSigs = @freeSigsR := rfl
 theorem sigsR_eq_R : @sigsR = @sigsRR := rfl
 theorem dataOf_eq_R : @dataOf = @dataOfR := rfl
 theorem varsAt_eq_R : @varsAt = @varsAtR := rfl
+theorem pathsI_eq_R : @Inox.Rules.pathsI = @pathsIR := rfl
+theorem pathsEv_eq_R : @pathsEv = @pathsEvR := rfl
 
 /-- What the functions of the link read of the names of a certificate, each computed where it is
 first needed. -/
@@ -151,18 +163,22 @@ theorem allDeclarations_eq_R : @allDeclarations = @allDeclarationsR := rfl
 
 /-- What the functions of the link compute of the constraints of the input, each where it is first
 needed: these after the steps of their simplifications, which are all checked for it, their
-quantifiers, and what each of the steps is of. -/
+quantifiers, what each of the steps is of, and the functions whose recursion ends (`recValues`). -/
 structure InputReads where
   final : Thunk (List Inox.Semantics.Expr)
   exs : Thunk (List Inox.Semantics.Expr)
   trails : Thunk (List (Inox.Semantics.Expr × Thunk (List (Inox.Semantics.Expr × Inox.Simplified.Step))))
+  insts : Thunk (List (Inox.Joined.Callee × List Inox.Semantics.Ty × List Inox.Semantics.Ty × Inox.Semantics.Ty))
+  recs : Thunk (List (Inox.Joined.Callee × List Inox.Semantics.Ty × List Inox.Semantics.Ty))
 
 /-- What the functions of the link compute of the constraints of `R`. -/
 def inputReadsOf (R : InputRead) : InputReads :=
   let final := Thunk.mk fun _ => R.final
   { final
     exs := Thunk.mk fun _ => Link.exsOf R.funs final.get
-    trails := Thunk.mk fun _ => simpTrails R }
+    trails := Thunk.mk fun _ => simpTrails R
+    insts := Thunk.mk fun _ => recInsts R
+    recs := Thunk.mk fun _ => recValues R }
 
 /-- `InputRead.final`, of what is read once. -/
 def finalR (R : InputRead) : List Inox.Semantics.Expr := (inputReadsOf R).final.get
@@ -173,9 +189,19 @@ def exsR (R : InputRead) : List Inox.Semantics.Expr := (inputReadsOf R).exs.get
 def simpTrailsR (R : InputRead) : List (Inox.Semantics.Expr × Thunk (List (Inox.Semantics.Expr × Inox.Simplified.Step))) :=
   (inputReadsOf R).trails.get
 
+/-- `recInsts`, of what is read once. -/
+def recInstsR (R : InputRead) :
+    List (Inox.Joined.Callee × List Inox.Semantics.Ty × List Inox.Semantics.Ty × Inox.Semantics.Ty) :=
+  (inputReadsOf R).insts.get
+/-- `recValues`, of what is read once. -/
+def recValuesR (R : InputRead) : List (Inox.Joined.Callee × List Inox.Semantics.Ty × List Inox.Semantics.Ty) :=
+  (inputReadsOf R).recs.get
+
 theorem final_eq_R : @InputRead.final = @finalR := rfl
 theorem exs_eq_R : @Link.exs = @exsR := rfl
 theorem simpTrails_eq_R : @simpTrails = @simpTrailsR := rfl
+theorem recInsts_eq_R : @recInsts = @recInstsR := rfl
+theorem recValues_eq_R : @recValues = @recValuesR := rfl
 
 /-- `Link.ins`, which asks once whether the equality of each instance of the link is typed. -/
 def Link.insMemo (L : Link) (R : InputRead) : Insts :=
@@ -299,14 +325,18 @@ meta def sources : List Source :=
        (``eqSigs, ``Reads.eqs, ``eqSigsR, ``eqSigs_eq_R),
        (``eqFuns, ``Reads.funs, ``eqFunsR, ``eqFuns_eq_R),
        (``appIds, ``Reads.ids, ``appIdsR, ``appIds_eq_R),
-       (``stepsOnce, ``Reads.steps, ``stepsOnceR, ``stepsOnce_eq_R)] },
+       (``stepsOnce, ``Reads.steps, ``stepsOnceR, ``stepsOnce_eq_R),
+       (``Inox.Rules.pathsI, ``Reads.paths, ``pathsIR, ``pathsI_eq_R),
+       (``pathsEv, ``Reads.evs, ``pathsEvR, ``pathsEv_eq_R)] },
    { reads := ``declReadsOf, type := ``DeclReads, args := [``Checked]
      readers := [(``declarations, ``DeclReads.decls, ``declarationsR, ``declarations_eq_R),
        (``allDeclarations, ``DeclReads.all, ``allDeclarationsR, ``allDeclarations_eq_R)] },
    { reads := ``inputReadsOf, type := ``InputReads, args := [``InputRead]
      readers := [(``InputRead.final, ``InputReads.final, ``finalR, ``final_eq_R),
        (``Link.exs, ``InputReads.exs, ``exsR, ``exs_eq_R),
-       (``simpTrails, ``InputReads.trails, ``simpTrailsR, ``simpTrails_eq_R)] },
+       (``simpTrails, ``InputReads.trails, ``simpTrailsR, ``simpTrails_eq_R),
+       (``recInsts, ``InputReads.insts, ``recInstsR, ``recInsts_eq_R),
+       (``recValues, ``InputReads.recs, ``recValuesR, ``recValues_eq_R)] },
    { reads := ``nameReadsOf, type := ``NameReads, args := [``Logos.Sexp, ``Checked]
      readers := [(``readLowering, ``NameReads.lowering, ``readLoweringR, ``readLowering_eq_R),
        (``appNames, ``NameReads.apps, ``appNamesR, ``appNames_eq_R),

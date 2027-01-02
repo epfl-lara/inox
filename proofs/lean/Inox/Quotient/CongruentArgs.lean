@@ -66,7 +66,7 @@ section
 variable (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
 
 mutual
-/-- Two values of the erased type `t`, related field by field where `t` is a datatype that the program
+/-- Two values of the erased type `t`, related field by field where `t` is a datatype or a tuple type that the program
 doesn't compare: equal values of the shapes of the fields of types that the program compares, `Fn ts u`
 of the fields of functions from such types `ts` to such a type `u`, and the same constructor, with
 fields related so, of the fields of such datatypes. -/
@@ -79,6 +79,8 @@ inductive FieldRel (Fn : List Ty → Ty → Value → Value → Prop) : Ty → V
       cmpT (cmpSorts P) false (.ADTType s tps) = false → ctorSort P c = some s →
       sort_equality P c = none → fieldTys P c tps = some fts → FieldRels Fn fts xs ys →
       FieldRel Fn (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys)
+  | tuple {ts : List Ty} {xs ys : List Value} : (fnFreeA ts && adtsCmpA P ts) = false → FieldRels Fn ts xs ys →
+      FieldRel Fn (.TupleType ts) (.TupleV xs) (.TupleV ys)
 /-- `FieldRel` position by position. -/
 inductive FieldRels (Fn : List Ty → Ty → Value → Value → Prop) : List Ty → List Value → List Value → Prop
   | nil : FieldRels Fn [] [] []
@@ -95,7 +97,7 @@ def ResFn (ts : List Ty) (u : Ty) (a b : Value) : Prop :=
   CongruentFn O P Rep (shapeA ts) (shapeT u) a ∧ CongruentFn O P Rep (shapeA ts) (shapeT u) b
 
 mutual
-/-- Two arguments of the erased type: the same congruent function value, values of a datatype that
+/-- Two arguments of the erased type: the same congruent function value, values of a datatype or a tuple type that
 holds functions related field by field (`FieldRel`), or equal values of the shape of the type. -/
 def ArgRel : Ty → Value → Value → Prop
   | .FunctionType ts u, a, b => a = b ∧ ∀ vs vs' : List Value, ArgsRel ts vs vs' →
@@ -104,6 +106,9 @@ def ArgRel : Ty → Value → Value → Prop
   | .ADTType s tps, a, b => if cmpT (cmpSorts P) false (.ADTType s tps) = true then
       Alike O P (fieldShapes P) Rep (shapeT (.ADTType s tps)) a b
     else FieldRel O P Rep (ArgFn O P Rep) (.ADTType s tps) a b
+  | .TupleType ts, a, b => if fnFreeA ts && adtsCmpA P ts then
+      Alike O P (fieldShapes P) Rep (shapeT (.TupleType ts)) a b
+    else FieldRel O P Rep (ArgFn O P Rep) (.TupleType ts) a b
   | t, a, b => Alike O P (fieldShapes P) Rep (shapeT t) a b
 /-- `ArgRel` position by position. -/
 def ArgsRel : List Ty → List Value → List Value → Prop
@@ -187,11 +192,14 @@ theorem adtCmp_int : AdtCmp P .IntegerType := rfl
 
 theorem adtCmp_bool : AdtCmp P .BooleanType := rfl
 
-theorem argRel_data {t : Ty} (h : dataT t = true) (hc : AdtCmp P t) {a b : Value} :
+theorem argRel_data {t : Ty} (h : fnFreeT t = true) (hc : AdtCmp P t) {a b : Value} :
     ArgRel O P Rep t a b ↔ Alike O P (fieldShapes P) Rep (shapeT t) a b := by
   cases t
+  case TupleType ts =>
+    simp only [fnFreeT] at h
+    simp only [ArgRel, h, show adtsCmpA P ts = true from hc, Bool.and_self, ite_true]
   case ADTType s tps => simp only [ArgRel, show cmpT (cmpSorts P) false (.ADTType s tps) = true from hc, ite_true]
-  all_goals first | (cases h; done) | simp only [ArgRel]
+  all_goals first | (simp [fnFreeT] at h; done) | simp only [ArgRel]
 
 theorem resRel_fn {ts : List Ty} {u : Ty} {a b : Value} :
     ResRel O P Rep (.FunctionType ts u) a b ↔ CongruentT O P Rep ts u a ∧ CongruentT O P Rep ts u b := by
@@ -243,7 +251,7 @@ theorem argsRel_iff : ∀ {ts : List Ty} {vs vs' : List Value}, ArgsRel O P Rep 
 
 /-- For a function that takes no functions and whose results hold none, `CongruentT` is `CongruentFn`
 at the shapes of the types. -/
-theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, dataT t = true ∧ AdtCmp P t) {u : Ty}
+theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, fnFreeT t = true ∧ AdtCmp P t) {u : Ty}
     (hu : fnFreeT u = true) (huc : AdtCmp P u) {f : Value} : CongruentT O P Rep ts u f ↔ CongruentFn O P Rep (shapeA ts) (shapeT u) f := by
   have h : ∀ {vs vs' : List Value}, ArgsRel O P Rep ts vs vs' ↔ vs.length = (shapeA ts).length ∧
       vs'.length = (shapeA ts).length ∧ ∀ (i : Nat) T a b, (shapeA ts)[i]? = some T → vs[i]? = some a →
@@ -266,7 +274,7 @@ theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, dataT t = true ∧ Adt
     obtain ⟨m, w, hw, hr⟩ := hc vs vs' h1 h2 h3 n v hv
     exact ⟨m, w, hw, (resRel_data hu huc).2 hr⟩
 
-/-- The argument `a` of the erased type `t` is a congruent function value, a value of a datatype that
+/-- The argument `a` of the erased type `t` is a congruent function value, a value of a datatype or a tuple type that
 holds functions whose fields are such arguments (`FieldRel` of `a` and itself), or a value of the shape of
 the type. -/
 def GoodArg (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (t : Ty) (a : Value) : Prop :=
@@ -275,21 +283,26 @@ def GoodArg (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
   | .ADTType s tps => if cmpT (cmpSorts P) false (.ADTType s tps) = true then
       Good O P (fieldShapes P) Rep (shapeT (.ADTType s tps)) a
     else FieldRel O P Rep (ArgFn O P Rep) (.ADTType s tps) a a
+  | .TupleType ts => if fnFreeA ts && adtsCmpA P ts then Good O P (fieldShapes P) Rep (shapeT (.TupleType ts)) a
+    else FieldRel O P Rep (ArgFn O P Rep) (.TupleType ts) a a
   | t => Good O P (fieldShapes P) Rep (shapeT t) a
 
-theorem goodArg_data {t : Ty} (h : dataT t = true) (hc : AdtCmp P t) {a : Value} :
+theorem goodArg_data {t : Ty} (h : fnFreeT t = true) (hc : AdtCmp P t) {a : Value} :
     GoodArg O P Rep t a ↔ Good O P (fieldShapes P) Rep (shapeT t) a := by
   cases t
+  case TupleType ts =>
+    simp only [fnFreeT] at h
+    simp only [GoodArg, h, show adtsCmpA P ts = true from hc, Bool.and_self, ite_true]
   case ADTType s tps => simp only [GoodArg, show cmpT (cmpSorts P) false (.ADTType s tps) = true from hc, ite_true]
-  all_goals first | (cases h; done) | rfl
+  all_goals first | (simp [fnFreeT] at h; done) | rfl
 
 mutual
 /-- The type is one of values that the program compares, of functions from such types to a type of
-values that the program compares, or of a datatype, whose values `ArgRel` relates field by field where
+values that the program compares, or of a datatype or a tuple type, whose values `ArgRel` relates field by field where
 the program doesn't compare them. -/
 def cmpArg (E : Bool → Id → Bool) : Ty → Bool
   | .FunctionType ts u => cmpArgs E ts && cmpT E false u
-  | .ADTType _ _ => true
+  | .ADTType _ _ | .TupleType _ => true
   | t => cmpT E false t
 /-- `cmpArg` of each type. -/
 def cmpArgs (E : Bool → Id → Bool) : List Ty → Bool
@@ -303,17 +316,6 @@ theorem dataT_of_cmpT {E : Bool → Id → Bool} {b : Bool} {t : Ty} (h : cmpT E
 theorem cmpArg_of_cmpT {E : Bool → Id → Bool} {t : Ty} (h : cmpT E false t = true) : cmpArg E t = true := by
   cases t <;> first | rfl | exact h | (simp [cmpT] at h)
 
-theorem cmpArgs_of_cmpA {E : Bool → Id → Bool} : ∀ {ts : List Ty}, cmpA E false ts = true →
-    cmpArgs E ts = true ∧ ∀ t ∈ ts, dataT t = true ∧ cmpT E false t = true
-  | [], _ => ⟨rfl, fun _ h => by cases h⟩
-  | t :: ts, h => by
-    simp only [cmpA, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := cmpArgs_of_cmpA h.2
-    refine ⟨by simp only [cmpArgs, cmpArg_of_cmpT h.1, h1, Bool.and_self], fun t' ht => ?_⟩
-    rcases List.mem_cons.mp ht with rfl | ht
-    · exact ⟨dataT_of_cmpT h.1, h.1⟩
-    · exact h2 _ ht
-
 theorem fnFree_of_cmpT {E : Bool → Id → Bool} {b : Bool} : ∀ {t : Ty}, cmpT E b t = true → fnFreeT t = true
   | .TupleType ts, h => by simp only [cmpT] at h; simp only [fnFreeT]; exact fnFreeA_of_cmpA h
   | .FunctionType _ _, h | .PiType _ _, h => by simp [cmpT] at h
@@ -326,6 +328,17 @@ where fnFreeA_of_cmpA : ∀ {ts : List Ty}, cmpA E b ts = true → fnFreeA ts = 
   | _ :: _, h => by
     simp only [cmpA, Bool.and_eq_true] at h
     simp only [fnFreeA, fnFree_of_cmpT h.1, fnFreeA_of_cmpA h.2, Bool.and_self]
+
+theorem cmpArgs_of_cmpA {E : Bool → Id → Bool} : ∀ {ts : List Ty}, cmpA E false ts = true →
+    cmpArgs E ts = true ∧ ∀ t ∈ ts, fnFreeT t = true ∧ cmpT E false t = true
+  | [], _ => ⟨rfl, fun _ h => by cases h⟩
+  | t :: ts, h => by
+    simp only [cmpA, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := cmpArgs_of_cmpA h.2
+    refine ⟨by simp only [cmpArgs, cmpArg_of_cmpT h.1, h1, Bool.and_self], fun t' ht => ?_⟩
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact ⟨fnFree_of_cmpT h.1, h.1⟩
+    · exact h2 _ ht
 
 mutual
 /-- The type is one of results that the congruence compares: of values that the program compares, of

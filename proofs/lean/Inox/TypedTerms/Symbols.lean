@@ -619,10 +619,10 @@ theorem lookRel_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {xs 
 
 omit [FunTyping] in
 /-- `lookRel_mget` at tables. -/
-theorem tabRel_mget {a b : LK} (hb : scalK b = true) {L : List Value}
+theorem tabRel_mget {a b : LK} (hb : scalK b = true) {L X : List Value}
     (hLp : ∀ x ∈ L, IsPrim x = true) {xs es : List MapEntry}
     {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true)
-    (h : TabRel (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) L xs d es d')
+    (h : TabRel (fun x x' => Own.VK K C a x x' CT) (fun x x' => Own.VK K C b x x' CT) L X xs d es d')
     (hka : ∀ x x0, Own.VK K C a x0 x CT → x0 = x) {k : Value} (hkL : k ∈ L) :
     mget es d' k = mget xs d k := by
   rw [tabRel_iff hLp] at h
@@ -644,6 +644,10 @@ theorem mapLooks_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {A0
 
 omit [FunTyping] in
 /-- The maps whose keys are of a kind of `symKey` are tables only over the Booleans. -/
+theorem symKey_tabExtra {a : LK} {A : Ty} (h : symKey a A = true) : a.tabExtra = [] := by
+  cases a <;> first | rfl | simp [symKey] at h
+
+omit [FunTyping] in
 theorem symKey_tab {a : LK} {A : Ty} (A0 : Option Ty) (h : symKey a A = true) :
     Lowered.tabAt A0 a = none ∨ A = .BooleanType := by
   cases a <;> cases A <;> simp [symKey, Lowered.tabAt, Lowered.tabAtB, LK.isTab] at h ⊢
@@ -824,7 +828,8 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         obtain ⟨a0, -, -, r⟩ :=
           ((tabRel_iff (fun _ => tabAt_prim hL)).mp ((mapLooks_some hL).mp hr)).1 _ hx0
         exact scalK_type hb (hpx a0) hp (hmB a0) hy (scalK_refl hb (hpx a0) r)
-    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx => mapLooks_keys hr x hx
+    have hys : ∀ x ∈ entryKeys ys, ∃ x0, Own.VK K C a x0 x CT := fun x hx =>
+      (mapLooks_keys hr x hx).resolve_right (by rw [symKey_tabExtra ha]; simp)
     have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
       rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) hD ha hx (hys y hy) e)
           fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
@@ -855,7 +860,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
             by rw [mgetK_prim (tabAt_prim hL hx)]; exact hv x⟩,
           fun x hx _ => ⟨x, Own.vk_tab_mem hL (hka' x hx), hka' x hx,
             by rw [mgetK_prim (hkp x hx)]; exact hv x⟩,
-          fun x hx => Own.vk_tab_mem hL (hka' x hx), ⟨d, hbb d hdv.2 hdv.1⟩,
+          fun x hx => .inl (Own.vk_tab_mem hL (hka' x hx)), ⟨d, hbb d hdv.2 hdv.1⟩,
           fun x y hm => ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩⟩
     refine ⟨.MapV A B xs d, ⟨htag, hrel⟩,
       hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2.1 hB.2.2.2.2.2 hdv.1 hE, ?_⟩

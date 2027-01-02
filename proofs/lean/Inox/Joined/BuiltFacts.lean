@@ -142,11 +142,11 @@ include H
 
 /-- A representation whose class is the SMT value that a value of the quotient is lowered to is equivalent to that of
 the value. -/
-theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
+theorem rep_alike {st : Bool} {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c') {x m m' w' w2 : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hv : VK K C (.data s) (.ADTV c tps [x]) w' CT)
     (hm : Has K.kinds Cd k m) (hd : Cd.data (.ADTV c tps [m])) (hvm : VK K C k m m' CT)
-    (ha : absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
+    (ha : absBy st K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
     (hp : qArg S (kindLowTy nm (.data s)) = true) (hT : HasV D w' (kindLowTy nm (.data s)))
     (hT2 : HasV D w2 (kindLowTy nm (.data s))) (he : trV D w' = trV D w2)
     (hb : ∀ y z, Rep f tps y → Rep f tps z → BoolOn O Ps f tps y z) : RepR O Ps Rep f tps x m := by
@@ -190,14 +190,13 @@ section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **The body of a function has the value that the graph answers**: where the graph of the query answers
-a call of a function of `Q.ans` whose results are scalars or of a kind whose equality is kept, in a type that
-SMT compares, the body of the function has the same SMT value there. -/
-theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+a call of a function of `Q.ans` whose results are of a kind of `oneVal`, in a type that SMT compares, the body of the function has the same SMT value there. -/
+theorem QuotBase.body_eq [KeepsAdmitted O R.program] {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
     (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
     (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
     (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) →
-      (repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
+      oneVal R L es k = true)
     {U : Ty}
     (hU : EqTy (dataOf r) U) (hw : HasV (dataOf r) w U)
     (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
@@ -209,17 +208,32 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
         feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w' := by
   obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
   have hwv : trV (dataOf r) v' = trV (dataOf r) w := by
-    rcases Bool.or_eq_true_iff.mp (hk _ _ _ _ h1) with hk | hk
+    have hk := hk _ _ _ _ h1
+    simp only [oneVal, Bool.or_eq_true] at hk
+    rcases hk with (hk | hk) | hk
     · simp only [Bool.and_eq_true] at hk
       exact (lowered_unique H.hyps hk.2 hk.1 h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))).symm
     · cases LK.eqB_eq _ _ hk
       rw [h6.2, h5.2]
+    · -- a function value of a dispatcher of one code for each
+      split at hk
+      · next h =>
+        have hfl : (linkCodes E O R.program (linkCd O R.program)).code = (codesT O R.program (linkCd O R.program)).code := by
+          unfold linkCodes; split <;> rfl
+        cases h5 with
+        | mk hB hv =>
+        cases h6 with
+        | mk hB' hv' =>
+        have e := (oneCode_link (R := R) (L := L) (classCd_link hO.toSoundRest)).one h hk _ _ _ _ _
+          (by simpa only [codesAt, hfl] using hB') hv' (by simpa only [codesAt, hfl] using hB) hv
+        rw [e]
+      · cases hk
   exact ⟨params, body, bs, m, v', h2, h3, hwv, h7⟩
 
 /-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a
 function that the graph answers, which the check of the link accepts (`ansEqOk`), gives a call the SMT value
 that the body has. -/
-theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+theorem QuotBase.answerOk [KeepsAdmitted O R.program] {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hL : Inox.Extend.LogosTyping)
     (hTW : O.TypingWF R.program) (hsrc : sourceCheck r = true) (hq : quotLinkCheck R r L Q es = true)
     (hU : FreeOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))

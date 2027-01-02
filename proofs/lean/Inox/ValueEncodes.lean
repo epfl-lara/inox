@@ -713,10 +713,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=
         ⟨hp, htn, hd, hcb, hct, is_type_inv hty⟩
       obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure c hcc
-      have hT : type_of (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) =
-          some (.FunctionType (erase_all (subst_types (env_subst O tys) (param_types ps))) (erase u)) := by
-        simp only [type_of, is_type_inv hty]
-      have hr := closure_rel hF hT hg hbo hTy hArg fun x t _ ht => by
+      have hr := closure_rel hF (is_type_inv hty) hg hbo hTy hArg fun x t _ ht => by
         obtain ⟨v, hl, hl', hr, -⟩ := hcap c (.inl hcc) x t ht
         exact ⟨v, _, hl, hl', hr⟩
       have hk : kindOf K (.FunctionType (erase_all (subst_types (env_subst O tys) (param_types ps))) (erase u)) =

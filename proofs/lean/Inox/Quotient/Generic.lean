@@ -559,7 +559,7 @@ theorem assumption : QuotientAssumption (Rep oracle) oracle prog (fieldShapes pr
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
   exact assumption_of (admitting_sound fun _ _ _ _ _ => rfl)
-    (admitting_typingWF (fun _ _ _ _ _ => rfl) h0) fun _ _ => by
+    (admitting_typingWF (fun _ _ _ _ _ => rfl) h0).toTypingWF fun _ _ => by
       simp [oracle, admitting_admits]
 
 end Inox.Quotient.Generic

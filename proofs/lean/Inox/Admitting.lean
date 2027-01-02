@@ -587,9 +587,8 @@ theorem admitting_extCoherent : (admitting a l).ExtCoherent :=
   (detC_withAdmits_typingDet ha).extVariant_extCoherent
 
 theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
-    (admitting a l).TypingWF P where
-  toAnswered := admitting_typingDet ha
-  admits_iff := Oracle.admits_iff_of_all (O := admitting a l) hP
+    (admitting a l).TypingFull P :=
+  Oracle.AdmitsAll.typingFull (O := admitting a l) hP (admitting_typingDet ha)
 
 /-- The oracle answers alike on equivalent values. -/
 theorem admitting_respects : (admitting a l).Respects := by

@@ -48,7 +48,7 @@ def gtOkB : Program → List Inst → List Inst → Bool
         | some T => ebeq T (erase u)
         | none => false
       | _ => false
-    | .Interp _ _ _ _ => false
+    | .Interp _ _ _ _ | .Assumption _ _ _ => false
 
 theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
     ∀ {insts : List Inst}, gtOkB P gt insts = true → instances_ok P gt insts = true
@@ -75,6 +75,9 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
   | .Interp _ _ _ _ :: _, h => by
     obtain ⟨fs, cs, ss, is, eqs, x⟩ := ‹Program›
     simp [gtOkB] at h
+  | .Assumption _ _ _ :: _, h => by
+    obtain ⟨fs, cs, ss, is, eqs, x⟩ := ‹Program›
+    simp [gtOkB] at h
 
 /-- The instances of the functions that the body `b` of a lambda calls, if `gtOkB` accepts them. -/
 def lamGt (R : InputRead) (b : Expr) : List Inst :=
@@ -93,7 +96,7 @@ program are accepted with the list `gt0`, and those of uninterpreted functions a
 the input (`unintInsts`). -/
 def InstsOf (R : InputRead) (gt0 gt : List Inst) : Prop :=
   ∀ i ∈ gt, match i with
-    | .Instance _ _ _ _ => instances_ok R.program gt0 [i] = true
+    | .Instance _ _ _ _ | .Assumption _ _ _ => instances_ok R.program gt0 [i] = true
     | .Interp f tps ts u => (.UninterpretedFun f, tps, ts, u) ∈ unintInsts R.unintTys
 
 /-- The instances of `tcGtKeepU` are of functions that type check with all of them, and those of `D`. -/
@@ -115,15 +118,25 @@ theorem erase_all_map_esubst (σ : Id → Option Ty) : ∀ ts : List Ty,
   | t :: ts => by
     simp only [List.map_cons, erase_all, Inox.Local.tsubsts, erase_all_map_esubst σ ts, esubst]
 
+/-- The instances that a step reads are not of assumptions. -/
+theorem stepGt_shape (R : InputRead) (e : Expr) : AsmShape (R.stepGt e) := by
+  intro p σ Γ tps ts u hq
+  rcases tcGtKeepU_mem _ _ _ hq with h | h
+  · cases h
+  · obtain ⟨⟨f, tparams, T⟩, -, hf⟩ := List.mem_filterMap.mp h
+    dsimp only at hf
+    split at hf <;> cases hf
+
 /-- `InstsOf` accepts the instances of `gtOfU`, with the types that the input declares. -/
 theorem gtOfU_insts (R : InputRead) (e : Expr) :
     InstsOf R ((R.stepGt e).map tupInst) ((R.stepGt e).map tupInst) := by
   intro i hi
   obtain ⟨⟨g, tps, ts, u⟩, hq, rfl⟩ := List.mem_map.mp hi
-  have hL : instL ((R.stepGt e).map tupInst) = R.stepGt e := instL_surj _
+  have hL : instL ((R.stepGt e).map tupInst) = R.stepGt e := instL_surj (stepGt_shape R e)
   rcases tcGtKeepU_mem _ _ _ hq with h | h
   · cases g with
     | UninterpretedFun f => cases h
+    | Assumption => cases h
     | DefinedFun g =>
       refine instances_ok_of_gtOkB ?_
       simp only [tcGtOne] at h
@@ -139,6 +152,10 @@ theorem gtOfU_insts (R : InputRead) (e : Expr) :
       exact ⟨⟨⟨⟨⟨ids_fit_exactly_of_length hlen, ids_fit_exactly_of_length hlt⟩, hd⟩, hts⟩, hu⟩, hty⟩
   · cases g with
     | UninterpretedFun f => exact h
+    | Assumption p σ Γ =>
+      obtain ⟨⟨f, tparams, T⟩, -, hf⟩ := List.mem_filterMap.mp h
+      dsimp only at hf
+      split at hf <;> cases hf
     | DefinedFun g =>
       obtain ⟨⟨f, tparams, T⟩, -, hf⟩ := List.mem_filterMap.mp h
       dsimp only at hf
@@ -149,7 +166,7 @@ that the input declares: `InstsOf` accepts them. -/
 def lamGtU (R : InputRead) (b : Expr) : List Inst := (R.stepGt b).map tupInst
 
 theorem instL_lamGtU {R : InputRead} {b : Expr} : instL (lamGtU R b) = R.stepGt b := by
-  rw [lamGtU, instL_surj]
+  rw [lamGtU, instL_surj (stepGt_shape R b)]
 
 theorem lamGtU_ok (R : InputRead) (b : Expr) : InstsOf R (lamGtU R b) (lamGtU R b) := gtOfU_insts R b
 
@@ -168,7 +185,7 @@ theorem InstsOf.inOk {R : InputRead} {gt gt' : List Inst} (h : InstsOf R gt gt)
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
     cases i with
     | Instance => exact instOk_of_instances_ok (h _ hi) _ (List.mem_singleton.mpr rfl)
-    | Interp => cases hg
+    | Interp | Assumption => cases hg
   ok := gtOk_of_instances_ok h'
   sub q hq := by
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
@@ -221,7 +238,7 @@ def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty
 /-- The instances that the steps of simplifications read are among some that Inox accepts. -/
 theorem stepGt_ext {R : InputRead} (hX : InstsExt R) (e : Expr) : GTSub R.program (R.stepGt e) := by
   obtain ⟨gt', h1, h2, -⟩ := hX _ (gtOfU_insts R e)
-  rw [instL_surj] at h2
+  rw [instL_surj (stepGt_shape R e)] at h2
   exact ⟨_, gtOk_of_instances_ok h1, h2⟩
 
 end Inox.Joined

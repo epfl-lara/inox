@@ -23,9 +23,14 @@ The steps that need the type of a term that is not a variable, which only the ty
   field). Where the step has to keep where the term gets stuck (`keep`), the sort must have no other
   constructor.
 
-The gaps that remain: D7 for sorts with invariants (the construction checks the invariant on the
-fields of `e`, which a value of `e` needn't satisfy), and with `keep` for sorts of several
-constructors, where the facts of the path that make `e` of `C` aren't read.
+The check is `Joined.StepCtx.adtEtaT` in `stepRootV`. The gaps that remain of D7, where Inox
+(`SimplifierWithPC.simplifyData`) makes the step whenever the path or the form of `e` says that `e`
+is of `C` and `C` has a field:
+- sorts with invariants (the construction checks the invariant on the fields of `e`, which a value
+  of `e` needn't satisfy);
+- constructors all of whose fields are fields of other constructors too (`someOnly`), and, with
+  `keep`, sorts of several constructors (`soleCtor`): the facts of the path that make `e` of `C`
+  aren't read.
 -/
 
 namespace Inox.Steps.AcceptsTyped

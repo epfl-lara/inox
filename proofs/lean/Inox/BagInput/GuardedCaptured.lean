@@ -5,6 +5,7 @@ public import Inox.BagInput.ClosedChecks
 public import Inox.BagInput.GuardedObligations
 public import Inox.BagInput.GuardedSoundNA
 public import Inox.BagInput.AdmittedOfCollsNA
+public import Inox.Joined.NoAsmAlike
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -20,8 +21,9 @@ import all Inox.Semantics
 /-!
 # What the semantics admits, `Ask.collsNA` asks
 
-Where the lambdas that the oracle lists have pure bodies, the closures that the semantics admits have pure bodies
-(`admissible_pure`), which come to no assumption. So what `Ask.admitted` of a program asks, `Ask.collsNA` of any
+Where the bodies of the lambdas that the oracle lists come to no assumption, so do those of the closures that the
+semantics admits (`admissible_na`): an admissible closure matches one that checks, whose body is pure or listed, and
+matching keeps what comes to no assumption (`asmsOk_pair`). So what `Ask.admitted` of a program asks, `Ask.collsNA` of any
 program that compares values alike asks (`collsNA_of_admitted`), and the semantics admits closures as `Ask.collsNA`
 asks (`admitsCaptured_collsNA`, `admitsBags_collsNA`).
 -/
@@ -29,6 +31,108 @@ asks (`admitsCaptured_collsNA`, `admitsBags_collsNA`).
 namespace Inox.BagInput
 
 open Inox.Semantics Inox.Joined Inox.QEquiv
+
+/-! ## Bodies that come to no assumption -/
+
+/-- An expression that comes to no assumption comes to none. -/
+theorem asmsOk_of_not_assumed : ∀ s, ∀ e : Expr, sizeOf e < s → (∀ p, ¬Assumed p e) → AsmsOk (fun _ => False) e := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs hn
+    cases e
+    case PropAssume p b => exact absurd .here (hn p)
+    case Let x v b =>
+      unfold AsmsOk
+      simp at hs
+      exact ⟨ih v (by omega) fun p h => hn p (.letA h), ih b (by omega) fun p h => hn p (.letB h)⟩
+    case Lambda ps b =>
+      unfold AsmsOk
+      simp at hs
+      exact ih b (by omega) fun p h => hn p (.lam h)
+    all_goals
+      unfold AsmsOk
+      intro a ha
+      exact ih a (by have := sizeOf_valKid ha; omega) fun p h => hn p (.kid ha h)
+
+theorem forall₂_mem_rel_left {R : Expr → Expr → Prop} {a : Expr} :
+    ∀ {es fs : List Expr}, List.Forall₂ R es fs → a ∈ es → ∃ b ∈ fs, R a b
+  | _, _, .nil, h => by cases h
+  | _, _, .cons hr t, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨_, List.mem_cons_self, hr⟩
+    · obtain ⟨b, hb, r⟩ := forall₂_mem_rel_left t h
+      exact ⟨b, List.mem_cons_of_mem _ hb, r⟩
+
+/-- What the first of two matching expressions assumes, the second assumes something of (`assumed_pair`, the other
+way). -/
+theorem assumed_pair_left {ta tb : List TypeBinding} {p e : Expr} (h : Assumed p e) :
+    ∀ {rho ps : List IdPair} {f : Expr}, pair_expr ta tb rho e f = some ps → ∃ q, Assumed q f := by
+  induction h with
+  | here =>
+    intro rho ps f h
+    cases f <;> unfold pair_expr at h <;> try exact (by cases h)
+    exact ⟨_, .here⟩
+  | kid ha _ ih =>
+    intro rho ps f h
+    obtain ⟨b, hb, qs, hq, -⟩ := forall₂_mem_rel_left (pair_valKids h) ha
+    obtain ⟨q, h1⟩ := ih hq
+    exact ⟨q, .kid hb h1⟩
+  | letA _ ih =>
+    intro rho ps f h
+    obtain ⟨y', a', c', xs, ys, rfl, h1, -, -⟩ := pair_let_inv h
+    obtain ⟨q, h1⟩ := ih h1
+    exact ⟨q, .letA h1⟩
+  | letB _ ih =>
+    intro rho ps f h
+    obtain ⟨y', a', c', xs, ys, rfl, -, h2, -⟩ := pair_let_inv h
+    obtain ⟨q, h2⟩ := ih h2
+    exact ⟨q, .letB h2⟩
+  | lam _ ih =>
+    intro rho ps f h
+    cases f <;> unfold pair_expr at h <;> try exact (by cases h)
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := join_iff.1 h
+    obtain ⟨q, h2⟩ := ih h2
+    exact ⟨q, .lam h2⟩
+
+/-- An expression that matches one that comes to no assumption comes to none. -/
+theorem asmsOk_pair {ta tb : List TypeBinding} {rho ps : List IdPair} {e f : Expr}
+    (h : pair_expr ta tb rho e f = some ps) (hf : AsmsOk (fun _ => False) f) : AsmsOk (fun _ => False) e :=
+  asmsOk_of_not_assumed _ e (Nat.lt_succ_self _) fun _ hp =>
+    let ⟨_, hq⟩ := assumed_pair_left hp h
+    not_assumed_of_asmsOk hq hf
+
+open Classical in
+/-- **An admissible closure at a type of functions has a body that comes to no assumption**, where the bodies of the
+lambdas `L` come to none: it is equivalent to a closure that checks, whose body is pure or one of `L`, and matching
+keeps this (`asmsOk_pair`). -/
+theorem admissible_na {O : Oracle} {P : Program} {L : List LambdaEntry}
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx L = true → AsmsOk (fun _ => False) b)
+    {T : Ty} {ts : List Ty} {u : Ty} (hT : erase T = .FunctionType ts u) {ps : List Param} {b : Expr} {env : Env}
+    (h : admissible O P L T (.ClosureV ps b env) = true) : AsmsOk (fun _ => False) b := by
+  obtain ⟨tys, vars⟩ := env
+  unfold admissible at h
+  replace h := of_decide_eq_true h
+  obtain ⟨w, gt, h⟩ := h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨hE, -, hc⟩ := h
+  rw [hT] at hc
+  cases w with
+  | ClosureV qs c env =>
+    obtain ⟨tys2, vars2⟩ := env
+    unfold equiv_value at hE
+    dsimp only at hE
+    split at hE
+    · next pairs hp =>
+      obtain ⟨-, ys, h2⟩ := join_some hp
+      simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨-, hc⟩ := hc
+      rcases hc with ⟨⟨⟨hpu, -⟩, -⟩, -⟩ | ⟨ctx, hc⟩
+      · exact asmsOk_pair h2 (asmsOk_of_pure _ c (Nat.lt_succ_self _) hpu)
+      · exact asmsOk_pair h2 (hL _ _ _ hc.1.1.1.1)
+    · cases hE
+  | _ => unfold equiv_value at hE; cases hE
 
 open Classical in
 /-- **An admissible closure at a type of functions has a pure body**, where the bodies of the lambdas `L` are pure:
@@ -67,15 +171,15 @@ section
 variable {O : Oracle} {P P0 : Program}
 
 /-- **What `Ask.admitted` asks, `Ask.collsNA` asks**, of a program with the constructors, the sorts and the
-equality of values of `P`, where the lambdas that the oracle lists for `P` have pure bodies. -/
+equality of values of `P`, where the bodies of the lambdas that the oracle lists for `P` come to no assumption. -/
 theorem collsNA_of_admitted (hO : O.SoundRest)
-    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → AsmsOk (fun _ => False) b)
     (hEq : EqAlike O P P0) (hc : pCs P = pCs P0) (hs : pSs P = pSs P0) :
     ∀ T v, Ask.admitted O P T v → Ask.collsNA O P0 T v := by
   have hpure : ∀ {ts u ps b env}, admissible O P (O.lambdas P) (.FunctionType ts u) (.ClosureV ps b env) = true →
       CloNA (.ClosureV ps b env) := fun {ts u ps b env} h => by
     have hT : erase (.FunctionType ts u) = .FunctionType (erase_all ts) (erase u) := rfl
-    exact asmsOk_of_pure _ b (Nat.lt_succ_self _) (admissible_pure hO hL hT h)
+    exact admissible_na hL hT h
   intro T v h
   cases T
   case FunctionType ts u =>
@@ -96,7 +200,7 @@ theorem collsNA_of_admitted (hO : O.SoundRest)
 /-- **The semantics admits closures as `Ask.collsNA` asks**: what it admits is of `Ask.admitted`, which asks less
 (`collsNA_of_admitted`). -/
 theorem admitsCaptured_collsNA [AdmitsCaptured (.admitted O P) O P] (hO : O.SoundRest)
-    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → AsmsOk (fun _ => False) b)
     (hEq : EqAlike O P P0) (hc : pCs P = pCs P0) (hs : pSs P = pSs P0) :
     AdmitsCaptured (Ask.collsNA O P0) O P :=
   ⟨fun hO' _ _ h => tcva_mono (collsNA_of_admitted hO hL hEq hc hs) (AdmitsCaptured.tcv hO' h),
@@ -104,7 +208,7 @@ theorem admitsCaptured_collsNA [AdmitsCaptured (.admitted O P) O P] (hO : O.Soun
 
 /-- The bags that `Ask.admitted` asks for, `Ask.collsNA` asks for. -/
 theorem admitsBags_collsNA (hO : O.SoundRest)
-    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → AsmsOk (fun _ => False) b)
     (hEq : EqAlike O P P0) (hc : pCs P = pCs P0) (hs : pSs P = pSs P0) :
     AdmitsBags (Ask.collsNA O P0) O P :=
   ⟨fun h1 h2 h3 => collsNA_of_admitted hO hL hEq hc hs _ _ (AdmitsBags.bag (A := .admitted O P) h1 h2 h3)⟩
@@ -119,7 +223,7 @@ variable {O : Oracle}
 /-- `collsNA_of_admitted` for the program of an input and the program of the stand-ins of an input with its
 constructors and sorts, where no sort has an equality of its own. -/
 theorem collsNA_of_admitted_input (hO : O.SoundRest) {R R' : InputRead} (hc : R.ctors = R'.ctors)
-    (hs : R.sorts = R'.sorts) (hL : O.LamsPure R) (hsne : sortsNoEq R = true) :
+    (hs : R.sorts = R'.sorts) (hL : O.LamsNA R) (hsne : sortsNoEq R = true) :
     ∀ T v, Ask.admitted O R.program T v → Ask.collsNA O (standInProgram R') T v :=
   collsNA_of_admitted hO hL
     (eqAlike_inputs hO hsne (pCs_program _) (pSs_program _) ((pCs_standInProgram _).trans hc.symm)
@@ -128,16 +232,16 @@ theorem collsNA_of_admitted_input (hO : O.SoundRest) {R R' : InputRead} (hc : R.
     ((pSs_program _).trans (hs.trans (pSs_standInProgram _).symm))
 
 /-- **The semantics admits, in the program of an input, closures as `Ask.collsNA` of the program of the stand-ins
-asks**, where the lambdas that the oracle lists are pure and no sort has an equality of its own. -/
+asks**, where the bodies of the lambdas that the oracle lists come to no assumption and no sort has an equality of its own. -/
 theorem admitsCaptured_collsNA_input (hO : O.SoundRest) {R R' : InputRead} [AdmitsCaptured (.admitted O R.program) O R.program]
-    (hc : R.ctors = R'.ctors) (hs : R.sorts = R'.sorts) (hL : O.LamsPure R) (hsne : sortsNoEq R = true) :
+    (hc : R.ctors = R'.ctors) (hs : R.sorts = R'.sorts) (hL : O.LamsNA R) (hsne : sortsNoEq R = true) :
     AdmitsCaptured (Ask.collsNA O (standInProgram R')) O R.program :=
   ⟨fun hO' _ _ h => tcva_mono (collsNA_of_admitted_input hO hc hs hL hsne) (AdmitsCaptured.tcv hO' h),
     fun hT h => collsNA_of_admitted_input hO hc hs hL hsne _ _ (AdmitsCaptured.ask hT h)⟩
 
 /-- `admitsBags_collsNA` for the program of an input. -/
 theorem admitsBags_collsNA_input (hO : O.SoundRest) {R R' : InputRead} (hc : R.ctors = R'.ctors)
-    (hs : R.sorts = R'.sorts) (hL : O.LamsPure R) (hsne : sortsNoEq R = true) :
+    (hs : R.sorts = R'.sorts) (hL : O.LamsNA R) (hsne : sortsNoEq R = true) :
     AdmitsBags (Ask.collsNA O (standInProgram R')) O R.program :=
   ⟨fun h1 h2 h3 => collsNA_of_admitted_input hO hc hs hL hsne _ _ (AdmitsBags.bag (A := .admitted O R.program) h1 h2 h3)⟩
 

@@ -74,7 +74,7 @@ theorem sims_of_forall2 {f : Expr → Expr} {Good : Expr → Prop} {As As' : Asm
 section
 variable {f : Expr → Expr} {Good : Expr → Prop} {As As' : Asm} {O : Oracle} {P : Program}
 
-theorem tr_sim_at {n : Int} (hP : GoodP Good P) (hb : 0 < n → BodiesAt f Good As As' O P (n - 1))
+theorem tr_sim_at {n : Int} (hP : GoodP Good P) (hI : InvsBoolP P) (hb : 0 < n → BodiesAt f Good As As' O P (n - 1))
     {a a' : Expr} (h : Tr f Good As As' O P a a') : SimAt f Good As As' O P n a a' := by
   induction h with
   | lift C C' hC hs _ ih => exact hC n (forall2_of_zip hs ih (fun _ _ h => h))
@@ -85,7 +85,7 @@ theorem tr_sim_at {n : Int} (hP : GoodP Good P) (hb : 0 < n → BodiesAt f Good 
     exact scong_FunctionInvocation (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
       (call_at hP hb)
   | adt k tps hs _ ih =>
-    exact scong_ADT (call_at hP hb) k tps (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
+    exact scong_ADT hI (call_at hP hb) k tps (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
   | ucall g tps hs _ ih =>
     exact scong_UninterpretedCall hP hb (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
   | ref _ hr ih =>
@@ -95,11 +95,11 @@ theorem tr_sim_at {n : Int} (hP : GoodP Good P) (hb : 0 < n → BodiesAt f Good 
 
 /-- Where every good body is translated into its rewriting, every translation is simulated at
 every fuel. -/
-theorem tr_sim (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
+theorem tr_sim (hP : GoodP Good P) (hI : InvsBoolP P) (hG : ∀ b, Good b → Tr f Good As As' O P b (f b))
     {a a' : Expr} (h : Tr f Good As As' O P a a') (n : Int) : SimAt f Good As As' O P n a a' := by
   have hB : ∀ n, BodiesAt f Good As As' O P n :=
-    bodies_all fun n hb b gb => tr_sim_at hP hb (hG b gb)
-  exact tr_sim_at hP (fun _ => hB _) h
+    bodies_all fun n hb b gb => tr_sim_at hP hI hb (hG b gb)
+  exact tr_sim_at hP hI (fun _ => hB _) h
 
 end
 end Inox.InputNorm

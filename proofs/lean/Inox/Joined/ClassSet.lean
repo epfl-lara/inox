@@ -150,7 +150,7 @@ theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy 
     have h1 := tcv_valTy (perT_tcvB h).1
     have h2 := tcv_valTy (perT_tcvB h).2
     have h3 := perT_foI_fo _ _ _ (hT on).1 (hT on).2 h
-    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
+    ⟨_, leafOks_self, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
 
 /-- Sets of values of a class, at a type of `perTy` where the classes go by results. -/
 theorem selfT_set (hS : ByResults.on → perTy P (.SetType T) = true) {t : Ty} {xs : List Value}
@@ -162,16 +162,16 @@ theorem selfT_set (hS : ByResults.on → perTy P (.SetType T) = true) {t : Ty} {
     obtain rfl := world_on on hW
     exact perS_set (hS on) ht fun x hm => (h x hm).2 on _ world_self⟩
 
-theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) {t t' : Ty}
+theorem cstep_set_mem [EvalAdmits (.admitted O P) P] (hT : CmpTy (pCs P) (pSs P) T) (hS : ByResults.on → perTy P (.SetType T) = true) {t t' : Ty}
     {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (hy : ∀ y ∈ ys, SelfT O P T y) (h : CoversE xs ys)
     (h' : CoversE ys xs) (h1 : storedOk T t xs = true) (h2 : storedOk T t' ys = true)
     (d1 : Dist O P xs) (d2 : Dist O P ys) :
     CStep O P (.SetType T) (.SetV t xs) (.SetV t' ys) :=
   ⟨selfT_set hS hx h1 d1, selfT_set hS hy h2 d2,
-    .inl (.tr none leafOks_none
-      (tr_set_mem hT (fun x hm => (hx x hm).tr) (fun y hm => tcv_valTy (hy y hm).1) h h' h1 h2)
-      (tr_set_mem hT (fun y hm => (hy y hm).tr) (fun x hm => tcv_valTy (hx x hm).1) h' h h2 h1))⟩
+    .inl (.tr _ leafOks_self
+      (tr_set_mem hT (fun x hm => tcv_tr (hx x hm).1) (fun y hm => tcv_valTy (hy y hm).1) h h' h1 h2)
+      (tr_set_mem hT (fun y hm => tcv_tr (hy y hm).1) (fun x hm => tcv_valTy (hx x hm).1) h' h h2 h1))⟩
 
 /-- One element of a set replaced by one related to it. -/
 theorem tr_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Value}
@@ -271,7 +271,7 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
         · exact ce (hx x hm) (.tail _ hm)
       exact perT_set_intro hf ⟨(hs ha).1, (hs hb).1⟩ (hS on) ⟨key ha hb h, fun y hy =>
         let ⟨x, hx, h⟩ := key hb ha (perT_symm _ _ _ h) y hy; ⟨x, hx, perT_symm _ _ _ h⟩⟩
-    have := hl.1
+    have := hl.takes
     have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx x hm).1
     have ha := tcv_tr (l := l) (Ws := World O P) ha.1
     have hb := tcv_tr (l := l) (Ws := World O P) hb.1
@@ -291,7 +291,7 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
       exact ⟨h, h0⟩
 
 /-- Sets of the elements `xs` and `ys`, each once, are of one class if they are the same elements. -/
-theorem csame_set_dedups (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T)
+theorem csame_set_dedups [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T)
     (hS : ByResults.on → perTy P (.SetType T) = true) {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
     CSame O P (.SetType T) (.SetV T (dedupV xs)) (.SetV T (dedupV ys)) :=
@@ -456,7 +456,7 @@ theorem relC_self_of_lookup {R : Ty → Value → Value → Prop}
   | [.MapEntry _ _], _ => exact .inl ⟨⟨perFo_iff.2 ⟨hK, hKc⟩, mx _ (.head _), mx _ (.head _), rfl⟩, h, trivial⟩
   | _ :: _ :: _, u => simp at u
 
-theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+theorem cstep_map_lookup [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     (hKc : FoKeysB P (.MapType K .UnitType))
     (hV : CmpP P V) (hp : ByResults.on → perTy P (.MapType K V) = true)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d : Value}
@@ -469,8 +469,8 @@ theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs
   have hKk := FoKeysB.mapK hKc
   have vx := fun e hm => tcv_valTy (kx e hm)
   have vy := fun e hm => tcv_valTy (ky e hm)
-  have hl := fun κ => tcv_tr (Ws := World O P) (l := none) (h κ).1
-  have hd' := tcv_tr (Ws := World O P) (l := none) hd.1
+  have hl := fun κ => tcv_tr (Ws := World O P) (l := some (selfLeaf (.admitted O P) P)) (h κ).1
+  have hd' := tcv_tr (Ws := World O P) (l := some (selfLeaf (.admitted O P) P)) hd.1
   have tx : TCV O P (.MapType K V) (.MapV k t xs d) :=
     .map (hA := ⟨dist_of_cls hO hK hKk.keys ux kx⟩) (tcvm_of_lookup ux kx fun κ => (h κ).1) hd.1 ⟨hok.1.1, hok.2.1⟩
   have ty : TCV O P (.MapType K V) (.MapV k' t' ys d) :=
@@ -484,7 +484,7 @@ theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs
       obtain rfl := world_on on hW
       exact perT_map_intro hf ⟨ty, ty⟩ (hp on) (hd.2 on _ hW) ⟨⟨hok.1.2, hok.1.2⟩, hok.2.2, hok.2.2⟩
         (relC_self_of_lookup hK hKk uy vy fun κ => by rw [he]; exact (h κ).2 on _ hW),
-    .inl (.tr none leafOks_none
+    .inl (.tr _ leafOks_self
       (tr_map_lookup hK hKc.keys hV ux uy vx vy (fun κ => by rw [he]; exact hl κ) hd' hok)
       (tr_map_lookup hK hKc.keys hV uy ux vy vx (fun κ => by rw [he]; exact hl κ) hd'
         ⟨⟨hok.1.2, hok.1.1⟩, hok.2.2, hok.2.1⟩))⟩
@@ -597,7 +597,7 @@ theorem clsE_reps {ks : List Value} (f : Value → Value)
 /-- Maps of first-order keys that have each class of keys at most once, and map each class to
 values of one class, are of one class, whatever functions the values contain, in whatever order the
 maps list their entries, and whichever entries of the value of the default they leave out. -/
-theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+theorem csame_map [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     (hKc : FoKeysB P (.MapType K .UnitType))
     (hV : CmpP P V) (hp : ByResults.on → perTy P (.MapType K V) = true)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}

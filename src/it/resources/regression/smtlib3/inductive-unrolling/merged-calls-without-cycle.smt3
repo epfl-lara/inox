@@ -1,0 +1,14 @@
+(set-info :status unsat)
+; Both branches of the conditional of `h` call `f` and `g`, each branch on the result of the other
+; call, so that merging the two calls of `f`, then the two of `g`, would define the symbol of each
+; branch by a merged call whose argument reads the symbol of the other branch: the definitions of
+; the template of `h` would have a cycle, and its certificate no order.
+(define-fun-rec f ((x Int)) Int (ite (> x 0) (+ 1 (f (- x 1))) 0))
+(define-fun-rec g ((x Int)) Int (ite (> x 0) (+ 2 (g (- x 1))) 0))
+(define-fun-rec h ((c Bool) (a Int) (b Int)) Int
+  (ite c (let ((t (f a))) (g t)) (let ((e (g b))) (f e))))
+(declare-const c Bool)
+(declare-const a Int)
+(declare-const b Int)
+(assert (not (= (h c a b) (ite c (g (f a)) (f (g b))))))
+(check-sat)

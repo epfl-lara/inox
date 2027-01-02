@@ -163,11 +163,12 @@ variable (hO : O.Sound) (hTW : O.TypingWF P) (hC : ClassCodes O P cd)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hKt0 : ∀ c tps s ks, K.kinds c tps = some (s, ks) → LK.tabFrees ks = true)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
-include hO hTW hC hK hKt0 hGT hF hX
+  {nf : Bool} (hNF : nf = true → O.NoOpaque P)
+include hNF hO hTW hC hK hKt0 hGT hF hX
 
 /-- `typed_of_low` for the types of `ctOk`, whose contracts say the same of all values of one class. -/
 theorem typed_of_low_class {E : List Binding} {T : Ty}
-    (hT : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true)
+    (hT : ctOk (pCs P) (pSs P) GT (totalFns P) nf opn T = true)
     (ht : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T)) {k : LK} {u v a b : Value}
     (hu : O.has_type P (.Env [] E) u T = true) (hv : O.has_type P (.Env [] E) v (erase T) = true)
     (ha : Own.VK K (codesT O P cd) k u a CT') (hk : k.tabFree = true)
@@ -177,7 +178,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
   have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) (by rwa [erase_erase]) hv
   rw [erase_erase] at tv
   have tu := tcv_of_has_type_nil hO hTW hF ht hQ hu
-  exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ => envV_nil _)
+  exact has_type_of_csame hO hTW hNF hX hGT (Γ := []) (fun _ => envV_nil _)
     (ctOk_sound hT) ((coded_csame hO hC hK hKt0 (erase_erase T) (.off tu) (.off tv) ha hk hb hc).resolve_right hn)
     tv hu hv
 
@@ -185,7 +186,7 @@ mutual
 /-- **The lowering of a value decides its contracts at any depth**: a value `v` of the type `T` without
 its contracts that is lowered to what a value `u` of `T` is lowered to is of `T`. -/
 theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
-    deepOk (pCs P) (pSs P) GT (totalFns P) opn T = true →
+    deepOk (pCs P) (pSs P) GT (totalFns P) nf opn T = true →
     HasTyOk (pSs P) T = true → EqCov P (erase T) → ∀ {k : LK} {u v a b : Value},
       O.has_type P (.Env [] E) u T = true → O.has_type P (.Env [] E) v (erase T) = true →
       Own.VK K (codesT O P cd) k u a CT' → k.tabFree = true → Coded O P cd K CT dt (erase T) v b →
@@ -206,11 +207,11 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hs := (coded_csame hO hC hK hKt0 (erase_erase B) (.off tu) (.off tv) ha hk hb hc).resolve_right hn
     have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
-    obtain ⟨hp, hpure⟩ := predCheck_sound hT.2
+    obtain ⟨hp, hpure, hfv⟩ := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
-      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hE').1
+      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hfv hE').1
         ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT
@@ -287,10 +288,10 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
   | .StringType, hT | .BVType _ _, hT | .FPType _ _, hT | .RoundingModeType, hT | .TypeParameter _, hT
   | .BagType _, hT | .ADTType _ _, hT | .PropType, hT | .FunctionType _ _, hT | .PiType _ _, hT
   | .SigmaType _ _, hT =>
-    exact typed_of_low_class hO hTW hC hK hKt0 hGT hF hX (by simpa only [deepOk] using hT) ht hQ hu hv ha hk hb hn hc
+    exact typed_of_low_class hO hTW hC hK hKt0 hGT hF hX hNF (by simpa only [deepOk] using hT) ht hQ hu hv ha hk hb hn hc
 /-- `typed_of_low` position by position. -/
 theorem typeds_of_low {E : List Binding} : ∀ {Ts : List Ty},
-    deepOks (pCs P) (pSs P) GT (totalFns P) opn Ts = true →
+    deepOks (pCs P) (pSs P) GT (totalFns P) nf opn Ts = true →
     HasTysOk (pSs P) Ts = true → (∀ T ∈ Ts, EqCov P (erase T)) →
     ∀ {ks : List LK} {us vs as bs : List Value},
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) us Ts →

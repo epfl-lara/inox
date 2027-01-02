@@ -50,10 +50,10 @@ include H
 
 /-- A value of the datatype of a quotient that is its own class is what a construction of the quotient is
 lowered to. -/
-theorem ClassHyps.up_class {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
+theorem ClassHyps.up_class {st : Bool} {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
     (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
     (hp : qArg S (.ADTType (nm s) []) = true)
-    (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k)) {x' : Value}
+    (hG : G q.g = some (absBy st K Cd C CT (LowTyped D nm) c tps s k)) {x' : Value}
     (hv : HasV D (.ADTV q.c [] [x']) (.ADTType (nm s) []))
     (h : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) (.ADTV q.c [] [x'])) :
     ∃ v, Has K.kinds Cd (.data s) v ∧ VK K C (.data s) v (.ADTV q.c [] [x']) CT := by
@@ -102,10 +102,10 @@ theorem ClassHyps.up_class {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} 
 
 /-- A construction of a quotient whose representation is what one of the input is lowered to has a class,
 which is its own. -/
-theorem ClassHyps.class_of_up {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
+theorem ClassHyps.class_of_up {st : Bool} {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
     (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
     (hp : qArg S (.ADTType (nm s) []) = true) (hd : q.d = nm s)
-    (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k)) {x x' : Value}
+    (hG : G q.g = some (absBy st K Cd C CT (LowTyped D nm) c tps s k)) {x x' : Value}
     (hx : Has K.kinds Cd k x) (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT) :
     ∃ w, Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) w ∧ HasV D w (.ADTType q.d []) ∧
       Inox.Certify.ClassOf G O P D q w w := by

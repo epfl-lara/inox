@@ -404,7 +404,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
     exact fn_pair hB.toBaseCore hR hK hs ha ht'.1 ht'.2 b.2.1
       (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht'.1 b.2.1 b.2.2 (same hu ht'.2)) ad
       hZ (TR := Tidy O P N (keptAt N S) u) (fun x x' hx hr _ _ => ih _ hx _ _ _ rfl hu ht'.2 hnd.2 _ hr) .one ⟨⟨w, r, hE⟩, c⟩
-      (fun _ _ _ _ _ _ => .free htu) hv
+      (fun _ _ _ _ _ _ _ => .free htu) hv
   | drop _ _ _ _ _ _ _ _ hdd =>
     simp only [noDrops, Bool.and_eq_true] at hnd
     rw [hdd] at hnd

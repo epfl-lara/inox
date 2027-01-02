@@ -172,7 +172,7 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : 
     intro T hv hw
     cases hv with
     | base h => simp [baseKind] at h
-    | @map A B _ _ _ _ k1 v1 h1 i1 =>
+    | @map kt A B _ _ _ _ k1 v1 h1 i1 =>
     cases hw with | map k2 v2 h2 =>
     have ck1 := fun p (hm : p ∈ ps) => k1 p.1.1 p.2.1 (List.mem_map.2 ⟨p, hm, rfl⟩)
     have ck2 := fun p (hm : p ∈ ps) => k2 p.1.2 p.2.2 (List.mem_map.2 ⟨p, hm, rfl⟩)
@@ -212,8 +212,8 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : 
         · rw [lk q hq _ (ck1 k hk)]
           exact rg (ck2 q hq) (ck1 k hk) (ck2 k hk) (ek k hk)
     rw [mL, mR] at g1 g2
-    have e : mapEqC (eqB O P) (keyN A) (mapL ps) d (mapL ps) d =
-        mapEqC (eqB O P) (keyN A) (mapL ps) d (mapR ps) d' := by
+    have e : mapEqC (eqB O P) (progKeyN P kt) (mapL ps) d (mapL ps) d =
+        mapEqC (eqB O P) (progKeyN P kt) (mapL ps) d (mapR ps) d' := by
       unfold mapEqC; rw [← g1, ← g2, ← rg h1 h1 h2 ed, (eqOn B).refl d h1, Bool.true_or, Bool.true_or]
     have m1 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) (mapL ps) := fun x v h => ⟨k1 x v h, v1 x v h⟩
     rw [mapEqC_refl (eqOn B) m1 h1] at e
@@ -225,7 +225,7 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : 
       · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
       · exact h2
       · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-    refine veq_map hR (eqB O P) i1.2 (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
+    refine veq_map hR (eqB O P) i1 (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
       fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
     · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
     · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)
@@ -233,7 +233,7 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep) (hResp : O.Respects) (hs : 
     intro T hv hw
     cases hv with
     | base h => simp [baseKind] at h
-    | @map A B _ _ _ _ k1 v1 h1 i1 =>
+    | @map kt A B _ _ _ _ k1 v1 h1 i1 =>
     cases hw with | map k2 v2 h2 =>
     have m1 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) xs := fun x v h => ⟨k1 x v h, v1 x v h⟩
     have m2 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) ys := fun x v h => ⟨k2 x v h, v2 x v h⟩

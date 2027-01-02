@@ -337,7 +337,7 @@ Informational table computed from the top-level match arms of `def lowerStep` in
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 4 theorem arms (1 in `linkedAt`, 2 in `inputWhy`, 1 in `quotLinkedWhy`) and 6 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 4 theorem arms (1 in `linkedAt`, 2 in `inputWhy`, 1 in `quotLinkedWhy`) and 8 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
@@ -354,5 +354,7 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | `none` | `callNoFailCheck` | `holds_callNoFailCheck` |
 | `some ("function-invocation", "typing-by-truth")` | `refFactCheck` | `holds_refFactCheck` |
 | `some ("forall", "body")` | `forallBodyCheck` | `holds_forallBodyCheck` |
-| `some ("function-invocation", "typing-by-truth")` | `allInstCheck` | `holds_allInstCheck` |
+| `some ("function-invocation", "typing-by-truth")` | `allInstCheck` | `holds_instCheckAt` |
 | `some ("function", "sums")` | `flatEqCheck` | `holds_flatEqCheck` |
+| `some ("forall", "counterexamples")` | `cxFactCheck` | `holds_cxFactCheck` |
+| `some ("forall", "evaluations")` | `evalInstCheck` | `holds_instCheckAt` |

@@ -3,6 +3,7 @@ module
 
 public import Inox.Encoded
 public import Inox.LocalTyping
+public import Inox.TidyDef
 import all Inox.Semantics
 
 @[expose] public section
@@ -35,6 +36,12 @@ namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
 
+/-- The type of the elements of a type of bags, possibly refined. -/
+def bagElemOf : Ty → Option Ty
+  | .BagType t => some t
+  | .RefinementType _ u _ => bagElemOf u
+  | _ => none
+
 /-- How the encoder reads types: the index of the elements of the bags of each type of elements,
 the type of elements that it gives the trees of these, the kind of each type parameter, the sorts
 whose constructors `Sig.pctors` describes, a variable that doesn't occur free in an
@@ -63,6 +70,14 @@ structure EncCfg where
   ucallOk : Id → List Ty → Bool := fun _ _ => true
   /-- The types of the keys of maps that the encoder takes, as written (`Sig.keyTy`). -/
   keyOk : Ty → Bool := fun _ => true
+  /-- Whether the encoder takes quantifiers and propositions, in the bodies of lambdas whose types it doesn't
+  know beforehand, such as those of the interpretations of uninterpreted functions. -/
+  quant : Bool := false
+  /-- The types of the parameters of quantifiers that the encoder takes, where it takes quantifiers. -/
+  qParamOk : Ty → Bool := fun _ => false
+  /-- `elemTy` gives bags at the types of bags, possibly refined, only, of the types of their elements: the
+  encoder rebuilds the components of tuples at these (`encLamBody`). -/
+  elemBag : ∀ u A, elemTy u = .BagType A → ∃ t, bagElemOf u = some t ∧ A = elemTy t
 
 mutual
 /-- The kind of the values of a type. -/
@@ -94,6 +109,27 @@ def kindsOfP (K : EncCfg) : List Param → List Kind
   | [] => []
   | .Param _ t :: ps => kindOf K t :: kindsOfP K ps
 end
+
+/-- A bag type, possibly refined, is of the kind of the bags of its elements. -/
+theorem kindOf_bagElemOf (K : EncCfg) {u t : Ty} (h : bagElemOf u = some t) : kindOf K u = .bag (K.bag (erase t)) := by
+  cases u <;> simp only [bagElemOf, reduceCtorEq] at h
+  · cases h; rfl
+  · simp only [kindOf]; exact kindOf_bagElemOf K h
+
+private theorem erase_ne_ref0 : ∀ (t : Ty) {x : Id} {u : Ty} {p : Expr}, erase t ≠ .RefinementType x u p
+  | .RefinementType _ t _, _, _, _ => by simpa only [erase] using erase_ne_ref0 t
+  | .TypeParameter _, _, _, _ | .TupleType _, _, _, _ | .SetType _, _, _, _ | .BagType _, _, _, _
+  | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _ | .ADTType _ _, _, _, _
+  | .PiType _ _, _, _, _ | .SigmaType _ _, _, _, _ | .IntegerType, _, _, _ | .BooleanType, _, _, _
+  | .UnitType, _, _, _ | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
+  | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _
+  | .PropType, _, _, _ => by simp [erase]
+
+/-- An erased bag type, possibly refined, is a bag type. -/
+theorem bagElemOf_erased {u t : Ty} (he : erase u = u) (h : bagElemOf u = some t) : u = .BagType t := by
+  cases u <;> simp only [bagElemOf, reduceCtorEq] at h
+  · cases h; rfl
+  · simp only [erase] at he; exact absurd he (erase_ne_ref0 _)
 
 /-- The kinds that a datatype `s` with type parameters has at the type arguments `ts`: those of these, and
 of the bags in its values that depend on them. -/
@@ -261,8 +297,9 @@ def gapE (K : EncCfg) : Expr → Bool
   | .FunctionInvocation g tps _ => !K.callOk g tps
   | .UninterpretedCall f tps _ => !K.ucallOk f tps
   | .FiniteMap _ _ kt _ => !K.keyOk kt
-  | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .Forall ps _ => !(K.quant && (param_types ps).all K.qParamOk)
+  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _ => !K.quant
+  | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
@@ -274,7 +311,8 @@ theorem gapE_of_anyE {p : Expr → Bool} {q : Ty → Bool} {e : Expr} (h : anyE 
   cases e <;> simp_all [anyE]
 
 /-- The expressions that `gapE` leaves are no propositions. -/
-theorem propForm_of_gapE {K : EncCfg} {e : Expr} (h : gapE K e = false) : Inox.FMono.propForm e = false := by
+theorem propForm_of_gapE {K : EncCfg} (hq : K.quant = false) {e : Expr} (h : gapE K e = false) :
+    Inox.FMono.propForm e = false := by
   cases e <;> simp_all [gapE, Inox.FMono.propForm]
 
 /-- The tree of a bag, as the encoder reads the operand of an operation: its field `tree`, which
@@ -318,6 +356,22 @@ def snocs (N : Names) (K : EncCfg) (A : Ty) : Expr → List ExprPair → Expr
   | acc, [] => acc
   | acc, .ExprPair e' m' :: qs => snocs N K A (snocStep N K A acc e' m') qs
 
+/-- The components `cs` of a tuple, where those of an element type `some A` are given to `drop` at the type `A`. -/
+def dropComps (drop : Id) : List Expr → List (Option Ty) → List Expr
+  | c :: cs, T :: Ts => (match T with
+      | some A => .UninterpretedCall drop [A] [c]
+      | none => c) :: dropComps drop cs Ts
+  | cs, [] => cs
+  | [], _ :: _ => []
+
+/-- The encoding `e'` of the body `b` of a lambda that gives tuples, rebuilt with the keys of multiplicity 0 dropped
+from the bags of the components whose types of elements `Ts` has: component by component where the body is a tuple,
+and by rebuilding the tuple that the encoding gives (`rebuildTuple`) otherwise. -/
+def tupleBody (drop : Id) (Ts : List (Option Ty)) (b e' : Expr) : Expr :=
+  match b, e' with
+  | .Tuple _, .Tuple cs => .Tuple (dropComps drop cs Ts)
+  | _, _ => rebuildTuple drop Ts e'
+
 section Enc
 variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
@@ -351,6 +405,14 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
             (erase_all (subst_types sub (param_types ps)))) ctx) b
         | none => enc (append_params (zip_params (param_ids ps)
             (erase_all (subst_types sub (param_types ps)))) ctx) b
+      | some (.TupleType us) => match K.drop with
+        | some d => if dropTuple N K.dropTys (us.map K.elemTy) then
+            tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b (enc (append_params (zip_params (param_ids ps)
+              (erase_all (subst_types sub (param_types ps)))) ctx) b)
+          else enc (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b
+        | none => enc (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b
       | _ => enc (append_params (zip_params (param_ids ps)
           (erase_all (subst_types sub (param_types ps)))) ctx) b)
   | .FiniteBag [] base => .ADT N.wrap [encTy N (K.elemTy base)] [.ADT N.leaf [encTy N (K.elemTy base)] []]
@@ -377,7 +439,8 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .Assume a0 a1 => .Assume (enc ctx a0) (enc ctx a1)
   | .Variable a0 => .Variable a0
   | .Application a0 a1 => .Application (enc ctx a0) (encL ctx a1)
-  | .Forall a0 a1 => .Forall (encParams N a0) (enc ctx a1)
+  | .Forall a0 a1 => .Forall (encParams N a0) (enc (append_params (zip_params (param_ids a0)
+      (erase_all (subst_types sub (param_types a0)))) ctx) a1)
   | .UninterpretedCall a0 a1 a2 => .UninterpretedCall a0 (encTys N a1) (encL ctx a2)
   | .Error => .Error
   | .FunctionInvocation a0 a1 a2 => .FunctionInvocation a0 (encTys N a1) (encL ctx a2)
@@ -500,25 +563,42 @@ noncomputable def encLamBody (ctx : List Param) (b : Expr) : Expr :=
         .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]
       else enc N K P gt sub ctx b
     | none => enc N K P gt sub ctx b
+  | some (.TupleType us) => match K.drop with
+    | some d => if dropTuple N K.dropTys (us.map K.elemTy) then
+        tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b (enc N K P gt sub ctx b)
+      else enc N K P gt sub ctx b
+    | none => enc N K P gt sub ctx b
   | _ => enc N K P gt sub ctx b
 
 theorem enc_lambda (ctx : List Param) (ps : List Param) (b : Expr) :
     enc N K P gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps) (encLamBody N K P gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b) := by
   simp only [enc, encLamBody]
 
-/-- The encoding of a body is that of the body, or a call of the function that drops keys on it. -/
+/-- The encoding of a body is that of the body, a call of the function that drops keys on it, or the tuple that it
+gives rebuilt with the keys dropped from the bags of some components (`tupleBody`). -/
 theorem encLamBody_cases (ctx : List Param) (b : Expr) :
     encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b ∨
-      ∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
+      (∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
         K.dropTys (encTy N (K.elemTy t)) = true ∧
-        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b] := by
+        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]) ∨
+      ∃ us d, type_of P gt sub ctx b = some (.TupleType us) ∧ K.drop = some d ∧
+        dropTuple N K.dropTys (us.map K.elemTy) = true ∧
+        encLamBody N K P gt sub ctx b =
+          tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b (enc N K P gt sub ctx b) := by
   unfold encLamBody
   split
   · rename_i t ht
     split
     · rename_i d hd
       split
-      · rename_i hT; exact .inr ⟨t, d, ht, hd, (Bool.and_eq_true _ _ ▸ hT).1, rfl⟩
+      · rename_i hT; exact .inr (.inl ⟨t, d, ht, hd, (Bool.and_eq_true _ _ ▸ hT).1, rfl⟩)
+      · exact .inl rfl
+    · exact .inl rfl
+  · rename_i us ht
+    split
+    · rename_i d hd
+      split
+      · rename_i hT; exact .inr (.inr ⟨us, d, ht, hd, hT, rfl⟩)
       · exact .inl rfl
     · exact .inl rfl
   · exact .inl rfl
@@ -526,9 +606,13 @@ theorem encLamBody_cases (ctx : List Param) (b : Expr) :
 /-- `encLamBody_cases`, where the encoder drops keys only at types of elements without the datatype of the encoder. -/
 theorem encLamBody_cases_nb (ctx : List Param) (b : Expr) :
     encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b ∨
-      ∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
+      (∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
         K.dropTys (encTy N (K.elemTy t)) = true ∧ noBag N (K.elemTy t) = true ∧
-        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b] := by
+        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]) ∨
+      ∃ us d, type_of P gt sub ctx b = some (.TupleType us) ∧ K.drop = some d ∧
+        dropTuple N K.dropTys (us.map K.elemTy) = true ∧
+        encLamBody N K P gt sub ctx b =
+          tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b (enc N K P gt sub ctx b) := by
   unfold encLamBody
   split
   · rename_i t ht
@@ -537,7 +621,14 @@ theorem encLamBody_cases_nb (ctx : List Param) (b : Expr) :
       split
       · rename_i hT
         rw [Bool.and_eq_true] at hT
-        exact .inr ⟨t, d, ht, hd, hT.1, hT.2, rfl⟩
+        exact .inr (.inl ⟨t, d, ht, hd, hT.1, hT.2, rfl⟩)
+      · exact .inl rfl
+    · exact .inl rfl
+  · rename_i us ht
+    split
+    · rename_i d hd
+      split
+      · rename_i hT; exact .inr (.inr ⟨us, d, ht, hd, hT, rfl⟩)
       · exact .inl rfl
     · exact .inl rfl
   · exact .inl rfl
@@ -545,15 +636,169 @@ theorem encLamBody_cases_nb (ctx : List Param) (b : Expr) :
 /-- Without functions that drop keys, the encoding of a body is that of the expression. -/
 theorem encLamBody_of_none (hK : K.drop = none) (ctx : List Param) (b : Expr) :
     encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b := by
-  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, hd, -, -⟩
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, hd, -, -⟩ | ⟨us, d, -, hd, -, -⟩
   · exact h
   · simp [hK] at hd
+  · simp [hK] at hd
+
+theorem encL_length (ctx : List Param) : ∀ es : List Expr, (encL N K P gt sub ctx es).length = es.length
+  | [] => rfl
+  | _ :: es => by simp only [encL, List.length_cons, encL_length ctx es]
+
+/-- A rebuilt body of a lambda that gives tuples is the tuple of the encoded components, some given to the function
+that drops keys, where the body is a tuple, or the rebuilding of its encoding. -/
+theorem tupleBody_cases (ctx : List Param) (d : Id) (Ts : List (Option Ty)) (b : Expr) :
+    (∃ es, b = .Tuple es ∧
+      tupleBody d Ts b (enc N K P gt sub ctx b) = .Tuple (dropComps d (encL N K P gt sub ctx es) Ts)) ∨
+    ((∀ es, b ≠ .Tuple es) ∧ tupleBody d Ts b (enc N K P gt sub ctx b) = rebuildTuple d Ts (enc N K P gt sub ctx b)) := by
+  by_cases hb : ∃ es, b = .Tuple es
+  · obtain ⟨es, rfl⟩ := hb
+    exact .inl ⟨es, rfl, by simp only [enc, tupleBody]⟩
+  · refine .inr ⟨fun es h => hb ⟨es, h⟩, ?_⟩
+    unfold tupleBody
+    split
+    · rename_i es _ _; exact absurd ⟨es, rfl⟩ hb
+    · rfl
+
+end Enc
+
+theorem anyL_dropComps {p : Expr → Bool} {q : Ty → Bool} {d : Id}
+    (hpU : ∀ A c, p (.UninterpretedCall d [A] [c]) = false) :
+    ∀ {cs : List Expr} {Ts : List (Option Ty)}, (∀ A, some A ∈ Ts → q A = false) → anyL p q cs = false →
+    anyL p q (dropComps d cs Ts) = false
+  | [], [], _, h | [], _ :: _, _, h | _ :: _, [], _, h => by
+    exact h
+  | c :: cs, T :: Ts, hq, h => by
+    simp only [anyL, Bool.or_eq_false_iff] at h
+    simp only [dropComps, anyL, Bool.or_eq_false_iff]
+    refine ⟨?_, anyL_dropComps hpU (fun A hA => hq A (List.mem_cons_of_mem _ hA)) h.2⟩
+    cases T with
+    | none => exact h.1
+    | some A => simp [anyE, anyL, hpU, hq A List.mem_cons_self, h.1]
+
+theorem anyL_rebuildComps {p : Expr → Bool} {q : Ty → Bool} {d : Id} {e : Expr}
+    (hpU : ∀ A c, p (.UninterpretedCall d [A] [c]) = false) (hpS : ∀ t i, p (.TupleSelect t i) = false)
+    (he : anyE p q e = false) :
+    ∀ (j : Int) {Ts : List (Option Ty)}, (∀ A, some A ∈ Ts → q A = false) → anyL p q (rebuildComps d e j Ts) = false
+  | _, [], _ => rfl
+  | j, T :: Ts, hq => by
+    simp only [rebuildComps, anyL, Bool.or_eq_false_iff]
+    refine ⟨?_, anyL_rebuildComps hpU hpS he (j + 1) (fun A hA => hq A (List.mem_cons_of_mem _ hA))⟩
+    cases T with
+    | none => simp [anyE, hpS, he]
+    | some A => simp [anyE, anyL, hpU, hpS, hq A List.mem_cons_self, he]
+
+/-- `anyE` of a rebuilt body of a lambda that gives tuples is that of the encoding, where `p` takes no tuples, calls
+of the function that drops keys and selections of components, and `q` none of the types of the rebuilt components. -/
+theorem anyE_tupleBody {p : Expr → Bool} {q : Ty → Bool} {d : Id} {Ts : List (Option Ty)} {b e' : Expr}
+    (hpT : ∀ es, p (.Tuple es) = false) (hpU : ∀ A c, p (.UninterpretedCall d [A] [c]) = false)
+    (hpS : ∀ t i, p (.TupleSelect t i) = false) (hq : ∀ A, some A ∈ Ts → q A = false)
+    (he : anyE p q e' = false) : anyE p q (tupleBody d Ts b e') = false := by
+  unfold tupleBody
+  split
+  · rename_i cs
+    simp only [anyE, hpT, Bool.false_or] at he ⊢
+    exact anyL_dropComps hpU hq he
+  · simp only [rebuildTuple, anyE, hpT, Bool.false_or]
+    exact anyL_rebuildComps hpU hpS he 1 hq
+
+theorem dropComps_dropComp {drop : Id} : ∀ {cs : List Expr} {Ts : List (Option Ty)}, cs.length = Ts.length →
+    Pairs (DropComp drop) (dropComps drop cs Ts) Ts
+  | [], [], _ => .nil
+  | _ :: _, T :: _, h => .cons (by rintro A rfl; exact ⟨_, rfl⟩) (dropComps_dropComp (by simpa using h))
+
+theorem type_of_list_len {P : Program} {gt : List Inst} {sub ctx : List Param} :
+    ∀ {es : List Expr} {us : List Ty}, type_of_list P gt sub ctx es = some us → es.length = us.length
+  | [], us, h => by simp only [type_of_list, Option.some.injEq] at h; subst h; rfl
+  | e :: es, us, h => by
+    simp only [type_of_list] at h
+    split at h
+    · split at h
+      · rename_i ts hr; cases h; simp only [List.length_cons, type_of_list_len hr]
+      · cases h
+    · cases h
+
+section Enc
+variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
+
+/-- **The encoding of the body of a lambda that gives tuples whose bags the encoder rebuilds** is a tuple whose
+components at the types of elements of bags that it drops keys of are calls of the function that drops them. -/
+theorem encLamBody_tuple {ctx : List Param} {b : Expr} {us : List Ty} {d : Id}
+    (hT : type_of P gt sub ctx b = some (.TupleType us)) (hd : K.drop = some d)
+    (hdt : dropTuple N K.dropTys (us.map K.elemTy) = true) :
+    ∃ cs, encLamBody N K P gt sub ctx b = .Tuple cs ∧
+      Pairs (DropComp d) cs ((us.map K.elemTy).map (rebuildT N K.dropTys)) := by
+  have he : encLamBody N K P gt sub ctx b =
+      tupleBody d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b (enc N K P gt sub ctx b) := by
+    unfold encLamBody; simp only [hT, hd, hdt, ↓reduceIte]
+  rw [he]
+  rcases tupleBody_cases N K P gt sub ctx d ((us.map K.elemTy).map (rebuildT N K.dropTys)) b with
+    ⟨es, rfl, h⟩ | ⟨-, h⟩ <;> rw [h]
+  · refine ⟨_, rfl, dropComps_dropComp ?_⟩
+    rcases P with ⟨fs, cs, ss, is, eqv, ft⟩
+    simp only [type_of] at hT
+    cases hl : type_of_list (.Program fs cs ss is eqv ft) gt sub ctx es with
+    | none => rw [hl] at hT; cases hT
+    | some ts =>
+      rw [hl] at hT
+      simp only [map_tuple_type, Option.some.injEq, Ty.TupleType.injEq] at hT
+      subst hT
+      simp only [encL_length, List.length_map, type_of_list_len hl]
+  · exact ⟨_, rfl, rebuildComps_dropComp 1 _⟩
+
+/-- A type at which the encoder rebuilds a component of a tuple of the type `u` is the encoding of the type that it
+gives the elements of the bags of `u`. -/
+theorem rebuildT_elem {N : Names} {K : EncCfg} {u A : Ty} (h : rebuildT N K.dropTys (K.elemTy u) = some A) :
+    ∃ t, bagElemOf u = some t ∧ A = encTy N (K.elemTy t) ∧ K.dropTys (encTy N (K.elemTy t)) = true ∧
+      noBag N (K.elemTy t) = true := by
+  obtain ⟨A0, h0, rfl, hd, hn⟩ := rebuildT_some h
+  obtain ⟨t, ht, rfl⟩ := K.elemBag u A0 h0
+  exact ⟨t, ht, rfl, hd, hn⟩
+
+/-- `rebuildT_elem` at a type of the list of types of elements of a tuple. -/
+theorem rebuildTs_elem {N : Names} {K : EncCfg} {us : List Ty} {A : Ty}
+    (h : some A ∈ (us.map K.elemTy).map (rebuildT N K.dropTys)) :
+    ∃ u ∈ us, ∃ t, bagElemOf u = some t ∧ A = encTy N (K.elemTy t) ∧ K.dropTys (encTy N (K.elemTy t)) = true ∧
+      noBag N (K.elemTy t) = true := by
+  simp only [List.map_map, List.mem_map, Function.comp] at h
+  obtain ⟨u, hu, h⟩ := h
+  exact ⟨u, hu, rebuildT_elem h⟩
+
+/-- A tuple whose bags the encoder rebuilds has a component of a type of bags, possibly refined. -/
+theorem dropTuple_bag {N : Names} {K : EncCfg} {us : List Ty} (h : dropTuple N K.dropTys (us.map K.elemTy) = true) :
+    ∃ u ∈ us, ∃ t, bagElemOf u = some t := by
+  simp only [dropTuple, Bool.and_eq_true, List.any_eq_true, List.mem_map] at h
+  obtain ⟨⟨_, ⟨u, hu, rfl⟩, hs⟩, -⟩ := h
+  obtain ⟨A, hA⟩ := Option.isSome_iff_exists.1 hs
+  obtain ⟨t, ht, -⟩ := rebuildT_elem hA
+  exact ⟨u, hu, t, ht⟩
+
+/-- The list of the types at which the encoder rebuilds the components of a tuple isn't empty. -/
+theorem rebuildTs_ne {N : Names} {D : Ty → Bool} {ts : List Ty} (h : dropTuple N D ts = true) :
+    ts.map (rebuildT N D) ≠ [] := by
+  intro he
+  simp only [List.map_eq_nil_iff] at he
+  subst he
+  simp [dropTuple] at h
 
 /-- The elements of the operand `b` of an operation on bags pass `K.elemOk`. -/
 noncomputable def bagOkAt (ctx : List Param) (b : Expr) : Bool :=
   match type_of P gt sub ctx b with
   | some (.BagType t) => K.elemOk t
   | _ => true
+
+/-- An operand of a proposition has a truth that the encoding keeps: it is a Boolean, or a proposition by its
+form (`Inox.FMono.propForm`), as `TruthKind` asks with `cl = true`. -/
+noncomputable def truthOk (ctx : List Param) (a : Expr) : Bool :=
+  match type_of P gt sub ctx a with
+  | some .BooleanType => true
+  | some .PropType => Inox.FMono.propForm a
+  | _ => false
+
+/-- `truthOk` of each operand. -/
+noncomputable def truthsOk (ctx : List Param) : List Expr → Bool
+  | [] => true
+  | a :: es => truthOk P gt sub ctx a && truthsOk ctx es
 
 mutual
 /-- Whether the elements of the bags that the expression builds or reads, in the context `ctx`,
@@ -575,7 +820,9 @@ noncomputable def bagsOk (ctx : List Param) : Expr → Bool
   | .Assume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .Variable _ => true
   | .Application a0 a1 => bagsOk ctx a0 && bagsOkL ctx a1
-  | .Forall _ a1 => bagsOk ctx a1
+  | .Forall ps a1 => truthOk P gt sub (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types sub (param_types ps)))) ctx) a1 && bagsOk (append_params (zip_params (param_ids ps)
+      (erase_all (subst_types sub (param_types ps)))) ctx) a1
   | .UninterpretedCall _ _ a2 => bagsOkL ctx a2
   | .Error => true
   | .FunctionInvocation _ _ a2 => bagsOkL ctx a2
@@ -668,12 +915,13 @@ noncomputable def bagsOk (ctx : List Param) : Expr → Bool
   | .MapApply a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .MapUpdated a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
   | .MapMerge a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
-  | .PropAnd a0 => bagsOkL ctx a0
-  | .PropOr a0 => bagsOkL ctx a0
-  | .PropImplies a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
-  | .PropNot a0 => bagsOk ctx a0
-  | .PropEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
-  | .PropIf a0 a1 a2 => bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
+  | .PropAnd a0 => truthsOk P gt sub ctx a0 && bagsOkL ctx a0
+  | .PropOr a0 => truthsOk P gt sub ctx a0 && bagsOkL ctx a0
+  | .PropImplies a0 a1 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && bagsOk ctx a0 && bagsOk ctx a1
+  | .PropNot a0 => truthOk P gt sub ctx a0 && bagsOk ctx a0
+  | .PropEquals a0 a1 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && bagsOk ctx a0 && bagsOk ctx a1
+  | .PropIf a0 a1 a2 => truthOk P gt sub ctx a0 && truthOk P gt sub ctx a1 && truthOk P gt sub ctx a2 &&
+      bagsOk ctx a0 && bagsOk ctx a1 && bagsOk ctx a2
   | .PropAssume a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .ExtEquals a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
   | .ExtElementOfSet a0 a1 => bagsOk ctx a0 && bagsOk ctx a1
@@ -769,18 +1017,94 @@ theorem fv_bagElemTy (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ct
   · exact hK _ _
   · rfl
 
+theorem fv_dropComps_of {x d : Id} : ∀ {cs : List Expr} {Ts : List (Option Ty)},
+    occurs_free_exprs x cs = true → occurs_free_exprs x (dropComps d cs Ts) = true
+  | [], _, h => by simp [occurs_free_exprs] at h
+  | _ :: _, [], h => h
+  | c :: cs, T :: Ts, h => by
+    simp only [occurs_free_exprs, Bool.or_eq_true] at h
+    simp only [dropComps, occurs_free_exprs, Bool.or_eq_true]
+    rcases h with h | h
+    · refine .inl ?_
+      cases T <;> simp [occurs_free, occurs_free_exprs, h]
+    · exact .inr (fv_dropComps_of h)
+
+theorem fv_dropComps {x d : Id} : ∀ {cs : List Expr} {Ts : List (Option Ty)},
+    (∀ A, some A ∈ Ts → occurs_free_type x A = false) →
+    occurs_free_exprs x (dropComps d cs Ts) = occurs_free_exprs x cs
+  | [], [], _ | [], _ :: _, _ | _ :: _, [], _ => rfl
+  | c :: cs, T :: Ts, h => by
+    have ih := fv_dropComps (cs := cs) (d := d) fun A hA => h A (List.mem_cons_of_mem _ hA)
+    cases T with
+    | none => simp only [dropComps, occurs_free_exprs, ih]
+    | some A => simp [dropComps, occurs_free_exprs, occurs_free, occurs_free_types, h A List.mem_cons_self, ih]
+
+theorem fv_rebuildComps_of {x d : Id} {e : Expr} (h : occurs_free x e = true) :
+    ∀ (j : Int) {Ts : List (Option Ty)}, Ts ≠ [] → occurs_free_exprs x (rebuildComps d e j Ts) = true
+  | _, [], hT => absurd rfl hT
+  | j, T :: Ts, _ => by
+    cases T <;> simp [rebuildComps, occurs_free_exprs, occurs_free, h]
+
+theorem fv_rebuildComps {x d : Id} {e : Expr} : ∀ (j : Int) {Ts : List (Option Ty)},
+    (∀ A, some A ∈ Ts → occurs_free_type x A = false) → Ts ≠ [] →
+    occurs_free_exprs x (rebuildComps d e j Ts) = occurs_free x e
+  | _, [], _, hT => absurd rfl hT
+  | j, T :: Ts, h, _ => by
+    have ih : occurs_free_exprs x (rebuildComps d e (j + 1) Ts) = true → occurs_free x e = true := by
+      cases Ts with
+      | nil => simp [rebuildComps, occurs_free_exprs]
+      | cons T' Ts =>
+        rw [fv_rebuildComps (j + 1) (fun A hA => h A (List.mem_cons_of_mem _ hA)) (List.cons_ne_nil _ _)]; exact id
+    have fin : ∀ c, occurs_free x c = occurs_free x e →
+        (occurs_free x c || occurs_free_exprs x (rebuildComps d e (j + 1) Ts)) = occurs_free x e := by
+      intro c hc
+      rw [hc]
+      cases ha : occurs_free x e
+      · simp only [Bool.false_or]; exact Bool.eq_false_iff.2 fun hr => absurd (ih hr) (by simp [ha])
+      · simp
+    cases T with
+    | none => exact fin _ (by simp [occurs_free])
+    | some A => exact fin _ (by simp [occurs_free, occurs_free_types, occurs_free_exprs, h A List.mem_cons_self])
+
+variable {N K P gt sub} in
+/-- The variables free in a rebuilt body are those free in its encoding, where the types of the rebuilt components
+mention none. -/
+theorem fv_tupleBody {ctx : List Param} {x d : Id} {Ts : List (Option Ty)} (b : Expr)
+    (hT : ∀ A, some A ∈ Ts → occurs_free_type x A = false) (hne : Ts ≠ []) :
+    occurs_free x (tupleBody d Ts b (enc N K P gt sub ctx b)) = occurs_free x (enc N K P gt sub ctx b) := by
+  rcases tupleBody_cases N K P gt sub ctx d Ts b with ⟨es, rfl, h⟩ | ⟨-, h⟩ <;> rw [h]
+  · simp only [occurs_free, enc, fv_dropComps hT]
+  · simp only [rebuildTuple, occurs_free, fv_rebuildComps 1 hT hne]
+
+variable {N K P gt sub} in
+theorem fv_tupleBody_of {ctx : List Param} {x d : Id} {Ts : List (Option Ty)} (b : Expr) (hne : Ts ≠ [])
+    (h : occurs_free x (enc N K P gt sub ctx b) = true) :
+    occurs_free x (tupleBody d Ts b (enc N K P gt sub ctx b)) = true := by
+  rcases tupleBody_cases N K P gt sub ctx d Ts b with ⟨es, rfl, e⟩ | ⟨-, e⟩ <;> rw [e]
+  · simp only [occurs_free, enc] at h ⊢; exact fv_dropComps_of h
+  · simp only [rebuildTuple, occurs_free]; exact fv_rebuildComps_of h 1 hne
+
+/-- The types at which the encoder rebuilds components mention no variables, where those of the elements don't. -/
+theorem fv_rebuildTs (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) {us : List Ty} (x : Id) :
+    ∀ A, some A ∈ (us.map K.elemTy).map (rebuildT N K.dropTys) → occurs_free_type x A = false := by
+  intro A hA
+  obtain ⟨u, -, t, -, rfl, -⟩ := rebuildTs_elem hA
+  rw [fvT_enc]; exact hK x t
+
 /-- The variables free in the encoding of a body are those free in the encoding of the expression. -/
 theorem fv_encLamBody (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ctx : List Param) (b : Expr)
     (x : Id) : occurs_free x (encLamBody N K P gt sub ctx b) = occurs_free x (enc N K P gt sub ctx b) := by
-  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, -, -, h⟩ <;> rw [h]
-  simp [occurs_free, occurs_free_types, occurs_free_exprs, fvT_enc, hK]
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, -, -, h⟩ | ⟨us, d, -, -, hdt, h⟩ <;> rw [h]
+  · simp [occurs_free, occurs_free_types, occurs_free_exprs, fvT_enc, hK]
+  · exact fv_tupleBody b (fv_rebuildTs N K hK x) (rebuildTs_ne hdt)
 
 /-- The variables free in the encoding of the expression are free in the encoding of the body. -/
 theorem fv_encLamBody_of (ctx : List Param) (b : Expr) (x : Id)
     (h : occurs_free x (enc N K P gt sub ctx b) = true) : occurs_free x (encLamBody N K P gt sub ctx b) = true := by
-  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ | ⟨us, d, -, -, hdt, e⟩ <;> rw [e]
   · exact h
   · simp [occurs_free, occurs_free_exprs, h]
+  · exact fv_tupleBody_of b (rebuildTs_ne hdt) h
 
 variable {N K P gt sub} in
 mutual
@@ -846,7 +1170,9 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
   | .Assume a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
   | .Variable _, ctx, x => by fv_tac
   | .Application a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_encL hK a1 ctx x; fv_tac
-  | .Forall a0 a1, ctx, x => by have h1 := fv_enc hK a1 ctx x; fv_tac
+  | .Forall a0 a1, ctx, x => by
+    have h1 := fv_enc hK a1 (append_params (zip_params (param_ids a0) (erase_all (subst_types sub (param_types a0)))) ctx) x
+    fv_tac
   | .UninterpretedCall _ a1 a2, ctx, x => by have h2 := fv_encL hK a2 ctx x; fv_tac
   | .Error, ctx, x => by fv_tac
   | .FunctionInvocation _ a1 a2, ctx, x => by have h2 := fv_encL hK a2 ctx x; fv_tac
@@ -1223,6 +1549,20 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   type of the elements of their bags. -/
   dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → noBag N (K.elemTy t) = true →
     Te (K.bag (erase t)) (K.elemTy t)
+  /-- The types of the parameters of quantifiers that the encoder takes are types of parameters of quantifiers of the
+  signature (`ParamKind`), at the kinds of their erasures. -/
+  quant : ∀ t, K.qParamOk t = true → ParamKind S N Te t (encTy N t) (kindOf K (erase (subst_type sub t)))
+
+/-- An operand that `truthOk` accepts has a type, and a truth that its encoding keeps, as `TruthKind` asks of the
+operands of propositions with `cl = true`. -/
+theorem truthOk_spec {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param} {a : Expr}
+    (h : truthOk P gt sub ctx a = true) :
+    ∃ U, type_of P gt sub ctx a = some U ∧ TruthKind (kindOf K U) a false true := by
+  unfold truthOk at h
+  split at h
+  · next hU => exact ⟨_, hU, .inl rfl⟩
+  · next hU => exact ⟨_, hU, .inr (.inl h)⟩
+  · cases h
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

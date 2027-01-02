@@ -33,32 +33,21 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
-/-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
-query, where the conditions of `Inox.TypedTerms.build` don't hold. -/
-def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
-  altsClauses c (buildStep c (build c 12)) ks
+/-- How many selections deep the terms whose typings are concluded from the constructors of their values may be:
+those below them are concluded from the typing symbols of their types only. -/
+def topDepth : Nat := 64
 
-/-- Types that are the same up to the names of the variables they bind have the same values where the
-variables that they mention have the same. -/
-theorem has_type_tyAlphaV [FunTyping] {O : Oracle} {P PW : Program} (hTW : O.TypingWF PW) {T U : Ty}
-    (h : tyAlphaV T U = true) {bs bs' : List Binding}
-    (hag : ∀ z ∈ fvT U, lookup_var bs z = lookup_var bs' z) (v : Value) :
-    O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] bs') v U := by
-  unfold tyAlphaV at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · cases Inox.Lowered.tyEq_eq _ _ _ h
-    exact has_type_agree hTW hag
-  split at h
-  swap
-  · cases h
-  next qs hpq =>
-  have hd : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x U = true := fun x y hm => by
-    simpa using List.all_eq_true.mp h _ hm
-  exact hTW.respecting _ _ (.inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], _, bs', [], rfl, rfl, qs,
-    (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq,
-    Inox.Local.rel_agree (fun x y hm => (hd x y hm).1)
-      (pe := fun z => occurs_free_type z U = true) (fun x y hm => (hd x y hm).2)
-      fun z hz => hag z (fvT_sound U hz)⟩)))
+/-- The conditions under which a term may not hold a value of the type of a typing symbol of the query: those of
+`Inox.TypedTerms.build`, with the negations of the predicates that apply function values (`partWays`). -/
+def typAlts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) : Alts :=
+  let ext := partWays c R.total (linkKindTo R r L) []
+  let alts := buildX c ext 12
+  fun full tenv ctx z k T A => ext alts full tenv ctx z k T A ++ buildStepAt c alts topDepth full tenv ctx z k T A
+
+/-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
+query, where the conditions of `typAlts` don't hold. -/
+def typsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
+  altsClauses c (typAlts R r L c) ks
 
 /-- The calls of the typing symbol `g` of the type `T` and of the kind `k`, a function of `S`, on the terms of
 those variables of `vs` that are of `T`, up to the names of the variables that it binds, and of a kind that
@@ -217,12 +206,12 @@ of those that mention no variable (`typsX`) and of those that mention variables 
 (`depTys`), and those of the types of the variables (`varSyms`, and `typFnVars` for the typing
 functions of the link). -/
 def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
-  typsX c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
-    symClauses c (buildStep c (build c 12)) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
+  typsX R r L c ks ++ (((depTys R r L).flatMap fun (g, k, T, ctx) =>
+    symClauses c (typAlts R r L c) ks g k T ctx) ++ (varSyms R r L ++ typFnVars R r L))
 
 /-- The clauses of `typsXD` hold in the models that agree with the evaluation, where the graph interprets
 the typing symbols by `typingGS` and the terms `Y` hold values of their types. -/
-theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Unfolds] [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] [PerLink O R L]
     (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
@@ -241,23 +230,37 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (h
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {Y : List (List SmtTerm × TRef)} (hY : GHold (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M Y)
+    {A : List AppTerm} (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A)
     (ks : List SmtTerm) :
-    ∀ c ∈ typsXD R r L (knownBuild R r L V Y) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    ∀ c ∈ typsXD R r L (appBuild R r L V Y A) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have hAp := linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
-  have hbl : Inox.TypedTerms.BoolsOk (dataOf r) O R.program (knownBuild R r L V Y).names
+  have hbl : Inox.TypedTerms.BoolsOk (dataOf r) O R.program (appBuild R r L V Y A).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-      (knownBuild R r L V Y).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
+      (appBuild R r L V Y A).bools := fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   have hkey := linkBuild_key (r := r) (V := V) (C := codesT O R.program (linkCd O R.program)) hO hTW codesT_plain hL.typed.inj.1
-  have halts := buildStep_ok (c := knownBuild R r L V Y) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
-    (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
-    (build_ok hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG
-      fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts (hM.1 1) hY 12)
+  have hext : ∀ rec, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M rec → RecOk (dataOf r) O R.program (L.sig R).cmap
+        (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
+        (partWays (appBuild R r L V Y A) R.total (linkKindTo R r L) [] rec) := fun rec hrec =>
+    partWays_ok (c := appBuild R r L V Y A) hO hTW (fkOf_ok false _) hpr hbl hAp
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩)
+      (linkKindTo_ok (r := r) codesT_plain hO hTW) (fun _ h => absurd h List.not_mem_nil) hrec
+  have hrec := buildX_ok (c := appBuild R r L V Y A) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
+    (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le (linkBuild_fnSym (r := r) (V := V) hO hTW) hL.consts
+    (hM.1 1) hY _ hext 12
+  have hstep := buildStep_ok (c := appBuild R r L V Y A) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hbl
+    (cmpTy_ok hO hTW) hkey hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1) hrec (lim := topDepth)
+  have halts : RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (typAlts R r L (appBuild R r L V Y A)) :=
+    fun _ _ _ _ _ _ _ _ _ hc hz hG => (List.mem_append.mp hG).elim (hext _ hrec _ _ _ _ _ _ _ _ _ hc hz)
+      (hstep _ _ _ _ _ _ _ _ _ hc hz)
   intro t ht
   rcases List.mem_append.mp ht with ht | ht
-  · exact altsClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY hG
+  · exact altsClauses_sound (c := appBuild R r L V Y A) hty hw hvals halts hY hG
       (fun _ h => fnCodes_none h) (fun _ _ _ _ _ hf h => ⟨mng_ty hf h, rfl⟩) (hM.1 1) ks t ht
   rcases List.mem_append.mp ht with ht | ht
   swap
@@ -286,7 +289,7 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} [G.Reads] {O : Oracle} (h
   -- the types that mention variables of the input, which the graph reads at their values
   obtain ⟨⟨g, k, T, ctx⟩, hm, ht⟩ := List.mem_flatMap.mp ht
   obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hm
-  exact symClauses_sound (c := knownBuild R r L V Y) hty hw hvals halts hY
+  exact symClauses_sound (c := appBuild R r L V Y A) hty hw hvals halts hY
     (CF := L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) hGg hb hE
     (fun _ h => fnCodes_none h) (fun _ h => by cases h) (hM.1 1) ks t ht
 

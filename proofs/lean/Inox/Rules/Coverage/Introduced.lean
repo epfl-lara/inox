@@ -2065,11 +2065,11 @@ theorem falseSyms_bool {facts : List Term} : ∀ c ∈ falseSyms facts,
   unfold falseSyms at h
   exact of_decide_eq_true (List.mem_filter.mp h).2
 
-theorem unreachedSyms_bool {fresh : List Step} {facts : List Term} :
-    ∀ c ∈ unreachedSyms fresh facts, __smtx_typeof (__eo_to_smt c) = SmtType.Bool := by
+theorem unreachedSyms_bool {fresh : List Step} {facts same : List Term} :
+    ∀ c ∈ unreachedSyms fresh facts same, __smtx_typeof (__eo_to_smt c) = SmtType.Bool := by
   have key : ∀ (n : Nat) (seen todo : List Term),
       (∀ c ∈ seen, __smtx_typeof (__eo_to_smt c) = SmtType.Bool) →
-      ∀ c ∈ unreachedSyms.go fresh n seen todo, __smtx_typeof (__eo_to_smt c) = SmtType.Bool := by
+      ∀ c ∈ unreachedSyms.go fresh (samePairs same) n seen todo, __smtx_typeof (__eo_to_smt c) = SmtType.Bool := by
     intro n
     induction n with
     | zero => exact fun _ _ h => h
@@ -2103,8 +2103,13 @@ theorem falseElses_bool {fresh : List Step} {facts : List Term} :
 
 theorem sameSyms_bool {facts : List Term} : ∀ c ∈ sameSyms facts,
     __smtx_typeof (__eo_to_smt c) = SmtType.Bool := fun c h => by
-  unfold sameSyms at h
-  exact of_decide_eq_true (List.mem_filter.mp h).2
+  obtain ⟨⟨a, b⟩, hp, h⟩ := List.mem_flatMap.mp h
+  have hp := (List.mem_filter.mp hp).2
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl
+  · exact hp.1
+  · exact hp.2
 
 /-! ## All of them -/
 

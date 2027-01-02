@@ -1833,7 +1833,7 @@ def deepSymRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValS
     (known : List TRef) (A : List AppTerm) : List (List SmtTerm × TRef) :=
   let ways := argWays (appBuild R r L V Y A) R.total (linkKindTo R r L) known [] []
   deepRefs R r L V ways (symCalls r) ++ builtRefs R r L V ways (symCalls r) ++
-    symFnRefs R r L V ways (symCalls r) ++ (freeRefs R r L (symCalls r)).map (([], ·))
+    symFnRefs R r L V ways (symCalls r) ++ (guardRefs R r L ++ (freeRefs R r L (symCalls r)).map (([], ·)))
 
 /-- The typing symbols of the types that mention variables of the input (`Link.tysD`), and none of the
 parameters of dependent tuples, with the variables and their terms. -/
@@ -1895,14 +1895,23 @@ def openRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
     if ((ctxOver vs (fvT c.T)).isNone || !tyEq 100 (erase c.T) c.T) && isFnTy c.T && (!R.total || totalFnTy R.detTy c.T) then
       some ⟨[], [], c.t, c.k, erase c.T, c.A⟩ else none
 
-/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, whose arguments have
-other such constants, with the definitions of these in their places. -/
+/-- The definitions `defs` of constants as data, other than Booleans: as constructions, fields or conditionals. -/
+def dataConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  defs.filter fun d => (match d.1 with
+    | .UConst _ .Bool => false
+    | _ => true) && match smtHead d.2 with
+    | .DtCons _ _ _ | .DtSel _ _ _ _ | .ite _ _ _ => true
+    | _ => false
+
+/-- The definitions `defs` of constants as integers by calls or by constants, such as those of the codes of lambdas, and
+those as data (`dataConsts`), such as of a bag that a lambda captures, with the definitions of the constants in them in
+their places, where there are any. -/
 def nestedConsts (defs : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  let ds := defs.filter fun d => (match d.1 with
+  let ds := (defs.filter fun d => (match d.1 with
     | .UConst _ .Int => true
     | _ => false) && (match smtHead d.2 with
     | .UConst _ _ => true
-    | _ => false)
+    | _ => false)) ++ dataConsts defs
   let σ := Inox.Rules.bindsOf ds
   ds.filterMap fun d => let t := Inox.Rules.normT σ 8 d.2; if t = d.2 then none else some (d.1, t)
 
@@ -1916,7 +1925,8 @@ theorem nestedConsts_ok {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (h : D
   split at hp
   · cases hp
   cases hp
-  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd => h d (List.mem_filter.mp hd).1
+  have hds : ∀ d ∈ ds, __smtx_model_eval M d.1 = __smtx_model_eval M d.2 := fun d hd =>
+    (List.mem_append.mp hd).elim (fun hd => h d (List.mem_filter.mp hd).1) fun hd => h d (List.mem_filter.mp hd).1
   refine (hds d hd).trans (Inox.Rules.eval_normT (fun e he => ?_) 8 d.2).symm
   obtain ⟨d', hd', he⟩ := List.mem_filterMap.mp he
   split at he
@@ -2151,6 +2161,38 @@ def typedAppsXOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
 def symTypings (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
   leafClauses (typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R)) gs
 
+/-- The types of the typing symbols of the link that all values of a sort are of (`freeTy`), with the sort and the
+kind of their values. -/
+def sortTypings (R : InputRead) (r : TermSteps) (L : Link) : List (Ty × Ty × LK) :=
+  (L.tys.map (·.2.2)).filterMap fun T => (freeTy R r L T).map (T, ·)
+
+/-- The calls of the typing symbols of the types `Ts` on the terms `zs`, such as the bound variables of a
+quantifier, and on their fields, of the sorts that all values of are of these types (`sortTypings`). -/
+def boundTypings (R : InputRead) (r : TermSteps) (L : Link) (Ts : List (Ty × Ty × LK)) (zs : List SmtTerm) :
+    List SmtTerm :=
+  (zs.flatMap (fieldParts 8)).flatMap fun z => Ts.flatMap fun (T, T', k) => (freeRef (dataOf r) z T T' k).toList.flatMap
+    (typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R))
+
+/-- What the calls of the typing symbols `Ts` and `Tv` of `guardTys` on the terms `zs`, such as the bound variables of a
+quantifier, say of their parts (`steps`): each implies those of the typing symbols of the types of the parts. Those of `Tv`
+are of sorts with reals inside, where the terms have the values of ones of their types. -/
+def boundGuards (R : InputRead) (r : TermSteps) (L : Link) (Ts Tv : List (Sig × Ty × Ty × LK))
+    (zs : List (SmtTerm × Ty)) : List SmtTerm :=
+  if Ts.isEmpty && Tv.isEmpty then [] else
+  let D := dataOf r
+  let us := zs.map Prod.fst
+  let front := guardRefsAt D Ts us ++ guardRefsV D Tv zs
+  if front.isEmpty then [] else
+  let sc := Inox.TypedTerms.scanOf [] (us.flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)
+  leafClauses (typingLeaf D (sigsR r) L.tys (L.fnKindOk R))
+    ((close (steps D R.ctors R.sorts (L.sig R).cmap sc) 8 front front).filter fun g => !us.contains g.2.z)
+
+theorem boundGuards_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    boundGuards { R with interps := is } r L = boundGuards R r L := by
+  funext Ts Tv zs
+  simp only [boundGuards, sig_interps]
+  rfl
+
 theorem symTypings_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (gs : List (List SmtTerm × TRef)) :
     symTypings { R with interps := is } r L gs = symTypings R r L gs := rfl
@@ -2204,7 +2246,7 @@ theorem deepSymRefs_interps [ByResults] (known : List TRef) (A : List AppTerm) :
     deepSymRefs { R with interps := is } r L V Y known A = deepSymRefs R r L V Y known A := by
   unfold deepSymRefs
   simp only [linkKindTo_interps, appBuild_interps, deepRefs_interps, builtRefs_interps,
-    symFnRefs_interps, freeRefs_interps]
+    symFnRefs_interps, freeRefs_interps, guardRefs_interps]
 
 theorem depTys_interps : depTys { R with interps := is } r L = depTys R r L := rfl
 
@@ -2414,7 +2456,9 @@ theorem deepSymRefs_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O
   intro Gs t ht
   rcases List.mem_append.mp ht with ht | ht
   swap
-  · obtain ⟨t', ht', he⟩ := List.mem_map.mp ht
+  · rcases List.mem_append.mp ht with ht | ht
+    · exact guardRefs_ok hO hTW hty hD hFo hL hw hG (hM.1 1) _ _ ht
+    obtain ⟨t', ht', he⟩ := List.mem_map.mp ht
     cases he
     exact .inr (freeRefs_ok hO hTW hty hD hFo hL hw _ _ ht')
   rcases List.mem_append.mp ht with ht | ht
@@ -2893,6 +2937,52 @@ theorem symTypings_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (
     ∀ c ∈ symTypings R r L gs, __smtx_model_eval M c = SmtValue.Boolean true :=
   leafClauses_sound hty hw (typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
     (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) (hM.1 1)) hgs
+
+/-- The clauses of `boundTypings` hold in every model that the calls agree with, whatever the values of the terms. -/
+theorem boundTypings_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    (hty : LogosTyping) (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G)
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {P : Program} {M : SmtModel} (hw : model_wf M) (hM : CallsOk G O P (dataOf r) (sigsR r) 1 M) (zs : List SmtTerm) :
+    ∀ c ∈ boundTypings R r L (sortTypings R r L) zs, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨z, -, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨⟨T, T', k⟩, hT, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨T0, -, hT0⟩ := List.mem_filterMap.mp hT
+  obtain ⟨⟨T1, k1⟩, hf, he⟩ := Option.map_eq_some_iff.mp hT0
+  cases he
+  obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp hc
+  exact typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
+    (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) hM t
+    (freeRef_ok hO hTW hty hD hFo hL hw hf (Option.mem_toList.mp ht)) c hc
+
+/-- The clauses of `boundGuards` hold in every model that the calls agree with, where the terms have the
+values of ones of their types. -/
+theorem boundGuards_hold [ByResults] (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    (hty : LogosTyping) (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r)) (hL : LinkTruth O R r L G)
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {P : Program} {M : SmtModel} (hw : model_wf M) (hM : CallsOk G O P (dataOf r) (sigsR r) 1 M)
+    {zs : List (SmtTerm × Ty)} (hz : ∀ z ∈ zs, AtTy (dataOf r) M z.1 z.2) :
+    ∀ c ∈ boundGuards R r L (guardTys R r L false) (guardTys R r L true) zs, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold boundGuards at hc
+  split at hc
+  · cases hc
+  dsimp only at hc
+  split at hc
+  · cases hc
+  have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (guardRefsAt (dataOf r) (guardTys R r L false) (zs.map Prod.fst) ++
+        guardRefsV (dataOf r) (guardTys R r L true) zs) := fun G t h => (List.mem_append.mp h).elim
+    (guardRefsAt_ok hO hTW hty hD hFo hL hw hG hM _ G t) (guardRefsV_ok hO hTW hD hFo hL hG hM hz G t)
+  have hs := close_sound (fun t ht => steps_sound hO hTW hD codesT_plain.repTyped hL.typed.inj.1 hty hw
+    (constDefs_ok (Cs := []) hty hw (fun _ h => by cases h)) (fun _ h => absurd h List.not_mem_nil)
+    (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R)
+    (K := (L.sig R).cmap) (sc := Inox.TypedTerms.scanOf [] ((zs.map Prod.fst).flatMap (fieldParts 8)) [] ((L.plainSorts R).contains ·)) ht) 8 _ _ h0 h0
+  exact leafClauses_sound hty hw (typingLeaf_ok (S := sigsR r) (CT := linkCT O (linkCd O R.program) R L) hTW
+    (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGB_of hv⟩) hM)
+    (fun G t h => hs G t (List.mem_of_mem_filter h)) c hc
 
 /-- The clauses of `typedAppsX` hold in the models of the base clauses and definitions of the script
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the

@@ -665,7 +665,7 @@ def tag_checks():
     return [
         (tag.strip(), chk, snd)
         for tag, chk, snd in re.findall(
-            r"\{\s*tag\s*:=\s*(.*?),\s*check\s*:=\s*(\w+),\s*sound\s*:=\s*(\w+)\s*\}",
+            r"\{\s*tag\s*:=\s*(.*?),\s*check\s*:=\s*(\w+),\s*sound\s*:=\s*(\w+)[^}]*\}",
             m.group(1),
             re.S,
         )

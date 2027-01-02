@@ -2,6 +2,7 @@
 module
 
 public import Inox.Semantics
+public import Inox.Joined.BoolRes
 import all Inox.Semantics
 
 @[expose] public section
@@ -193,11 +194,13 @@ def nonRep (cs : List Constructor) (ss : List ADTSort) (s : Id) : Bool :=
     | .Constructor _ srt [.Param s' _] => s' == s && ss.any fun | .Sort n _ _ eq => n == srt && eq.isSome
     | _ => false
 
-/-- The invariant of the sort of the constructor `c`, if it has one, is of `B`. -/
-def invIn (cs : List Constructor) (ss : List ADTSort) (B : List Id) (c : Id) : Bool :=
+/-- The invariant of the sort of the constructor `c`, if it has one, is of `B` and gives Booleans
+(`boolInv`), through functions of `B`: building a value then asks nothing of the assumptions of
+propositions. -/
+def invIn (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (B : List Id) (c : Id) : Bool :=
   match lookup_ctor cs c with
   | .Ok (.Constructor _ s _) => match lookup_sort ss s with
-    | .Ok (.Sort _ _ (some i) _) => B.contains i
+    | .Ok (.Sort _ _ (some i) _) => B.contains i && boolInv fs i && (boolSet fs i).all B.contains
     | _ => true
   | _ => true
 
@@ -205,7 +208,7 @@ def invIn (cs : List Constructor) (ss : List ADTSort) (B : List Id) (c : Id) : B
 bodies are held, with the functions that remain. Those that read a member of a class are left out,
 with their callers (`readsQuot`), as are those that construct values of a sort whose invariant isn't held. -/
 def heldSet (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  heldIter (fun B s => nonRep cs ss s && invIn cs ss B s) fs (fs.length + 1) ((fs.filter (!readsQuot ss ·)).map fun | .FunDef f _ _ _ _ _ => f)
+  heldIter (fun B s => nonRep cs ss s && invIn fs cs ss B s) fs (fs.length + 1) ((fs.filter (!readsQuot ss ·)).map fun | .FunDef f _ _ _ _ _ => f)
 
 /-- The invariants of the sorts `ss`. -/
 def invNames (ss : List ADTSort) : List Id :=
@@ -214,7 +217,7 @@ def invNames (ss : List ADTSort) : List Id :=
 /-- The fields that held expressions may select, those that are no representations of quotients, and the
 constructors with which they may construct values, of sorts whose invariants, if any, are held. -/
 def heldIds (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s : Id) : Bool :=
-  nonRep cs ss s && invIn cs ss (heldSet fs cs ss) s
+  nonRep cs ss s && invIn fs cs ss (heldSet fs cs ss) s
 
 /-- The functions of `heldSet` have held bodies. An invariant need not be one of them: where it reads the
 representation of a quotient, what the solver assumes of the quotients says what it reads
@@ -227,11 +230,12 @@ def invsHeldB (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : B
   (invNames ss).all (heldSet fs cs ss).contains
 
 /-- The invariants of the sorts of the constructors of `Q` are of `B`. -/
-def CtorsHeld (Q : Id → Bool) (B : List Id) (cs : List Constructor) (ss : List ADTSort) : Prop :=
-  ∀ c, Q c = true → invIn cs ss B c = true
+def CtorsHeld (Q : Id → Bool) (B : List Id) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) :
+    Prop :=
+  ∀ c, Q c = true → invIn fs cs ss B c = true
 
 theorem heldIds_ctors {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} :
-    CtorsHeld (heldIds fs cs ss) (heldSet fs cs ss) cs ss := fun _ h => (Bool.and_eq_true_iff.mp h).2
+    CtorsHeld (heldIds fs cs ss) (heldSet fs cs ss) fs cs ss := fun _ h => (Bool.and_eq_true_iff.mp h).2
 
 theorem heldIds_nonRep {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {s : Id}
     (h : heldIds fs cs ss s = true) : nonRep cs ss s = true := (Bool.and_eq_true_iff.mp h).1

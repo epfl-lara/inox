@@ -787,12 +787,14 @@ theorem map_entries {u : Bool} {kk kv : Kind} : ∀ {ks ks' vs vs' : List Expr} 
     rw [List.replicate_succ] at hks hvs
     cases hks with
     | primOp hp _ _ => cases hp
+    | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
     | tupleCons hk hr =>
     cases vs with
     | nil => have := (tuple_len hvs).1; simp at this
     | cons v vs =>
     cases hvs with
     | primOp hp _ _ => cases hp
+    | rebuild _ _ _ _ hl _ _ => exact absurd rfl (hl _)
     | tupleCons hv hvr =>
     obtain ⟨ihk, ihks⟩ := hek
     obtain ⟨ihv, ihvs⟩ := hev

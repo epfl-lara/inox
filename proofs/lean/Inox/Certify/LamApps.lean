@@ -1055,7 +1055,7 @@ def putDefCalls (tups : List native_String) (ds : List (SmtTerm × SmtTerm)) (J 
     let us := smtArgs q.2
     let ds := (us.flatMap (defsIn tups ds 1000)).dedup
     if ds.isEmpty then none else
-      some (ds.foldr (fun d g => .and (.eq d.1 d.2) g) q.1,
+      some (ds.foldr defGuard q.1,
         spine (smtHead q.2) (us.map fun u => ds.foldl (fun u _ => putDefs ds u) u))
 
 /-- The conditions of the calls `J` under which evaluation goes through all of the terms `ts`: one for each, which is the
@@ -1069,13 +1069,13 @@ def callGuards (J : List (SmtTerm × SmtTerm)) : List SmtTerm → List (List Smt
 
 /-- The readings of the lambda `n` with the values that it captures, those of the terms of `calls`: also of fields that
 only some constructors have, and without these. -/
-def capRefs (R : InputRead) (r : TermSteps) (L : Link) (calls : List SmtTerm) (n : LamRef) :
+def capRefs (R : InputRead) (r : TermSteps) (L : Link) (Ns : List NamedSrc) (calls : List SmtTerm) (n : LamRef) :
     List (Bool × List SmtTerm × LamSrc) :=
-  let l := refCaps R r L (namedSrcs R r L) (fun t => isTest t || calls.contains t) n
-  if l.any fun q => q.2.1.any isTest then l ++ refCaps R r L (namedSrcs R r L) calls.contains n else l
+  let l := refCaps R r L Ns (fun t => isTest t || calls.contains t) n
+  if l.any fun q => q.2.1.any isTest then l ++ refCaps R r L Ns calls.contains n else l
 
-theorem capRefs_mem {R : InputRead} {r : TermSteps} {L : Link} {calls : List SmtTerm} {n : LamRef}
-    {q : Bool × List SmtTerm × LamSrc} (h : q ∈ capRefs R r L calls n) : ∃ ok, q ∈ refCaps R r L (namedSrcs R r L) ok n := by
+theorem capRefs_mem {R : InputRead} {r : TermSteps} {L : Link} {Ns : List NamedSrc} {calls : List SmtTerm} {n : LamRef}
+    {q : Bool × List SmtTerm × LamSrc} (h : q ∈ capRefs R r L Ns calls n) : ∃ ok, q ∈ refCaps R r L Ns ok n := by
   unfold capRefs at h
   dsimp only at h
   split at h
@@ -1087,9 +1087,10 @@ one captures the values of applications (`LamSrc.captured`): evaluation goes thr
 def capClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (ns1 ns2 : List (LamName LamRef)) :
     List SmtTerm :=
   let calls := J.map Prod.snd
+  let Ns := namedSrcs R r L
   let imp (gs : List SmtTerm) (c : SmtTerm) := impAll (gs.filter (· ≠ .Boolean true)) c
-  let l1 := ns1.map fun n => (n, capRefs R r L calls n.ref)
-  let l2 := ns2.map fun n => (n, capRefs R r L calls n.ref)
+  let l1 := ns1.map fun n => (n, capRefs R r L Ns calls n.ref)
+  let l2 := ns2.map fun n => (n, capRefs R r L Ns calls n.ref)
   ((l1.flatMap fun (n, l) => l.flatMap fun (cap, ts, s) => if !cap then [] else
       (s.etas R L).flatMap fun t => (callGuards J ts).map fun gs => imp (n.guard :: gs) (.eq n.code t)) ++
     l1.flatMap fun (n1, l1) => l2.flatMap fun (n2, l2) => if n1.code = n2.code then [] else
@@ -1271,7 +1272,7 @@ theorem captured_interps (R : InputRead) (is : List Interpretation) (L : Link) (
     (N : List NamedSrc) (ok : SmtTerm → Bool) : LamSrc.captured { R with interps := is } L D S N ok = LamSrc.captured R L D S N ok := by
   have hsl : selTm { R with interps := is } L = selTm R L := rfl
   have hap : appTm { R with interps := is } L = appTm R L := rfl
-  have hcl : callTm { R with interps := is } L = callTm R L := rfl
+  have hcl := callTm_interps R is L
   have had : adtTm { R with interps := is } L = adtTm R L := rfl
   have his : isTm { R with interps := is } L = isTm R L := rfl
   obtain ⟨ho1, ho2, ho3, ho4, ho5, ho6, ho7, ho8⟩ := ops_congr (R := R) (R' := { R with interps := is }) (L := L) rfl rfl rfl
@@ -1436,16 +1437,19 @@ theorem keysInf_link [inst : Inox.Bridge.FunTyping] {R : InputRead} {r : TermSte
 
 /-- The calls of the query of the functions of the input have values only where those of the input have some. -/
 theorem link_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L : Link} [CloOk R L] {G : Graph} [G.Reads] [G.Unfolds] (hTr : LinkTruth O R r L G) :
     CallsBack O R L G (linkProgram R r L) := by
   intro f g ks k o hf θ hb hθ ids hids vs ws bs hbs hl2 hvs hvks m q hq
   subst hids
   simp only [callBack, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hb
-  rcases hb with ⟨⟨⟨htot, hks⟩, hll⟩, hpa⟩ | hb
+  rcases hb with (⟨⟨⟨htot, hks⟩, hll⟩, hpa⟩ | hb) | hb
   · exact def_call_back hO hRsp hTW hTr htot hks hpa hll (assumesQD_of htot hks hpa)
       (assumesQDL_of htot hks hpa) hf hθ (argIds_nodup _) (argIds_length _) hbs hl2 hvs hvks hq
-  · obtain ⟨n, a, ha⟩ := callValued_ok hO hTW hb hvs hbs
+  all_goals
+    obtain ⟨n, a, ha⟩ := (by
+      first | exact callValued_ok hO hTW hb hvs hbs | exact callContract_ok hO hRsp hTW hit hb hvs hbs :
+        ∃ n a, eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ ((argIds ks.length).map .Variable)) = .Ok a)
     obtain ⟨hh, m', q', hq', hvk⟩ := def_call_has hO hRsp hTW hTr hf hθ (argIds_nodup _) (argIds_length _) hbs hl2 hvs
       hvks ha
     have h1 := (Inox.FMono.fcall_mono_all hO (Int.le_max_left m m') g [] [] ws).ok hq
@@ -1455,7 +1459,7 @@ theorem link_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
 
 /-- `link_callsBack`, for the link with the lambdas that the query names. -/
 theorem lamsLinked_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L0 L : Link} [hcl : CloOk R L] {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hTr : LinkTruth O R r L0 G) : CallsBack O R L G (linkProgram R r L0) := by
   have hc : CloOk R L0 := by
@@ -1466,7 +1470,7 @@ theorem lamsLinked_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact callBack_congr rfl rfl
     · exact callBack_congr rfl rfl
-  have h : CallsBack O R L0 G (linkProgram R r L0) := link_callsBack hO hRsp hTW hTr
+  have h : CallsBack O R L0 G (linkProgram R r L0) := link_callsBack hO hRsp hTW hit hTr
   unfold CallsBack at h ⊢
   rw [hb]
   obtain ⟨_, rfl | rfl⟩ := hL.link
@@ -1477,7 +1481,7 @@ theorem lamsLinked_callsBack [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
 codes of the function values that they only apply, and are equal where what they capture is**, in the models that agree with
 the graph of the link. -/
 theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program) {r : TermSteps} {L0 L : Link} [CloOk R L]
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs) (hTr : LinkTruth O R r L0 G)
     (hInj : ∀ c θ d θ' c', (L0.sig R).cmap c θ = some c' → (L0.sig R).cmap d θ' = some c' → c = d)
@@ -1492,7 +1496,7 @@ theorem lamNames_caps [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) [AppsValued O R r L0 M] (C : List SmtTerm) :
     CapsEq R r L0 (lamNamesOf R r L0 C) (Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M) M := by
-  have hB' : CallsBack O R L G (linkProgram R r L0) := lamsLinked_callsBack hO hRsp hTW hL hTr
+  have hB' : CallsBack O R L G (linkProgram R r L0) := lamsLinked_callsBack hO hRsp hTW hit hL hTr
   have hInj : ∀ c θ d θ' c', (L.sig R).cmap c θ = some c' → (L.sig R).cmap d θ' = some c' → c = d := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hInj
   have hKi : (L.sig R).cmap.KeysInfIn (linkProgram R r L0) := by

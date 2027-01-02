@@ -142,7 +142,7 @@ theorem call_graph_of (hB : heldFuns Q fs B = true) (hG : ∀ f, B.contains f = 
   | Stuck => exact Sub.stuck _
   | OutOfFuel => exact Sub.oof _
 
-theorem construct_graph (hI : CtorsHeld Q B cs ss)
+theorem construct_graph (hI : CtorsHeld Q B fs cs ss) (hG : ∀ f, B.contains f = true → G f = none)
     (hcall : ∀ f, B.contains f = true → ∀ tps tenv vs,
       Sub (fcallA A G O P n f tps tenv vs) (fcallA A' G' O P n f tps tenv vs))
     (env : Env) {c : Id} (hc : Q c = true) (tps : List Ty) (vs : List Value) :
@@ -162,9 +162,18 @@ theorem construct_graph (hI : CtorsHeld Q B cs ss)
       | none => exact Sub.refl _
       | some inv =>
         dsimp only
-        have hm : B.contains inv = true := by simpa [hk, hs] using hi
-        sub_step (hcall inv hm _ _ _)
-        exact Sub.refl _
+        have hm' : (B.contains inv = true ∧ boolInv fs inv = true) ∧ (boolSet fs inv).all B.contains = true := by
+          simpa [hk, hs, Bool.and_eq_true] using hi
+        have hm := And.intro hm'.1.1 (And.intro hm'.1.2 hm'.2)
+        intro v hv
+        split at hv
+        · next holds hc =>
+          obtain ⟨b, rfl⟩ := boolInv_fcall (fun f hf => hG f (List.all_eq_true.mp hm.2.2 f
+            (List.contains_iff_mem.mp hf))) hm.2.1 hc
+          rw [hcall inv hm.1 _ _ _ _ hc]
+          cases b <;> exact hv
+        · cases hv
+        · cases hv
     | Stuck => exact Sub.stuck _
     | OutOfFuel => exact Sub.oof _
   | Stuck => exact Sub.stuck _
@@ -200,13 +209,13 @@ macro "graph_auto" : tactic => `(tactic| repeat' (first
       have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | sub_step (hcall _ (by simp only [he]) _ _ _)
-  | exact construct_graph hI hcall _ (by simp only [he]) _ _
-  | sub_step (construct_graph hI hcall _ (by simp only [he]) _ _)
+  | exact construct_graph hI hG hcall _ (by simp only [he]) _ _
+  | sub_step (construct_graph hI hG hcall _ (by simp only [he]) _ _)
   | (split <;> rename_i heq <;> (try rw [heq]) <;> try dsimp only)
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
+theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     (hpred : 0 < n → ∀ e env, heldE Q B e = true →
@@ -227,7 +236,7 @@ theorem held_graph_step (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
 end
 
 theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) :
     ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE Q B e = true →
@@ -239,7 +248,7 @@ theorem held_graph_k {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs f
 /-- A held expression has the same value on any two graphs that answer none of the functions that it
 may call. -/
 theorem held_graph {A A' : Asm} {G G' : Graph} {O : Oracle} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
-    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B cs ss)
+    (hB : heldFuns Q fs B = true) (hI : CtorsHeld Q B fs cs ss)
     (hG : ∀ f, B.contains f = true → G f = none) (hG' : ∀ f, B.contains f = true → G' f = none)
     (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
     {n : Int} {env : Env} {e : Expr} (he : heldE Q B e = true) {v : Value}

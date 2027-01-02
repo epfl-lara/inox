@@ -179,14 +179,16 @@ theorem link_backExtraL [ByResults] (hO : O.Sound) (hRsp : O.Respects)
         exact ⟨n, hn⟩
       · cases hu
     · cases hu
-  gf f g ks k hg tps tenv vs hHas := by
+  gf f g ks k hg tps tenv vs vs' hHas hvks := by
     simp only [LSig.lemSig] at *
-    obtain ⟨-, -, -, hk, -, hgf⟩ := accepted_sig_parts L R r
+    obtain ⟨-, -, -, hk, hc, hgf⟩ := accepted_sig_parts L R r
     rw [hgf] at hg
     rw [hk] at hHas
+    change VKs ((L.accepted R r).sig R).cmap _ _ _ _ _ at hvks
+    rw [hc] at hvks
     obtain ⟨gg, hgg, hq⟩ := hL.gfs f g ks k hg
     refine ⟨gg, hgg, fun q hq' => ?_⟩
-    obtain ⟨n, hn⟩ := hq tps tenv vs q (has_tuple_length hHas) hq'
+    obtain ⟨n, v, hn⟩ := hq tps tenv vs vs' q hHas hvks hq'
     exact ⟨n, by rw [fcall_of_call hO (decides hO hRsp hTW _) hn]; simp⟩
   lem _ _ _ h := by simp [LSig.lemSig] at h
   holds p h env := by

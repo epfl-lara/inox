@@ -42,7 +42,7 @@ def propE : Expr → Bool
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
-theorem gapE_of_propE (K : EncCfg) : ∀ e : Expr, propE e = true → gapE K e = true := by
+theorem gapE_of_propE (K : EncCfg) (hq : K.quant = false) : ∀ e : Expr, propE e = true → gapE K e = true := by
   intro e h; cases e <;> simp_all [propE, gapE]
 
 /-- The types of the variables of a context don't mention the datatype of the encoder. -/
@@ -87,7 +87,8 @@ theorem mem_of_find_instance : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i 
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
-  | .Interp .. :: gt, g, tps, i, hf => by
+  | .Interp .. :: gt, g, tps, i, hf
+  | .Assumption .. :: gt, g, tps, i, hf => by
     simp only [find_instance] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
 
@@ -99,7 +100,8 @@ theorem mem_of_find_interp : ∀ {gt : List Inst} {f : Id} {tps : List Ty} {i : 
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
-  | .Instance .. :: gt, f, tps, i, hf => by
+  | .Instance .. :: gt, f, tps, i, hf
+  | .Assumption .. :: gt, f, tps, i, hf => by
     simp only [find_interp] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
 
@@ -432,7 +434,10 @@ theorem typed_lt
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       have hnb : noBagPs N ps = true := noBagPs_of_any (by
         simp only [anyE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hts : noBags N (erase_all (subst_types sub (param_types ps))) = true :=
@@ -576,8 +581,9 @@ theorem typed_lt
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -594,7 +600,9 @@ theorem typed_lt
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -811,6 +819,7 @@ def anyCfg : EncCfg where
   tparam _ := .int
   gen _ := false
   fresh _ := ""
+  elemBag := fun u A h => ⟨A, by cases (show u = .BagType A from h); rfl, rfl⟩
 
 /-- The types that `type_of` gives don't mention the datatype of the encoder, where those of the
 context, the annotations of the expression (`anyE`, at any `p`), the substitution, the sorts and
@@ -827,7 +836,7 @@ theorem noBag_type_of {p : Expr → Bool}
 /-- An expression that type checks, without propositions (`gapFree`, at any configuration `K'`),
 passes `bagsOk` at a configuration `K` that takes the bags of the types with an equality without the
 datatype of the encoder, under the hypotheses of `noBag_type_of`. -/
-theorem bagsOk_of_typed {K' : EncCfg}
+theorem bagsOk_of_typed {K' : EncCfg} (hq : K'.quant = false)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
     (hgt : InstResults (noBag N) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag N u = true)
@@ -839,11 +848,11 @@ theorem bagsOk_of_typed {K' : EncCfg}
     bagsOk K (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
   have hg' : anyE (gapE K') (nbq N) e = false := by simpa [gapFree] using hg
   exact (typed_lt (K := K) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg' hT).2
-    ⟨gapE_of_propE K', hK⟩
+    ⟨gapE_of_propE K' hq, hK⟩
 
 /-- `bagsOk_of_typed` at the configuration of a coverage, where the sorts of the program satisfy
 `EqSorts` (`fitCheck_eqSorts`). -/
-theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
+theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg} (hq : K'.quant = false)
     (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
@@ -853,7 +862,7 @@ theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
     (hg : gapFree C.names K' e = true)
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) :
     bagsOk (K_of C) (.Program fs cs ss is' eqv ft) gt sub ctx e = true := by
-  refine bagsOk_of_typed hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
+  refine bagsOk_of_typed hq hcs hgt hsub (fun t hn hb => ?_) hctx hg hT
   simp only [bag_elem_type] at hb
   show okTy C (erase t) = true
   exact okTy_eq_type hgen hn hb

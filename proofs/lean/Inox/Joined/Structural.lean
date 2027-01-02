@@ -3,6 +3,7 @@ module
 
 public import Inox.Uniq
 public import Inox.Joined.BodyVal
+public import Inox.Joined.Bounds
 public import Inox.Joined.MemberLaws
 public import Inox.Rules.RefFacts
 public import Inox.TypedTerms.Values
@@ -23,10 +24,13 @@ import all Logos.Sexp
 # Functions that recurse on parts of an argument
 
 A function whose recursive calls are each at a field of a datatype value that one of its arguments
-holds, at any depth, has a value at all arguments: datatype values are finite. `structAt` checks this of
+holds, at any depth, has a value at all arguments: datatype values are finite. So does one whose recursive calls are at
+smaller integers where the parameter is positive. `structAt` checks this of
 the body of a function: that the conditions under which it may have no value (`defCondsOf`) are
-contradictory, given that the recursive calls at parts of the argument, and all calls of the functions
-that are known to be total, have values. Such a value is that of the body of the function, and what the
+contradictory, given that the recursive calls at smaller arguments, and all calls of the functions
+that are known to be total, have values, and that each datatype value is of one of its constructors
+(`exhaustClauses`), with what the comparisons of the parameter with numerals say of each other (`boundClauses`). Such a
+value is that of the body of the function, and what the
 type of the result says of it holds (`callFacts`), so that a refinement of the result may be proved by
 the same induction, as may one that reads the elements of a set that the body builds
 (`memClauses`). `structFns` finds the functions of the query that it accepts,
@@ -50,6 +54,25 @@ def partC (c : ValSig) (x : SmtTerm) : SmtTerm → Option (List SmtTerm)
           if a = x then some L else (partC c x a).map (L ++ ·)
   | _ => none
 
+/-- The conditions under which the value of the term may not be a smaller integer than that of `x`, or that of `x` may not
+be positive. -/
+def lessC (x : SmtTerm) : SmtTerm → Option (List SmtTerm)
+  | .neg y (.Numeral c) =>
+    if y = x ∧ 0 < c ∧ __smtx_typeof x = .Int then some [.leq x (.Numeral 0)] else none
+  | _ => none
+
+/-- The conditions under which the value of the term may not be smaller than that of `x`: a smaller integer, for `i`
+(`lessC`), or a part (`partC`). -/
+def smallC (i : Bool) (c : ValSig) (x z : SmtTerm) : Option (List SmtTerm) :=
+  if i then lessC x z else partC c x z
+
+/-- What recursion on an argument decreases: the integer that it is, for `i`, or its size. -/
+noncomputable def rankS (i : Bool) (v : SmtValue) : Nat :=
+  if i then match v with
+    | .Numeral n => n.toNat
+    | _ => 0
+  else sizeOf v
+
 /-- The function of the query that `c` calls, to all its arguments. -/
 def sigCall (D : List Data) (S : List Sig) (c : SmtTerm) : Option Sig :=
   S.find? fun s => decide (c = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs c))
@@ -59,10 +82,10 @@ def paramConsts (D : List Data) (s : Sig) : List SmtTerm :=
   (ptys D s.params).map fun q => .UConst q.1 q.2
 
 /-- The calls among `C`, in the body of the function `s`, of the functions `T`, which are total, and
-those of `s` itself where the argument of index `k` is a part of the parameter of index `k`, each with a
+those of `s` itself where the argument of index `k` is smaller than the parameter of index `k` (`smallC`), each with a
 guard where its arguments have values, given that the calls of `J` have some where their guards
 hold. -/
-def recCalls (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat)
+def recCalls (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat) (i : Bool)
     (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let V := queryVals D S (fun _ => none) s.params J
   C.filterMap fun c => (sigCall D S c).bind fun s' =>
@@ -70,16 +93,16 @@ def recCalls (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat)
       if T.contains s'.name then some (guardOf A, c)
       else if s'.name == s.name then
         ((paramConsts D s)[k]?).bind fun x => ((smtArgs c)[k]?).bind fun a =>
-          (partC V x a).map fun B => (guardOf (A ++ B), c)
+          (smallC i V x a).map fun B => (guardOf (A ++ B), c)
       else none
 
 /-- `recCalls` with the calls that it finds before, `n` times over. -/
-def recIter (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat) (C : List SmtTerm) :
+def recIter (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat) (i : Bool) (C : List SmtTerm) :
     Nat → List (SmtTerm × SmtTerm)
   | 0 => []
   | n + 1 =>
-    let J := recIter D S T s k C n
-    J ++ (recCalls D S T s k J C).filter fun q => !J.contains q
+    let J := recIter D S T s k i C n
+    J ++ (recCalls D S T s k i J C).filter fun q => !J.contains q
 
 /-- What holds of the call `q.2` where its guard `q.1` does, as it has a value then: that of the body of
 the function, one of those of `es`, where `eqs` asks for it, and the refinements of its result.
@@ -123,20 +146,29 @@ def memClauses (F ts : List SmtTerm) : List SmtTerm :=
 def neverB (C : List SmtTerm) (g : SmtTerm) : Bool :=
   entailedBy [] C [] (.not g) || entailedBy [] (g :: C) [] (.Boolean false)
 
-/-- The function `e`, one of those of `es`, has a value at all arguments, by
-recursion on that of index `k`, where the functions `T` do. -/
-def structAt (D : List Data) (S : List Sig) (es : List FnDef) (Rs T : List Id) (e : FnDef)
-    (k : Nat) : Bool :=
+/-- The applications among which `structAt` looks for calls of the function `e`: those of its body, of the refinements of its
+result, and of the conditions under which the body may have no value, as those of what it assumes. -/
+def structTerms (D : List Data) (S : List Sig) (Rs : List Id) (e : FnDef) : List SmtTerm :=
   let s := e.sig
   let xs := paramConsts D s
-  let C := (appTerms (tr D S s.params e.body) ++ e.refs.flatMap fun (y, p) =>
+  (appTerms (tr D S s.params e.body) ++ (e.refs.flatMap fun (y, p) =>
     (appTerms (tr D S (resultFirst s y) p)).map
-      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))).eraseDups
-  let J := recIter D S T s k C 3
+      (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))) ++
+    (defCondsOf D S [] Rs e xs).flatMap appTerms).eraseDups
+
+/-- The function `e`, one of those of `es`, has a value at all arguments, by
+recursion on that of index `k`, an integer for `i`, where the functions `T` do. -/
+def structAt (D : List Data) (S : List Sig) (es : List FnDef) (Rs T : List Id) (e : FnDef)
+    (k : Nat) (i : Bool) : Bool :=
+  let s := e.sig
+  let xs := paramConsts D s
+  let J := recIter D S T s k i (structTerms D S Rs e) 3
   let G := defCondsOf D S J Rs e xs
   !e.answered && paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
-    let F := J.flatMap (callFacts D S es true)
-    G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).uniqT)))
+    let F := J.flatMap (callFacts D S es true) ++ exhaustClauses D G
+    let ts := (Inox.Rules.groundsSmt (G ++ F)).uniqT
+    let B := if i then ((xs[k]?).map fun x => boundClauses x ts).getD [] else []
+    G.all (neverB ((F ++ B) ++ memClauses F ts)))
 
 /-- The functions among those of `es` that `structAt` accepts, after `T`, `n` times
 over. -/
@@ -144,7 +176,10 @@ def structFns (D : List Data) (S : List Sig) (es : List FnDef) (Rs : List Id) : 
   | 0, T => T
   | n + 1, T =>
     let N := es.filter fun e => !T.contains e.sig.name &&
-      (List.range (e.sig.params.length + 1)).any (structAt D S es Rs T e)
+      (List.range (e.sig.params.length + 1)).any fun k => structAt D S es Rs T e k false ||
+        (match (e.sig.params[k]?).map Prod.snd with
+          | some .IntegerType => structAt D S es Rs T e k true
+          | _ => false)
     if N.isEmpty then T else structFns D S es Rs n (T ++ N.map fun e => e.sig.name)
 
 /-- The calls among `C` of the functions `T`, each with a guard where its arguments have values, as
@@ -272,6 +307,44 @@ theorem partC_ok (hD : DataOk D) {M : SmtModel} {c : ValSig} (hc : c.data = D)
   | case2 => intro L h; cases h
 
 omit [FunTyping] in
+theorem lessC_ok (hty : LogosTyping) [Inox.Bridge.FunCodes] {M : SmtModel} (hw : model_wf M) {x z : SmtTerm} {L : List SmtTerm} (h : lessC x z = some L) :
+    Or1 M L (rankS true (__smtx_model_eval M z) < rankS true (__smtx_model_eval M x)) := by
+  unfold lessC at h
+  split at h
+  swap
+  · cases h
+  next y c =>
+  split at h
+  swap
+  · cases h
+  next hc =>
+  cases h
+  obtain ⟨rfl, hc, hT⟩ := hc
+  obtain ⟨n, hn⟩ := Inox.Bridge.int_of_typeof (w := __smtx_model_eval M y) (by
+    rw [(hty.1 M y hw (by rw [hT]; simp)).1, hT])
+  by_cases h0 : n ≤ 0
+  · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
+    simp [__smtx_model_eval, hn, __smtx_model_eval_leq, native_zleq, h0]
+  · refine .inr ?_
+    have h1 : 0 < n := Int.not_le.mp h0
+    have hc : 0 < c := hc
+    show rankS true (__smtx_model_eval M (.neg y (.Numeral c))) < _
+    have he : __smtx_model_eval M (.neg y (.Numeral c)) = .Numeral (n - c) := by
+      simp only [__smtx_model_eval, hn]
+      simp [__smtx_model_eval__, native_zplus, native_zneg, Int.sub_eq_add_neg]
+    rw [he, hn]
+    simp only [rankS, ite_true]
+    exact (Int.toNat_lt_toNat h1).mpr (Int.sub_lt_self n hc)
+
+/-- The value of a term is smaller, unless one of the conditions of `smallC` holds. -/
+theorem smallC_ok (hty : LogosTyping) (hD : DataOk D) {M : SmtModel} (hw : model_wf M) {c : ValSig} (hc : c.data = D)
+    (hvals : ValsOk D M c.vals) {i : Bool} {x z : SmtTerm} {L : List SmtTerm} (h : smallC i c x z = some L) :
+    Or1 M L (rankS i (__smtx_model_eval M z) < rankS i (__smtx_model_eval M x)) := by
+  cases i with
+  | true => exact lessC_ok hty hw h
+  | false => exact partC_ok hD hc hvals x z h
+
+omit [FunTyping] in
 theorem neverB_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {C : List SmtTerm}
     (hC : ∀ c ∈ C, __smtx_model_eval M c = .Boolean true) {g : SmtTerm}
     (h : neverB C g = true) : __smtx_model_eval M g ≠ .Boolean true := by
@@ -307,15 +380,15 @@ theorem sigCall_ok {c : SmtTerm} {s : Sig} (h : sigCall D S c = some s) :
 
 /-- The calls of `recCalls` have values where their guards hold, in a model of values of the parameters,
 where the function has values at the arguments whose value at `k` is smaller. -/
-theorem inv_recCalls (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s)
-    {s : Sig} (hs : s ∈ S) {k : Nat} {N : SmtModel} {J : List (SmtTerm × SmtTerm)}
+theorem inv_recCalls (hty : LogosTyping) (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s)
+    {s : Sig} (hs : s ∈ S) {k : Nat} {i : Bool} {N : SmtModel} (hw : model_wf N) {J : List (SmtTerm × SmtTerm)}
     (hvals : ValsOk D N (queryVals D S (fun _ => none) s.params J).vals) {ws : List SmtValue}
     (hws : (paramConsts D s).map (__smtx_model_eval N) = ws)
     (ih : ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      (∀ w, ws[k]? = some w → ∀ v, (vs.map (trV D))[k]? = some v → sizeOf v < sizeOf w) →
+      (∀ w, ws[k]? = some w → ∀ v, (vs.map (trV D))[k]? = some v → rankS i v < rankS i w) →
       (∃ w, ws[k]? = some w) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
         List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs' v)
-    (C : List SmtTerm) : Inv G O P D S N (recCalls D S T s k J C) := by
+    (C : List SmtTerm) : Inv G O P D S N (recCalls D S T s k i J C) := by
   rintro ⟨g, c⟩ hq hg
   obtain ⟨c', -, hq⟩ := List.mem_filterMap.mp hq
   obtain ⟨s', hsc, hq⟩ := Option.bind_eq_some_iff.mp hq
@@ -339,7 +412,7 @@ theorem inv_recCalls (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name �
   cases he
   rcases hargs with ⟨y, hy, h⟩ | ⟨vs, hvs, hus⟩
   · exact absurd h (guardOf_sound hg y (List.mem_append_left _ hy))
-  rcases partC_ok hS.data rfl hvals x a hB with ⟨y, hy, h⟩ | hlt
+  rcases smallC_ok hty hS.data hw rfl hvals hB with ⟨y, hy, h⟩ | hlt
   · exact absurd h (guardOf_sound hg y (List.mem_append_right _ hy))
   have hxw : ws[k]? = some (__smtx_model_eval N x) := by rw [← hws, List.getElem?_map, hx]; rfl
   refine called_of_vals hs' hc hus (ih vs hvs (fun w hw v hv => ?_) ⟨_, hxw⟩)
@@ -349,21 +422,21 @@ theorem inv_recCalls (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name �
   cases hv
   exact hlt
 
-theorem inv_recIter (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s)
-    {s : Sig} (hs : s ∈ S) {k : Nat} {N : SmtModel}
+theorem inv_recIter (hty : LogosTyping) (hS : SigOk D S) {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s)
+    {s : Sig} (hs : s ∈ S) {k : Nat} {i : Bool} {N : SmtModel} (hw : model_wf N)
     (hvals : ∀ J, Inv G O P D S N J →
       ValsOk D N (queryVals D S (fun _ => none) s.params J).vals) {ws : List SmtValue}
     (hws : (paramConsts D s).map (__smtx_model_eval N) = ws)
     (ih : ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-      (∀ w, ws[k]? = some w → ∀ v, (vs.map (trV D))[k]? = some v → sizeOf v < sizeOf w) →
+      (∀ w, ws[k]? = some w → ∀ v, (vs.map (trV D))[k]? = some v → rankS i v < rankS i w) →
       (∃ w, ws[k]? = some w) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
         List.Forall₂ (HasV D) vs' (s.params.map Prod.snd) ∧ ∃ n v, SRes G O P n s vs' v)
-    (C : List SmtTerm) : ∀ n, Inv G O P D S N (recIter D S T s k C n)
+    (C : List SmtTerm) : ∀ n, Inv G O P D S N (recIter D S T s k i C n)
   | 0 => fun _ h => absurd h List.not_mem_nil
   | n + 1 => by
-    have h := inv_recIter hS hT hs hvals hws ih C n
+    have h := inv_recIter hty hS hT hs hw hvals hws ih C n
     exact inv_append h fun q hq =>
-      inv_recCalls hS hT hs (hvals _ h) hws ih C q (List.mem_filter.mp hq).1
+      inv_recCalls hty hS hT hs hw (hvals _ h) hws ih C q (List.mem_filter.mp hq).1
 
 omit [FunTyping] in
 /-- An implication holds where its conclusion does where its premise does. -/
@@ -477,6 +550,11 @@ theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData
     exact h
 
 omit [FunTyping] in
+theorem holds_append {M : SmtModel} {A B : List SmtTerm} (hA : ∀ t ∈ A, __smtx_model_eval M t = .Boolean true)
+    (hB : ∀ t ∈ B, __smtx_model_eval M t = .Boolean true) : ∀ t ∈ A ++ B, __smtx_model_eval M t = .Boolean true :=
+  fun t ht => (List.mem_append.mp ht).elim (hA t) (hB t)
+
+omit [FunTyping] in
 /-- The clauses of `memClauses` hold where the facts that they read do. -/
 theorem memClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F : List SmtTerm}
     (hF : ∀ t ∈ F, __smtx_model_eval M t = .Boolean true) (ts : List SmtTerm) :
@@ -551,12 +629,12 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
     {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e)
     {Rs : List Id} (hR : RespOk G O P D S Rs) {T : List Id}
     (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : FnDef} (he : DefOk G O P D S e)
-    {k : Nat} (h : structAt D S es Rs T e k = true) : TotalSig G O P D e.sig := by
+    {k : Nat} {i : Bool} (h : structAt D S es Rs T e k i = true) : TotalSig G O P D e.sig := by
   have hes : e.sig ∈ S := he.1
   simp only [structAt, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨hna, hpar⟩, -⟩, hnev⟩ := h
   have key : ∀ (m : Nat) (vs : List Value), List.Forall₂ (HasV D) vs (e.sig.params.map Prod.snd) →
-      (∀ w, (vs.map (trV D))[k]? = some w → sizeOf w < m) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
+      (∀ w, (vs.map (trV D))[k]? = some w → rankS i w < m) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
         List.Forall₂ (HasV D) vs' (e.sig.params.map Prod.snd) ∧
           ∃ n v, SRes G O P n e.sig vs' v := by
     intro m
@@ -590,20 +668,26 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
         (fun x A hx => by
           obtain ⟨u, hu, -⟩ := Inox.Bridge.bind_lookup _ vs bs hbs hvs x A hx
           exact ⟨u, hu⟩) hJ (fun _ _ _ h => by cases h)
-    have hJ' := inv_recIter hS hT hes (k := k) hvals hxs (fun us hus hlt ⟨w, hw⟩ => by
-      refine ihm (sizeOf w) (hm w hw) us hus fun v hv => hlt w hw v hv)
-      (appTerms (tr D S e.sig.params e.body) ++ e.refs.flatMap fun (y, p) =>
-        (appTerms (tr D S (resultFirst e.sig y) p)).map (substSmt (bindParams
-          (ptys D (resultFirst e.sig y))
-            (tr D S e.sig.params e.body :: paramConsts D e.sig)))).eraseDups 3
+    have hJ' := inv_recIter hty hS hT hes (k := k) (i := i) hw' hvals hxs (fun us hus hlt ⟨w, hw⟩ => by
+      refine ihm (rankS i w) (hm w hw) us hus fun v hv => hlt w hw v hv)
+      (structTerms D S Rs e) 3
     rcases called_of_defCondsOf hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' hR he hna hpar hvs hxs with
       ⟨g, hg, h⟩ | ⟨s', hs', us, vs', hc, hus, hvs', hr⟩
     · refine absurd h ?_
       rcases Bool.or_eq_true _ _ ▸ hnev with hnev | hnev
       · exact neverB_ok hty hw' (fun _ h => absurd h List.not_mem_nil) (List.all_eq_true.mp hnev g hg)
-      · have hF := callFacts_hold hO hty hF hS hP hw' (fun n => hc' n (hC n)) hE hJ' true
-        exact neverB_ok hty hw' (fun c hc => (List.mem_append.mp hc).elim (hF c)
-          (memClauses_hold hty hw' hF _ c)) (List.all_eq_true.mp hnev g hg)
+      · have hF := fun us => holds_append (callFacts_hold hO hty hF hS hP hw' (fun n => hc' n (hC n)) hE hJ' true)
+          (eval_exhaustClauses hty hw' hS.data us)
+        have hB : ∀ xs' : Option SmtTerm, ∀ ts, ∀ c ∈ (if i then (xs'.map fun x => boundClauses x ts).getD [] else []),
+            __smtx_model_eval N c = .Boolean true := by
+          intro x ts c hc
+          split at hc
+          · cases x with
+            | none => cases hc
+            | some x => exact boundClauses_hold hty hw' x ts c hc
+          · cases hc
+        exact neverB_ok hty hw' (fun c hc => (List.mem_append.mp hc).elim (holds_append (hF _) (hB _ _) c)
+          (memClauses_hold hty hw' (hF _) _ c)) (List.all_eq_true.mp hnev g hg)
     have hh := congrArg smtHead hc
     have ha := congrArg smtArgs hc
     rw [Inox.Bridge.smtHead_uconst_spine, Inox.Bridge.smtHead_uconst_spine] at hh
@@ -612,7 +696,7 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
     subst ha
     exact ⟨vs', by rw [← hus, hxs], hvs', hr⟩
   intro vs hvs
-  exact key ((((vs.map (trV D))[k]?).elim 0 sizeOf) + 1) vs hvs fun w hw => by
+  exact key ((((vs.map (trV D))[k]?).elim 0 (rankS i)) + 1) vs hvs fun w hw => by
     rw [hw]; exact Nat.lt_succ_self _
 
 /-- The functions of `structFns` are total. -/
@@ -634,7 +718,11 @@ theorem structFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D
     simp only [Bool.and_eq_true] at hc
     obtain ⟨k, -, hk⟩ := List.any_eq_true.mp hc.2
     obtain rfl := sig_eq_of_name hS.nodup (hE e he).1 hs hne
-    exact tot_of_structAt hO hty hF hS hP hw hC hE hR hT (hE e he) hk
+    rcases Bool.or_eq_true _ _ ▸ hk with hk | hk
+    · exact tot_of_structAt hO hty hF hS hP hw hC hE hR hT (hE e he) hk
+    split at hk
+    · exact tot_of_structAt hO hty hF hS hP hw hC hE hR hT (hE e he) hk
+    · cases hk
 
 /-- The calls of `structCalls` have values where their guards hold. -/
 theorem inv_structCalls {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {M : SmtModel}

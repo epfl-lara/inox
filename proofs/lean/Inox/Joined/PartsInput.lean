@@ -52,7 +52,7 @@ def partTyOk (R : InputRead) (d : PartDef) : Bool :=
 
 /-- The type `T` has a value, that of a variable of the input or one of `hasValue`. -/
 def hasValueIn (R : InputRead) (T : Ty) : Bool :=
-  hasValue R.ctors R.sorts T ||
+  hasValue (!R.exact) R.ctors R.sorts T ||
     R.vars.any fun p => (R.vars.lookup p.1).any fun T0 => tyEq 100 (R.tyOf p.1 T0) T
 
 /-- The definition `d` extends `R` by the parts of the value of its path. -/
@@ -87,7 +87,7 @@ section
 variable {O : Oracle}
 
 /-- The value `v` is of the type `T`. -/
-def Fits (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+def OfInput (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   O.has_type R.program (.Env [] []) v T = true ∧ OfTy R.ctors R.sorts T v
 
 /-- The values of a type of function values are closures. -/
@@ -102,13 +102,13 @@ theorem ofTy_fn (hO : O.Sound) {R : InputRead}
   | .PiType _ _, _, _, hf, h => by
     obtain ⟨-, _, _, _, rfl⟩ := has_type_fn_clo hO hTW hf h; exact .pi
 
-theorem Fits.strip (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
-    (h : Fits O R T v) : Fits O R (stripRefs T) v :=
+theorem OfInput.strip (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
+    (h : OfInput O R T v) : OfInput O R (stripRefs T) v :=
   ⟨has_type_stripRefs hO hTW h.1, ofTy_stripRefs h.2⟩
 
 theorem fits_set (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {W : Ty} {v : Value}
-    (h : Fits O R (.SetType W) v) : Fits O R (.SetType (stripRefs W)) v ∧
-      ∃ B xs, v = .SetV B xs ∧ ∀ x ∈ xs, Fits O R (stripRefs W) x := by
+    (h : OfInput O R (.SetType W) v) : OfInput O R (.SetType (stripRefs W)) v ∧
+      ∃ B xs, v = .SetV B xs ∧ ∀ x ∈ xs, OfInput O R (stripRefs W) x := by
   obtain ⟨B, xs, rfl, hB, hxs, hd⟩ := (Inox.Lowered.has_type_set hO hTW).mp h.1
   simp only [env_types, resolve_empty hO] at hB
   have h2 := h.2
@@ -121,9 +121,9 @@ theorem fits_set (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {W 
     · rw [erase_stripRefs, he]
 
 theorem fits_map (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {A B : Ty} {v : Value}
-    (h : Fits O R (.MapType A B) v) : Fits O R (.MapType (stripRefs A) (stripRefs B)) v ∧
-      ∃ k0 v0 es d, v = .MapV k0 v0 es d ∧ Fits O R (stripRefs B) d ∧
-        ∀ a b, MapEntry.MapEntry a b ∈ es → Fits O R (stripRefs A) a ∧ Fits O R (stripRefs B) b := by
+    (h : OfInput O R (.MapType A B) v) : OfInput O R (.MapType (stripRefs A) (stripRefs B)) v ∧
+      ∃ k0 v0 es d, v = .MapV k0 v0 es d ∧ OfInput O R (stripRefs B) d ∧
+        ∀ a b, MapEntry.MapEntry a b ∈ es → OfInput O R (stripRefs A) a ∧ OfInput O R (stripRefs B) b := by
   obtain ⟨k0, v0, es, d, rfl, hA, hB, hdT, hes, hd⟩ := (Inox.Lowered.has_type_map hO hTW).mp h.1
   simp only [env_types, resolve_empty hO] at hA hB
   have h2 := h.2
@@ -191,12 +191,12 @@ theorem solution_vars {R : InputRead} {vs : List Value} (hsol : InputSolution O 
 /-- A type of `hasValueIn` has a value. -/
 theorem hasValueIn_fits (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
+    (hNF : R.exact = false → O.NoOpaque R.program) {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {T : Ty} (h : hasValueIn R T = true)
-    (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, Fits O R T v := by
+    (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, OfInput O R T v := by
   simp only [hasValueIn, Bool.or_eq_true] at h
   rcases h with h | h
-  · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW T h
+  · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW (fun h => hNF (by simpa using h)) T h
     exact ⟨v, hTW.detC _ _ (hd []), ofTy_of_tcv hv⟩
   · obtain ⟨p, -, he⟩ := List.any_eq_true.mp h
     simp only [Option.any_eq_true] at he
@@ -215,12 +215,12 @@ the path has no value or no parts. -/
 theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : PartDef} (h : partTyOk R d = true)
-    (hV : ∀ p ∈ d.vars, ∃ v, Fits O R p.2 v) :
-    ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => Fits O R p.2 x) d.vars xs ∧
+    (hV : ∀ p ∈ d.vars, ∃ v, OfInput O R p.2 v) :
+    ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => OfInput O R p.2 x) d.vars xs ∧
       ∀ bs', List.Forall₂ (fun (p : Id × Ty) x => lookup_var bs' p.1 = .Ok x) d.vars xs →
         ∀ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
           OfTy R.ctors R.sorts d.ty v ∧ PartBinds bs' v d := by
-  have hdflt : ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => Fits O R p.2 x) d.vars xs := by
+  have hdflt : ∃ xs, List.Forall₂ (fun (p : Id × Ty) x => OfInput O R p.2 x) d.vars xs := by
     revert hV
     generalize d.vars = l
     intro hV
@@ -232,12 +232,12 @@ theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
       exact ⟨v :: xs, .cons hv hxs⟩
   unfold partTyOk at h
   have hval : ∀ {T}, (partTy R 100 d.path).map stripRefs = some T → isFnTy T = false →
-      (∃ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) ∧ Fits O R T v) ∨
+      (∃ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) ∧ OfInput O R T v) ∨
       ∀ v, ¬ ∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v := by
     intro T hT hf
     obtain ⟨T1, h1, rfl⟩ := Option.map_eq_some_iff.mp hT
     rcases partTy_eval hO hTW (solution_vars hsol hbs) _ _ _ h1 with ⟨v, hv, ht, ho⟩ | hn
-    · exact .inl ⟨v, fun A n => hv A _ inferInstance n, Fits.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
+    · exact .inl ⟨v, fun A n => hv A _ inferInstance n, OfInput.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
     · exact .inr fun v hv => hn ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph inferInstance 0 v (hv _ _)
   have huniq : ∀ {v w}, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
       (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok w) → w = v := fun hv hw => by
@@ -318,7 +318,7 @@ theorem partVal_append {R : InputRead} {vs : List Value} {bs : List Binding}
 /-- A solution of `R` extends to one of `R` extended by the parts of a definition of `partCheck`,
 where the variables of the definition have the parts, whatever other variables are bound. -/
 theorem inputSolution_addPart (hO : O.Sound) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hNF : R.exact = false → O.NoOpaque R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : PartDef} (h : partCheck R d = true) :
     ∃ xs cs, InputSolution O (R.addPart d) (vs ++ xs) ∧
@@ -328,7 +328,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead}
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
   obtain ⟨⟨hty, hnd⟩, hv⟩ := h
   obtain ⟨xs, hxs, hparts⟩ := part_values hO hTW hsol hbs hty fun p hp =>
-    hasValueIn_fits hO hTW hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2
+    hasValueIn_fits hO hTW hNF hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2
   have hlen : (d.vars.map Prod.fst).length = xs.length := by simpa using hxs.length_eq
   have hfr : FreshFor R (d.vars.map Prod.fst) := fun w hw => by
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
@@ -382,19 +382,19 @@ theorem addParts_same : ∀ (ds : List PartDef) (R : InputRead),
 `partsCheck`, where the variables have the parts, whatever other variables are bound. -/
 theorem inputSolution_addParts (hO : O.Sound) : ∀ (ds : List PartDef) {R : InputRead}
     [KeepsAdmitted O R.program],
-    O.TypingWF R.program → partsCheck R ds = true →
+    O.TypingWF R.program → (R.exact = false → O.NoOpaque R.program) → partsCheck R ds = true →
     ∀ {vs : List Value}, InputSolution O R vs → ∀ {bs : List Binding},
     bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     ∃ xs cs, InputSolution O (R.addParts ds) (vs ++ xs) ∧
       bind_all ((R.addParts ds).vars.map Prod.fst) (vs ++ xs) = .Ok (bs ++ cs) ∧
       ∀ d ∈ ds, ∀ cs', PartAt O R (bs ++ cs ++ cs') d
-  | [], _, _, _, _, vs, hsol, bs, hbs => ⟨[], [], by simpa [InputRead.addParts] using hsol,
+  | [], _, _, _, _, _, vs, hsol, bs, hbs => ⟨[], [], by simpa [InputRead.addParts] using hsol,
       by simpa [InputRead.addParts] using hbs, fun _ h => by cases h⟩
-  | d :: ds, R, hKA, hTW, hc, vs, hsol, bs, hbs => by
+  | d :: ds, R, hKA, hTW, hNF, hc, vs, hsol, bs, hbs => by
     simp only [partsCheck, Bool.and_eq_true] at hc
-    obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addPart hO hTW hsol hbs hc.1
+    obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addPart hO hTW hNF hsol hbs hc.1
     have : KeepsAdmitted O (R.addPart d).program := hKA
-    obtain ⟨ys, cs2, h4, h5, h6⟩ := inputSolution_addParts hO ds (R := R.addPart d) hTW hc.2 h1 h2
+    obtain ⟨ys, cs2, h4, h5, h6⟩ := inputSolution_addParts hO ds (R := R.addPart d) hTW hNF hc.2 h1 h2
     refine ⟨xs ++ ys, cs ++ cs2, by rw [addParts_cons, ← List.append_assoc]; exact h4,
       by rw [addParts_cons, ← List.append_assoc, ← List.append_assoc]; exact h5, fun d' hd cs' => ?_⟩
     rcases List.mem_cons.mp hd with rfl | hd
@@ -413,7 +413,7 @@ theorem addParts_interps (is : List Interpretation) : ∀ (ds : List PartDef) (R
 theorem interpsOk_addParts : ∀ (ds : List PartDef) {R : InputRead},
     InterpsOk O R → InterpsOk O (R.addParts ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsOk_addParts ds (R := R.addPart d) ⟨h.typed, h.fit⟩
+  | d :: ds, R, h => interpsOk_addParts ds (R := R.addPart d) ⟨h.typed, h.fit, h.noOpaque, h.lams, h.consts⟩
 
 theorem addParts_len : ∀ (ds : List PartDef) (R : InputRead),
     R.vars.length ≤ (R.addParts ds).vars.length
@@ -493,7 +493,7 @@ theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hE
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW hKA hq vs hcalls hlets hsol
   obtain ⟨-, bs, hbs, -⟩ := id hsol
-  obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
+  obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW InterpsOk.noOpaque
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
   refine no_solution_withWits hO hRsp hEC (R := R.addParts ps) (L := L) hok

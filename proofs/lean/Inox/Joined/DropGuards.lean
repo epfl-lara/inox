@@ -76,7 +76,8 @@ def guardPartsOf : Expr → List Expr
 
 /-- The operator of `e` only gives Booleans. -/
 def onlyBool : Expr → Bool
-  | .Not _ | .And _ | .Or _ | .Implies _ _ | .Equals _ _ => true
+  | .Not _ | .And _ | .Or _ | .Implies _ _ | .Equals _ _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _
+  | .GreaterEquals _ _ | .ElementOfSet _ _ | .SubsetOf _ _ | .IsConstructor _ _ => true
   | _ => false
 
 /-- The condition `a` without its conjuncts that `gs` has, where others are left. -/
@@ -205,6 +206,20 @@ theorem onlyBool_ok {e : Expr} (h : onlyBool e = true) {v : Value}
     all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
   · rw [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv
   · rw [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  · rw [fevalA] at hv; repeat' split at hv
+    all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
   · rw [fevalA] at hv; repeat' split at hv
     all_goals first | (cases hv; exact ⟨_, rfl⟩) | cases hv
   · rw [fevalA] at hv; repeat' split at hv

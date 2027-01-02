@@ -534,7 +534,7 @@ theorem fcall_rl (hG : GraphRespects Gr) (f : Id) {tps1 tps2 : List Ty}
         · exact Or.inr trivial
         · exact Or.inr trivial
 
-theorem fconstruct_rl (hG : GraphRespects Gr) (hR : O.Respects) (c : Id) {tps1 tps2 : List Ty}
+theorem fconstruct_rl (hG : GraphRespects Gr) (hR : O.Respects) (hA : AsmRespects A1 A2) (c : Id) {tps1 tps2 : List Ty}
     {ta tb : List TypeBinding} {rho ps0 : List IdPair}
     (ht : pair_types ta tb rho tps1 tps2 = some ps0) (v1 v2 : List Binding) {vs ws : List Value}
     (hv : EVs vs ws) :
@@ -557,8 +557,18 @@ theorem fconstruct_rl (hG : GraphRespects Gr) (hR : O.Respects) (c : Id) {tps1 t
               simpa [EVs] using ev_adt hv)) with holds hh
             apply eqv_elim _ _ hh
             case scalar =>
-              intro v _; split <;> first | exact Or.inr (ev_adt hv) | exact Or.inr trivial
-            case prop => intros; exact Or.inr (ev_adt hv)
+              intro v hs
+              split <;> first | exact Or.inr (ev_adt hv) | exact Or.inr trivial | (simp [scalar] at hs)
+            case prop =>
+              intro t ta' vars u tb' vars2 pairs h0 hc
+              dsimp only
+              cases hA1 : A1.as (.Env ta' vars) t with
+              | none => exact Or.inl rfl
+              | some r =>
+                rw [hA.2 [] vars vars2 ta' tb' t u r ⟨pairs, h0, Rel.of_captures hc⟩ hA1]
+                cases r
+                · exact Or.inr trivial
+                · exact Or.inr (ev_adt hv)
             all_goals (intros; exact Or.inr trivial)
         · exact Or.inr trivial
         · exact Or.inr trivial
@@ -783,7 +793,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         feqv_pre
         rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
         obtain ⟨_, hpt⟩ := G.some (by assumption : G _ _ _ (pair_types ta tb _ tps _))
-        exact fconstruct_rl hpredE hG hR _ hpt _ _ hws
+        exact fconstruct_rl hpredE hG hR hA _ hpt _ _ hws
       case IsConstructor a c =>
         feqv_pre
         rl_step fih_sub with w hw

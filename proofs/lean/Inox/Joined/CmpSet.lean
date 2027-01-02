@@ -112,7 +112,8 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
   | _, _, _, _, .clo (hsd := _) .., _, hc => by rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
-  | _, _, _, _, .bag (hsd := _) _, hT, _ | _, _, _, _, .prop (hsd := _) .., hT, _ => by
+  | _, _, _, _, .bag (hsd := _) _, hT, _ | _, _, _, _, .prop (hsd := _) .., hT, _
+  | _, _, _, _, .any, hT, _ => by
     have := hT.step; simp [CmpStep] at this
 
 theorem trl_cf : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
@@ -196,6 +197,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, _, .clo (hsd := _) .. => rfl
   | _, _, _, _, .prop (hsd := _) .. => rfl
+  | _, _, _, _, .any => rfl
   | _, _, _, _, .set h _ => by simp only [contains_function]; exact tre_contains_function h
   | _, _, _, _, .setS (as := as) (bs := bs) (xs := xs) (ys := ys) _ _ _ h hm _ => by
     -- related elements both have closures or both none, and the others match without closures

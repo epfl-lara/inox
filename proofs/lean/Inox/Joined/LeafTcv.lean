@@ -263,7 +263,7 @@ theorem trq_fn_asks {rel : List Ty → Ty → Value → Value → Prop}
   | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT | _, _, _, _, .permK hF _ _ _ _, _, _, _, hT => by
     subst hT; simp [foTy] at hF
   | _, _, _, _, .tuple _, _, _, _, hT | _, _, _, _, .adt _ _ _ _, _, _, _, hT
-  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
+  | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .any, _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT | _, _, _, _, .map _ _ _, _, _, _, hT
   | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _ _ _, _, _, _, hT
   | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT => by cases hT
@@ -272,8 +272,8 @@ mutual
 /-- Values related with a leaf relation that relates to values of type-checked closures are such
 values. -/
 theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCW O P T a ∧ TCW O P T b
   | _, _, _, _, .base h, _ => ⟨.base h, .base h⟩
   | _, _, _, _, .tuple h, hL => ⟨.tuple (trlq_tcv h hL).1, .tuple (trlq_tcv h hL).2⟩
@@ -282,16 +282,17 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .fo .., hL => by obtain ⟨_, h, _⟩ := hL; cases h
   | _, _, _, _, .comp h hl _ _, hL => by
     refine ⟨(trq_tcv h hL).1, ?_⟩
-    obtain ⟨L, h1, h2⟩ := hL
+    obtain ⟨L, h1, h2, -⟩ := hL
     cases h1; exact (h2 _ _ _ _ hl).2
   | _, _, _, _, .sem h _ _, hL => by
-    obtain ⟨L, h1, h2⟩ := hL
+    obtain ⟨L, h1, h2, -⟩ := hL
     cases h1; exact h2 _ _ _ _ h
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
     have hs := ((‹SideC _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).out L h1).2
     exact ⟨.prop Γ hfv hs.1 hv.1, .prop Γ hfv hs.2 hv.2⟩
+  | _, _, _, _, .any (hs := hs), hL => by obtain ⟨L, h1, -, hp⟩ := hL; cases h1; exact (hp hs.2).elim
   | _, _, _, _, .set h hok, hL => ⟨.set (treq_tcv h hL).1 hok.1, .set (treq_tcv h hL).2 hok.2⟩
   | _, _, _, _, .setS hT hx hy h hm hok, hL => by
     have hv := treq_tcv h hL
@@ -327,32 +328,32 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
       .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
 
 theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCWL O P Ts xs ∧ TCWL O P Ts ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trlq_tcv t hL).1, .cons (trq_tcv h hL).2 (trlq_tcv t hL).2⟩
 
 theorem treq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCWE O P T xs ∧ TCWE O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (treq_tcv t hL).1, .cons (trq_tcv h hL).2 (treq_tcv t hL).2⟩
 
 theorem trbq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCWB O P T xs ∧ TCWB O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trbq_tcv t hL).1, .cons (trq_tcv h hL).2 (trbq_tcv t hL).2⟩
 
 theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCWM O P K V xs ∧ TCWM O P K V ys
   | _, _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, _, .cons h hv t, hL =>
@@ -361,8 +362,8 @@ theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P 
 
 theorem trcq_tcv : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
     FoTy P K → TRCq Ws P l K V d d' xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
-      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ (∀ Ts U b c, L Ts U b c →
+      TCW O P (.FunctionType Ts U) b ∧ TCW O P (.FunctionType Ts U) c) ∧ ¬L.props) →
     TCWM O P K V xs ∧ TCWM O P K V ys
   | _, _, _, _, _, _, _, _, .same h, hL => trmq_tcv h hL
   | _, _, _, _, _, _, _, hK, .left _ hk h, hL =>

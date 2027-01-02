@@ -75,7 +75,8 @@ def quotArm [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Low
   let qs := quotClasses R r L Q es
   let ns := nestClasses R r L Q es
   let Bs := quotBuilts R r L Q es
-  quotCheck R r L Q es (linkX R r L qs ns Bs (bagSigs R r L Q es) (partVars R L es)) (linkVs R r L qs ns Bs) K
+  let Rs := repFns R r L Q es K.isSome
+  quotCheck R r L Q es (linkX R r L qs ns Bs Rs (bagSigs R r L Q es) (partVars R L es)) (linkVs R r L qs ns Bs Rs) K
 
 /-- The checks of `quotCheck` of the link `L` alone, which don't read the rules: those that the steps `r` fail
 before they are arranged, they fail after too. -/

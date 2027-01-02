@@ -157,7 +157,7 @@ theorem mem_tagKeys {D : List Data} {u : Value} {A : Ty} (hA : finTag A = true) 
     have : ((x.toNat : Nat) : Int) < ((2 ^ w.toNat : Nat) : Int) := by
       rw [Int.toNat_of_nonneg h0]; push_cast; exact hx
     exact_mod_cast this
-  | CharType => cases u <;> exact absurd hu id
+  | CharType | RoundingModeType | FPType _ _ => cases u <;> exact absurd hu id
   | _ => simp [finTag] at hA
 
 theorem hasV_tagKeys {D : List Data} {u : Value} {A : Ty} (hA : FragTy D A) (hu : u ∈ tagKeys A) :
@@ -171,7 +171,7 @@ theorem hasV_tagKeys {D : List Data} {u : Value} {A : Ty} (hA : FragTy D A) (hu 
     simp only [tagKeys, List.mem_map, List.mem_range] at hu
     obtain ⟨i, hi, rfl⟩ := hu
     exact hasV_bv_of hA (Int.natCast_nonneg i) (by simp only [Int.ofNat_eq_natCast]; exact_mod_cast hi)
-  | CharType => exact absurd hA id
+  | CharType | RoundingModeType | FPType _ _ => exact absurd hA id
   | _ => simp [tagKeys] at hu
 
 /-- Each SMT value of the sort of a Boolean or bit-vector type is that of one of its tag keys. -/
@@ -193,12 +193,13 @@ theorem tagKeys_onto {D : List Data} {A : Ty} (hA : FragTy D A) (hT : finTag A =
     · simp only [tagKeys, List.mem_map, List.mem_range]; exact ⟨i, hi, rfl⟩
     · have hw : SmtEval.native_nat_to_int w.toNat = w := Int.toNat_of_nonneg (by omega)
       simp only [trV, hw]
-  | CharType => exact absurd hA id
+  | CharType | RoundingModeType | FPType _ _ => exact absurd hA id
   | _ => simp [finTag] at hT
 
 theorem canonK_tagKeys {A : Ty} {u : Value} (hu : u ∈ tagKeys A) : canonK u = u := by
-  cases A <;> simp only [tagKeys, List.mem_cons, List.not_mem_nil, or_false, List.mem_map] at hu <;>
-    first | (rcases hu with rfl | rfl <;> rfl) | (obtain ⟨_, _, rfl⟩ := hu; rfl)
+  cases A <;> simp only [tagKeys, KeyCount.fpKeys, List.mem_cons, List.not_mem_nil, or_false,
+    List.mem_map] at hu <;>
+    first | (rcases hu with rfl | rfl | rfl | rfl | rfl <;> rfl) | (obtain ⟨_, _, rfl⟩ := hu; rfl)
 
 /-- Keys of a type compared key by key are the same value of Logos exactly when they are the same
 value. -/
@@ -214,7 +215,7 @@ theorem trV_canonK_key {D : List Data} {a b : Value} {A : Ty} (hA : finTag A = t
     obtain ⟨x, rfl, -⟩ := hasV_bv ha
     obtain ⟨y, rfl, -⟩ := hasV_bv hb
     simp [trV]
-  | CharType => cases a <;> exact absurd ha id
+  | CharType | RoundingModeType | FPType _ _ => cases a <;> exact absurd ha id
   | _ => simp [finTag] at hA
 
 /-- Two maps of a type over keys of a listed finite sort are the same SMT value exactly when they

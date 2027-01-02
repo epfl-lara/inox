@@ -189,7 +189,7 @@ theorem eqRoot_part (hO : O.Sound) {P : Program} {GT : List (Callee × List Ty �
     rw [hm, hm] at hu
     exact ⟨_, hu.ok ((hE.eval (Int.le_max_left m 0) _ _).ok hv)⟩
 
-theorem eqAt_vals {P : Program} (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)}
+theorem eqAt_vals {P : Program} [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)}
     {Fs : List Fact} {rule : String} {p : List Nat} {t t' e e' : Expr} (h : eqAt (pCs P) (pSs P) gt (progFuns P) Γ rule p t t' e = some e') :
     ValsTo O P Γ Fs e e' := by
   intro qa env hH _ m v hv
@@ -213,7 +213,7 @@ theorem eqAt_vals {P : Program} (hO : O.Sound) {gt : Expr → List (Callee × Li
   rw [sameValTy_same (P := P) hS hvw ht]
   exact ⟨N, by rw [← hm, ha _ hi']; exact hN⟩
 
-theorem typedStep_vals {P : Program} (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
+theorem typedStep_vals {P : Program} [AsmsSim P] (hO : O.Sound) {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e))
     {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} {s : Step} (h : typedStep (pCs P) (pSs P) gt (progFuns P) Γ e s = some e') :
     ValsTo O P Γ Fs e e' ∧ ValsTo O P Γ Fs e' e := by
   simp only [typedStep, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq] at h

@@ -378,7 +378,7 @@ theorem holds_enablesEqB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
       have hctx := ctx_intended hty hI hnd hsub hsat hbase hE halls
       have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hI hctx
       refine enables_fact_of_means hty hsat.1 hbool
-        ((hI.2 _ hst).trans (startMeans_sem hcy)) fun hbv q hq hq1 => ?_
+        ((hI.2.1 _ hst).trans (startMeans_sem hcy)) fun hbv q hq hq1 => ?_
       have hK : KSound M ((pathsI r).under (__eo_to_smt b)) :=
         kSound_under hty hctx.wf
           (kSound_append (kSound_closeK hctx.close ((pathsI r).defs.length + (pathsI r).ones.length)

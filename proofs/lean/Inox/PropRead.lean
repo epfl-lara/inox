@@ -186,15 +186,14 @@ def tyOfE (S : TySig) : Nat → List (Id × Ty) → Expr → Option Ty
     | .Let x a b => match go a with
       | some T => tyOfE S n ((x, T) :: Γ) b
       | none => tyOfE S n Γ b
-    | .Assume _ b => go b
+    | .Assume _ b | .PropAssume _ b => go b
     | .Equals .. | .And _ | .Or _ | .Implies .. | .Not _ | .IsConstructor .. | .LessThan ..
     | .GreaterThan .. | .LessEquals .. | .GreaterEquals .. | .ElementOfSet .. | .SubsetOf ..
     | .FPEquals .. | .FPLessThan .. | .FPGreaterThan .. | .FPLessEquals .. | .FPGreaterEquals ..
     | .FPIsZero _ | .FPIsInfinite _ | .FPIsNaN _ | .FPIsNegative _ | .FPIsPositive _
     | .FPIsNormal _ | .FPIsSubnormal _ => some .BooleanType
     | .PropAnd _ | .PropOr _ | .PropImplies .. | .PropNot _ | .PropEquals .. | .PropIf ..
-    | .PropAssume .. | .Forall .. | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. =>
-      some .PropType
+    | .Forall .. | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. => some .PropType
     | .StringConcat .. | .SubString .. => some .StringType
     | .StringLength _ | .BVToInt _ | .MultiplicityInBag .. => some .IntegerType
     | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b

@@ -49,11 +49,45 @@ theorem feq_apply (hpred : 0 < n → ∀ env e, fevalA A noGraph O P (n - 1) env
   · simp only [h0, dite_true]
   · simp only [h0, dite_false, hpred (by omega)]; rfl
 
-theorem feq_construct (hpred : 0 < n → ∀ env e, fevalA A noGraph O P (n - 1) env e = eval_with O (qaOf A) P true (n - 1) env e)
+theorem feq_construct (hcap : ∀ env p, A.as (capture env p) p = A.as env p)
+    (hpred : 0 < n → ∀ env e, fevalA A noGraph O P (n - 1) env e = eval_with O (qaOf A) P true (n - 1) env e)
     (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
     fconstructA A noGraph O P n env c tps vs = construct_with O (qaOf A) P true n env c tps vs := by
   rw [fconstructA, construct_with]
-  simp only [feq_call hpred]; rfl
+  simp only [feq_call hpred]
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  dsimp only
+  cases lookup_ctor cs c with
+  | Ok k =>
+    cases k with
+    | Constructor a s b =>
+      dsimp only
+      cases lookup_sort ss s with
+      | Ok srt =>
+        cases srt with
+        | «Sort» i tp inv eq =>
+          cases inv with
+          | none => rfl
+          | some inv =>
+            dsimp only
+            cases call_with O (qaOf A) (Program.Program fs cs ss is eqs ft) true n inv tps (env_types env)
+                [Value.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs] with
+            | Ok h =>
+              cases h with
+              | BoolV b => cases b <;> rfl
+              | PropV t penv =>
+                simp only [qaOf, hcap]
+                cases A.as penv t with
+                | none => rfl
+                | some b => cases b <;> rfl
+              | _ => rfl
+            | Stuck => rfl
+            | OutOfFuel => rfl
+      | Stuck => rfl
+      | OutOfFuel => rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
 
 
 theorem feq_eval_list : ∀ (es : List Expr), (∀ e ∈ es, ∀ env, fevalA A noGraph O P n env e = eval_with O (qaOf A) P true n env e) →
@@ -164,7 +198,7 @@ theorem feq_eval_step (hcap : ∀ env p, A.as (capture env p) p = A.as env p)
     have he : ∀ e : Expr, sizeOf e < s → ∀ env, fevalA A noGraph O P n env e = eval_with O (qaOf A) P true n env e := ih
     cases e <;> simp at hs <;> rw [fevalA, eval_with] <;>
       simp (disch := omega) only [he, hL, hA, hO, hBE, hME, hb, hi, hr, hst, hse, hbg,
-                feq_call hpred, feq_apply hpred, feq_construct hpred]
+                feq_call hpred, feq_apply hpred, feq_construct hcap hpred]
     case PropAssume p b =>
       simp only [qaOf, hcap]
       cases A.as env p with

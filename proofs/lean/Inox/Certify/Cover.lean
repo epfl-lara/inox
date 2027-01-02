@@ -99,10 +99,81 @@ theorem entailedFrom_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
         exact Inox.Justified.imp_true_right (eval_bool hty hwf hgb)
     · cases h
 
+/-- The conditions of the `ite`s at the top of `t`, and in their branches. -/
+def iteCondsTop : SmtTerm → List SmtTerm
+  | .ite k a b => k :: (iteCondsTop a ++ iteCondsTop b)
+  | _ => []
+
+/-- The conditions of the `ite`s at the top of `u`, or of the term that a clause of the steps `r` defines `u` as. -/
+def sideConds (r : TermSteps) (u : SmtTerm) : List SmtTerm :=
+  iteCondsTop u ++ match (r.fresh.flatMap Step.clauses).findSome? (fun d => match __eo_to_smt d with
+      | .eq c w => if c = u then some w else none
+      | _ => none) with
+    | some w => iteCondsTop w
+    | none => []
+
+/-- The conditions that `entailedSplit` splits an equation `t` on, possibly under a guard: those of the `ite`s of
+its sides, or of what they are defined as, at most four. -/
+def splitConds (r : TermSteps) (t : Term) : List SmtTerm :=
+  let e := match __eo_to_smt t with
+    | .imp _ (.eq a b) | .eq a b => sideConds r a ++ sideConds r b
+    | _ => []
+  e.eraseDups.take 4
+
+/-- Whether `t`, or `(=> g φ)` with `φ` under the literals of `g`, follows from the clauses of the cache `c` where the
+condition `k` is true, and where it is false. -/
+def splitAt (c : Thunk Refute.RCache) (k : SmtTerm) (t : Term) : Bool :=
+  match t with
+  | .Apply (.Apply (.UOp .imp) g) φ =>
+    (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits (__eo_to_smt g) true ++ lits k true))).entailedBy
+        (__eo_to_smt φ) &&
+      (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits (__eo_to_smt g) true ++ lits k false))).entailedBy
+        (__eo_to_smt φ)
+  | _ =>
+    (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits k true))).entailedBy (__eo_to_smt t) &&
+      (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits k false))).entailedBy (__eo_to_smt t)
+
+/-- Whether `t` follows from the clauses of the cache `c` by cases on one of the conditions `ks`. -/
+def entailedSplit (c : Thunk Refute.RCache) (ks : List SmtTerm) (t : Term) : Bool :=
+  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+    ks.any fun k => decide (__smtx_typeof k = SmtType.Bool) && splitAt c k t
+
+theorem ksound_append {M : SmtModel} {K K' : List (SmtTerm × Bool)} (h : KSound M K) (h' : KSound M K') :
+    KSound M (K ++ K') := fun p hp => (List.mem_append.mp hp).elim (h p) (h' p)
+
+/-- What `entailedSplit` decides holds where the clauses of the cache do. -/
+theorem entailedSplit_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {c : Thunk Refute.RCache} (hc : c.get.Sound M) {ks : List SmtTerm} {t : Term} (h : entailedSplit c ks t = true) :
+    __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+  simp only [entailedSplit, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+  obtain ⟨htb, k, -, hkb, h⟩ := h
+  have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
+  obtain ⟨β, hβ⟩ := eval_bool hty hwf hkb
+  unfold splitAt at h
+  split at h
+  · next g φ =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hgb, hφb⟩ := typeof_imp_bool (x := __eo_to_smt g) (y := __eo_to_smt φ) htb
+    show __smtx_model_eval_imp _ _ = _
+    obtain ⟨b, hb⟩ := eval_bool hty hwf hgb
+    cases b
+    · rw [hb]
+      exact Inox.Justified.imp_false_left (eval_bool hty hwf hφb)
+    · have he : (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits (__eo_to_smt g) true ++ lits k β))).entailedBy
+          (__eo_to_smt φ) = true := by cases β <;> simp_all
+      rw [entailCacheR_sound (rc := Thunk.mk fun _ => c.get.extend (lits (__eo_to_smt g) true ++ lits k β)) hty hgood hwf
+        (Refute.RCache.extend_sound hty hwf hc (ksound_append (lits_sound _ true hb) (lits_sound _ β hβ))) he]
+      exact Inox.Justified.imp_true_right (eval_bool hty hwf hgb)
+  · simp only [Bool.and_eq_true] at h
+    have he : (Inox.entailCacheR [] (Thunk.mk fun _ => c.get.extend (lits k β))).entailedBy (__eo_to_smt t) = true := by
+      cases β <;> simp_all
+    exact entailCacheR_sound (rc := Thunk.mk fun _ => c.get.extend (lits k β)) hty hgood hwf
+      (Refute.RCache.extend_sound hty hwf hc (lits_sound _ β hβ)) he
+
 /-- Whether `t` follows from the clauses of the cache `c`, also where the counterexamples are ones,
-if `cx`. -/
+if `cx`, or by cases on a condition of an `ite` of its sides (`entailedSplit`). -/
 def follows (r : TermSteps) (cx : Bool) (c : Thunk Refute.RCache) (t : Term) : Bool :=
-  entailedFrom c t || (cx && cxCoversI r c.get t)
+  entailedFrom c t || (cx && cxCoversI r c.get t) || entailedSplit c (splitConds r t) t
 
 /-- Whether each fact of the list follows from the clauses of the table `N` near it, or `cov` covers it, or it
 follows (`follows`) from the clauses of the cache `c` and the facts before it. It stops at the first that
@@ -301,7 +372,7 @@ theorem coverFrom_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
     simp only [coverFrom, follows, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨ht, hts⟩ := h
     refine ⟨?_, ?_⟩
-    · rcases ht with ht | ht | ht | ⟨hx, ht⟩
+    · rcases ht with ht | ht | (ht | ⟨hx, ht⟩) | ht
       · exact .inr fun M hM hsat =>
           hN t ht M hM ⟨hsat.1, fun a ha => hsat.2 a (List.mem_append_left _ ha)⟩
       · exact .inl ht
@@ -309,6 +380,7 @@ theorem coverFrom_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
       · exact .inr fun M hM hsat => cxCoversI_sound hty hsat.1
           (hcx hx M hM ⟨hsat.1, fun a ha => hsat.2 a (List.mem_append_left _ ha)⟩) hsat.2
           (hc M hM hsat) ht
+      · exact .inr fun M hM hsat => entailedSplit_sound hty hsat.1 (hc M hM hsat) ht
     · rw [List.append_assoc]
       refine coverFrom_sound hty hN hcx ts (fun M hM hsat => ?_) hts
       rw [← List.append_assoc] at hsat
@@ -350,11 +422,27 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
 
 /-! ## What the input gives of them -/
 
-/-- Whether the counterexamples of the quantifiers of the query are ones: there are none, or each
-is at a variable that the link gives any value (`cxCheck`), or the base clauses make its instance
-hold only where its quantifier does (`cxVacCheck`). -/
-def cxsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  r.skolems.isEmpty || cxCheck R r L || cxVacCheck r
+/-- The quantifier of the counterexample is one that the query assumes (`Paths.alls`): it
+holds in the models that agree with a solution (`eval_allForall`), whatever its instance. -/
+def cxAllB (r : TermSteps) : Term × Term × Term × Term → Bool :=
+  fun (_, _, q, _) => match __eo_to_smt q with
+    | .not (.exists s _ _) => (pathsOf r).alls.any fun a =>
+      paramsB [(a.1, a.2.1)] [.Var s a.2.1] && smtNoReal a.2.1 &&
+        decide (__eo_to_smt q = .not (.exists s a.2.1 (.not
+          (substSmt (bindParams [(a.1, a.2.1)] [.Var s a.2.1]) a.2.2))))
+    | _ => false
 
+/-- Whether a counterexample of a quantifier of the query is one whatever the input: the base clauses make its
+instance hold only where its quantifier does (`cxVacB`), or the query assumes the quantifier (`cxAllB`). -/
+def cxQueryB (r : TermSteps) (s : Term × Term × Term × Term) : Bool :=
+  cxVacB r s || cxAllB r s
+
+/-- Whether the counterexamples of the quantifiers of the query are ones, each for its own reason (`cxQueryB`). -/
+def cxsOk (r : TermSteps) : Bool :=
+  r.skolems.all (cxQueryB r)
+
+/-- The counterexamples of the query that are shown to be ones. -/
+def okSkolems (r : TermSteps) : List (Term × Term × Term × Term) :=
+  r.skolems.filter (cxQueryB r)
 
 end Inox.Certify

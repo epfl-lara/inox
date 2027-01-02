@@ -41,7 +41,7 @@ theorem erase_esubst_zip (tps : List Id) (Us : List Ty) (T : Ty) :
   erase_tsubst_zip tps Us (erase T)
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf}
+variable {Ws : Oracle → Prop} {Os O Ot : Oracle} {P : Program} {l : Leaf}
 
 /-- At the scalar types, related values are the same value of the type. -/
 theorem tr_scalar {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
@@ -51,7 +51,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo | comp | sem => rcases hT with h | h | h <;> cases h
-  | set _ | setS | bag _ | map _ _ | mapS _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
+  | set _ | setS | bag _ | map _ _ | mapS _ _ | clo | prop | any | refine _ => rcases hT with h | h | h <;> cases h
   | perm _ _ ha hb hc =>
     refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
@@ -146,8 +146,8 @@ theorem isTy_inv {U : Ty} {r : Option Ty} (h : isTy U r = true) : r = some U := 
 
 /-- The characters of a string result are valid codes. -/
 theorem str_vc {n : Int} {e1 : Env} {a : Expr} {g : Int → Result Value} {cs : List Int}
-    (h : ER (TRq Ws P l (erase .StringType)) (eval O P true n e1 a) g)
-    (hv : eval_string O P true n e1 a = .Ok cs) : valid_chars cs = true := by
+    (h : ER (TRq Ws P l (erase .StringType)) (eval Os P true n e1 a) g)
+    (hv : eval_string Os P true n e1 a = .Ok cs) : valid_chars cs = true := by
   rw [eval_string] at hv
   split at hv
   · rename_i w hw
@@ -159,8 +159,8 @@ theorem str_vc {n : Int} {e1 : Env} {a : Expr} {g : Int → Result Value} {cs : 
   all_goals cases hv
 
 theorem er_string {n : Int} {e1 e2 : Env} {a : Expr}
-    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER Eq (eval_string O P true n e1 a) (fun m => eval_string O P true m e2 a) := by
+    (h : ER Eq (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER Eq (eval_string Os P true n e1 a) (fun m => eval_string Ot P true m e2 a) := by
   intro v hv
   rw [eval_string] at hv
   split at hv
@@ -174,8 +174,8 @@ theorem er_string {n : Int} {e1 e2 : Env} {a : Expr}
   all_goals cases hv
 
 theorem er_rm {n : Int} {e1 e2 : Env} {a : Expr}
-    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER Eq (eval_rm O P true n e1 a) (fun m => eval_rm O P true m e2 a) := by
+    (h : ER Eq (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER Eq (eval_rm Os P true n e1 a) (fun m => eval_rm Ot P true m e2 a) := by
   intro v hv
   rw [eval_rm] at hv
   split at hv
@@ -189,8 +189,8 @@ theorem er_rm {n : Int} {e1 e2 : Env} {a : Expr}
   all_goals cases hv
 
 theorem er_int {n : Int} {e1 e2 : Env} {a : Expr}
-    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER Eq (eval_int O P true n e1 a) (fun m => eval_int O P true m e2 a) := by
+    (h : ER Eq (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER Eq (eval_int Os P true n e1 a) (fun m => eval_int Ot P true m e2 a) := by
   intro v hv
   rw [eval_int] at hv
   split at hv
@@ -204,8 +204,8 @@ theorem er_int {n : Int} {e1 e2 : Env} {a : Expr}
   all_goals cases hv
 
 theorem er_bool {n : Int} {e1 e2 : Env} {a : Expr}
-    (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
-    ER Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a) := by
+    (h : ER Eq (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER Eq (eval_bool Os P true n e1 a) (fun m => eval_bool Ot P true m e2 a) := by
   intro v hv
   rw [eval_bool] at hv
   split at hv
@@ -220,8 +220,8 @@ theorem er_bool {n : Int} {e1 e2 : Env} {a : Expr}
 
 /-- A conjunction of Booleans that evaluate alike. -/
 theorem er_and {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
-    (∀ a ∈ es, ER Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a)) →
-    ER (TRq Ws P l .BooleanType) (eval_and O P true n e1 es) (fun m => eval_and O P true m e2 es)
+    (∀ a ∈ es, ER Eq (eval_bool Os P true n e1 a) (fun m => eval_bool Ot P true m e2 a)) →
+    ER (TRq Ws P l .BooleanType) (eval_and Os P true n e1 es) (fun m => eval_and Ot P true m e2 es)
   | [], _ => fun v hv => by
     rw [eval_and] at hv; cases hv
     exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval_and]⟩
@@ -245,8 +245,8 @@ theorem er_and {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
 
 /-- A disjunction of Booleans that evaluate alike. -/
 theorem er_or {n : Int} {e1 e2 : Env} : ∀ {es : List Expr},
-    (∀ a ∈ es, ER Eq (eval_bool O P true n e1 a) (fun m => eval_bool O P true m e2 a)) →
-    ER (TRq Ws P l .BooleanType) (eval_or O P true n e1 es) (fun m => eval_or O P true m e2 es)
+    (∀ a ∈ es, ER Eq (eval_bool Os P true n e1 a) (fun m => eval_bool Ot P true m e2 a)) →
+    ER (TRq Ws P l .BooleanType) (eval_or Os P true n e1 es) (fun m => eval_or Ot P true m e2 es)
   | [], _ => fun v hv => by
     rw [eval_or] at hv; cases hv
     exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval_or]⟩
@@ -407,6 +407,25 @@ theorem lookup_trim_stuck {e : Expr} {l1 l2 : List Binding} {x : Id}
   · exact Inox.Canon.lookup_not_mem fun v hm =>
       hx ((Inox.Canon.mem_trim e [] l2 x v).1 (Inox.Canon.mem_sort.mp hm)).1
 
+/-- Environments are related in a context as in it without refinements. -/
+theorem TEnvq.erased {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2) :
+    TEnvq Ws P l (Γ.map fun p => (p.1, erase p.2)) vs1 vs2 := by
+  have hm : ∀ {Γ : List (Id × Ty)} {z T}, ibVarTy (Γ.map fun p => (p.1, erase p.2)) z = some T →
+      ∃ U, ibVarTy Γ z = some U ∧ erase T = erase U := by
+    intro Γ z T
+    induction Γ with
+    | nil => intro h; cases h
+    | cons p Γ ih =>
+      obtain ⟨y, U⟩ := p
+      simp only [List.map_cons, ibVarTy]
+      split
+      · intro h; cases h; exact ⟨U, rfl, erase_erase U⟩
+      · exact ih
+  refine ⟨fun x T a hx => ?_, fun x T a a' hx => ?_, fun x T hx => ?_⟩ <;> obtain ⟨U, hU, he⟩ := hm hx
+  · exact h.1 x U a hU
+  · rw [he]; exact h.2.1 x U a a' hU
+  · exact h.2.2 x U hU
+
 /-- Related environments give the variables of a term of `eqVars` the same values, so the
 term captures the same environment from them. -/
 theorem capture_eqVars {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvq Ws P l Γ vs1 vs2)
@@ -458,8 +477,8 @@ theorem er_tlist {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id
     {Γ : List (Id × Ty)} {e1 e2 : Env} {n : Int} :
     ∀ {es : List Expr} {Ts : List Ty}, tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
     (∀ a ∈ es, ∀ T, tcE (pCs P) (pSs P) GT σ Γ a = some T →
-      ER (TRq Ws P l (erase T)) (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
-    ER (TRLq Ws P l (erase_all Ts)) (eval_list O P true n e1 es) (fun m => eval_list O P true m e2 es)
+      ER (TRq Ws P l (erase T)) (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) →
+    ER (TRLq Ws P l (erase_all Ts)) (eval_list Os P true n e1 es) (fun m => eval_list Ot P true m e2 es)
   | [], Ts, h, _, v, hv => by
     rw [tcL] at h; cases h
     rw [eval_list] at hv; cases hv
@@ -512,20 +531,150 @@ theorem tcP_cons {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee 
     · rename_i V' hV; rw [hV, ebeq_sound h2]
     · cases h2
 
+theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true →
+      ∀ {k c : Expr}, ExprPair.ExprPair k c ∈ es →
+        tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V
+  | .ExprPair a b :: es, h, k, c, hm => by
+    obtain ⟨h1, h2, h3⟩ := tcP_cons h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact ⟨h1, h2⟩
+    · exact tcP_mem h3 hm
+
+section
+variable {n : Int} {e1 e2 : Env}
+
+theorem er_tset {a : Expr} {T : Ty}
+    (h : ER (TRq Ws P l (.SetType T)) (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER (TRq Ws P l (.SetType T)) (eval_set Os P true n e1 a) (fun m => eval_set Ot P true m e2 a) := by
+  intro v hv
+  rw [eval_set] at hv
+  split at hv
+  · rename_i w hw
+    obtain ⟨N, w', hww, hN⟩ := h w hw
+    split at hv
+    · cases hv
+      cases hww with
+      | base h => simp [baseV] at h
+      | set h' hok => exact ⟨N, _, .set h' hok, fun m hm => by dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
+      | setS hT hx hy h' hm' hok =>
+        exact ⟨N, _, .setS hT hx hy h' hm' hok, fun m hm => by
+          dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
+      | perm hT hKc ha hb hc =>
+        cases w'
+        case SetV =>
+          exact ⟨N, _, .perm hT hKc ha hb hc, fun m hm => by
+            dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
+        all_goals simp [valTy, baseV] at hb
+      | permK hT hKc ha hb hc =>
+        cases w'
+        case SetV =>
+          exact ⟨N, _, .permK hT hKc ha hb hc, fun m hm => by
+            dsimp only at hN ⊢; rw [eval_set, hN m hm]⟩
+        all_goals simp [valTy, baseV] at hb
+    · cases hv
+  all_goals cases hv
+
+theorem er_tbag {a : Expr} {T : Ty}
+    (h : ER (TRq Ws P l (.BagType T)) (eval Os P true n e1 a) (fun m => eval Ot P true m e2 a)) :
+    ER (TRq Ws P l (.BagType T)) (eval_bag Os P true n e1 a) (fun m => eval_bag Ot P true m e2 a) := by
+  intro v hv
+  rw [eval_bag] at hv
+  split at hv
+  · rename_i w hw
+    obtain ⟨N, w', hww, hN⟩ := h w hw
+    split at hv
+    · cases hv
+      cases hww with
+      | base h => simp [baseV] at h
+      | bag h' => exact ⟨N, _, .bag h', fun m hm => by dsimp only at hN ⊢; rw [eval_bag, hN m hm]⟩
+      | perm hT | permK hT => simp [foTy] at hT
+    · cases hv
+  all_goals cases hv
+
+end
+
+theorem value_eq_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).value_eq = O.value_eq := rfl
+
+theorem values_eq_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).values_eq = O.values_eq := rfl
+
+theorem set_contains_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).set_contains = O.set_contains := rfl
+
+theorem subset_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).subset = O.subset := rfl
+
+theorem bag_get_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).bag_get = O.bag_get := rfl
+
+theorem sub_bag_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).sub_bag = O.sub_bag := rfl
+
+theorem map_get_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).map_get = O.map_get := rfl
+
+theorem same_entries_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).same_entries = O.same_entries := rfl
+
+theorem resolve_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).resolve = O.resolve := rfl
+
+theorem resolve_params_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).resolve_params = O.resolve_params := rfl
+
+theorem resolve_all_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).resolve_all = O.resolve_all := rfl
+
+theorem lambdas_with (O : Oracle) (qa : Question → Bool) : (O.withAnswers qa).lambdas = O.lambdas := rfl
+
+/-! ## Operations on collections, which ask no questions -/
+
+section
+set_option smartUnfolding false
+
+theorem set_insert_with (O : Oracle) (qa : Question → Bool) : set_insert (O.withAnswers qa) = set_insert O := by
+  with_unfolding_all rfl
+
+theorem set_insert_all_with (O : Oracle) (qa : Question → Bool) : set_insert_all (O.withAnswers qa) = set_insert_all O := by
+  with_unfolding_all rfl
+
+theorem set_filter_with (O : Oracle) (qa : Question → Bool) : set_filter (O.withAnswers qa) = set_filter O := by
+  with_unfolding_all rfl
+
+theorem bag_remove_with (O : Oracle) (qa : Question → Bool) : bag_remove (O.withAnswers qa) = bag_remove O := by
+  with_unfolding_all rfl
+
+theorem bag_set_with (O : Oracle) (qa : Question → Bool) : bag_set (O.withAnswers qa) = bag_set O := by
+  with_unfolding_all rfl
+
+theorem bag_merge_with (O : Oracle) (qa : Question → Bool) : bag_merge (O.withAnswers qa) = bag_merge O := by
+  with_unfolding_all rfl
+
+theorem bag_add_all_with (O : Oracle) (qa : Question → Bool) : bag_add_all (O.withAnswers qa) = bag_add_all O := by
+  with_unfolding_all rfl
+
+theorem map_remove_with (O : Oracle) (qa : Question → Bool) : map_remove (O.withAnswers qa) = map_remove O := by
+  with_unfolding_all rfl
+
+theorem map_put_with (O : Oracle) (qa : Question → Bool) : map_put (O.withAnswers qa) = map_put O := by
+  with_unfolding_all rfl
+
+theorem map_without_with (O : Oracle) (qa : Question → Bool) : map_without (O.withAnswers qa) = map_without O := by
+  with_unfolding_all rfl
+
+theorem map_take_with (O : Oracle) (qa : Question → Bool) : map_take (O.withAnswers qa) = map_take O := by
+  with_unfolding_all rfl
+
+end
+
+/-- Replaces the operations that ask no questions by those of the oracle without the answers. -/
+macro "wa" l:(Lean.Parser.Tactic.location)? : tactic => `(tactic| try simp only [value_eq_with, values_eq_with, set_contains_with, subset_with, bag_get_with, sub_bag_with, map_get_with, same_entries_with, resolve_with, resolve_params_with, resolve_all_with, lambdas_with, set_insert_with, set_insert_all_with, set_filter_with, bag_remove_with, bag_set_with, bag_merge_with, bag_add_all_with, map_remove_with, map_put_with, map_without_with, map_take_with] $[$l]?)
+
 variable (hO : O.SoundRest) (hM : CallMono O P) {n : Int} (hC : EqResp O P n)
 include hO hM hC
 
 /-- The entries of a type-checked bag literal are related. -/
-theorem er_tbag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+theorem er_tbag_entries {qs qt : Question → Bool} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {T : Ty}
     (hT : eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true) :
     ∀ {es : List ExprPair} {acc acc' : List BagEntry}, RB (TRq Ws P l (erase T)) acc acc' →
     tcP (pCs P) (pSs P) GT σ Γ T .IntegerType es = true →
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ U,
       tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
-    ER (RB (TRq Ws P l (erase T))) (eval_bag_entries O P true n e1 acc es)
-      (fun m => eval_bag_entries O P true m e2 acc' es)
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n e1 a) (fun m => eval (O.withAnswers qt) P true m e2 a)) →
+    ER (RB (TRq Ws P l (erase T))) (eval_bag_entries (O.withAnswers qs) P true n e1 acc es)
+      (fun m => eval_bag_entries (O.withAnswers qt) P true m e2 acc' es)
   | [], _, _, ha, _, _, v, hv => by
     rw [eval_bag_entries] at hv; cases hv
     exact ⟨0, _, ha, fun m _ => by dsimp only; rw [eval_bag_entries]⟩
@@ -538,6 +687,7 @@ theorem er_tbag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
       · rename_i i hi
         split at hv
         · rename_i acc2 hacc
+          rw [bag_set_with] at hacc
           refine absorbV (h k c (.head _) k (.head _) _ hk w hw) ?_
           intro w' hww
           refine absorbV (er_int (er_eq_of_tr (by simp)
@@ -548,21 +698,22 @@ theorem er_tbag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
           refine absorbV (er_tbag_entries hT ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
           intro w2 hw2
           exact closeV 0 w2 (fun m _ h4 h3 h2 h1 => by
-            dsimp only at *; rw [eval_bag_entries, h1, h2]; dsimp only; rw [h3]; exact h4) hw2
+            dsimp only at *; rw [eval_bag_entries, h1, h2]; dsimp only
+            rw [bag_set_with, h3]; exact h4) hw2
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
 
 /-- The entries of a type-checked map literal are related. -/
-theorem er_tmap_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+theorem er_tmap_entries {qs qt : Question → Bool} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     {Γ : List (Id × Ty)} {e1 e2 : Env} {K V : Ty} (hK' : CompP P (erase K)) :
     ∀ {es : List ExprPair} {acc acc' : List MapEntry}, RM (TRq Ws P l (erase K)) (TRq Ws P l (erase V)) acc acc' →
     tcP (pCs P) (pSs P) GT σ Γ K V es = true →
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ U,
       tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      ER (TRq Ws P l (erase U)) (eval O P true n e1 a) (fun m => eval O P true m e2 a)) →
-    ER (RM (TRq Ws P l (erase K)) (TRq Ws P l (erase V))) (eval_map_entries O P true n e1 acc es)
-      (fun m => eval_map_entries O P true m e2 acc' es)
+      ER (TRq Ws P l (erase U)) (eval (O.withAnswers qs) P true n e1 a) (fun m => eval (O.withAnswers qt) P true m e2 a)) →
+    ER (RM (TRq Ws P l (erase K)) (TRq Ws P l (erase V))) (eval_map_entries (O.withAnswers qs) P true n e1 acc es)
+      (fun m => eval_map_entries (O.withAnswers qt) P true m e2 acc' es)
   | [], _, _, ha, _, _, v, hv => by
     rw [eval_map_entries] at hv; cases hv
     exact ⟨0, _, ha, fun m _ => by dsimp only; rw [eval_map_entries]⟩
@@ -575,6 +726,7 @@ theorem er_tmap_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
       · rename_i x hx
         split at hv
         · rename_i acc2 hacc
+          rw [map_put_with] at hacc
           refine absorbV (h k c (.head _) k (.head _) _ hk w hw) ?_
           intro w' hww
           refine absorbV (h k c (.head _) c (.tail _ (.head _)) _ hc x hx) ?_
@@ -585,7 +737,8 @@ theorem er_tmap_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
           refine absorbV (er_tmap_entries hK' ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
           intro w2 hw2
           exact closeV 0 w2 (fun m _ h4 h3 h2 h1 => by
-            dsimp only at *; rw [eval_map_entries, h1, h2]; dsimp only; rw [h3]; exact h4) hw2
+            dsimp only at *; rw [eval_map_entries, h1, h2]; dsimp only
+            rw [map_put_with, h3]; exact h4) hw2
         all_goals cases hv
       all_goals cases hv
     all_goals cases hv
@@ -595,11 +748,13 @@ end
 
 
 set_option hygiene false in
-/-- An expression is smaller than the one that it is part of, whose free variables are then its
+/-- An expression is among the subexpressions of the one that it is part of, whose free variables are then its
 free variables too. -/
 macro "so" : tactic => `(tactic| first
   | omega
-  | exact ⟨by omega, fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩)
+  | exact ⟨by simp [kidsE], fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩
+  | exact ⟨fun _ h => h, fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩
+  | exact ⟨fun _ h => by simp [kidsE, h], fun x hx => by simp [occurs_free, hx], by simp [hQ]⟩)
 
 set_option hygiene false in
 /-- The result of a scalar operator is a value of its type, given its operands' (`hbx`, `hby`,
@@ -714,29 +869,31 @@ theorem forall₂_eval_list {O : Oracle} {P : Program} {G : Ty → Value → Pro
 fuel `n` asks of what evaluation doesn't do by itself: applications and calls keep the relation,
 and the closures of a lambda in related environments are related. What the leaf relation asks of
 arguments holds of the values of expressions in environments of such values. The environments
-of evaluation are those of the invariant `I`, which `Let` keeps. -/
-structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int)
+of evaluation are those of the invariant `I`, which `Let` keeps. The two evaluations may use other
+answers to questions than the relation (`near`): what the first assumes, of the assumptions of `Q`, holds
+for the second, of related values (`asm`). -/
+structure StepOk (Ws : Oracle → Prop) (Os O Ot : Oracle) (P : Program) (l : Leaf) (n : Int)
     (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts)
     (I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop) : Prop where
   app : ∀ {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Value},
     TRq Ws P l (.FunctionType Ts U) f g → TRLq Ws P l Ts xs ys →
       List.Forall₂ (leafAsks l) Ts xs → List.Forall₂ (leafAsks l) Ts ys →
-      ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys)
+      ER (TRq Ws P l U) (apply Os P true n f xs) (fun m => apply Ot P true m g ys)
   call : ∀ {g : Id} {tps Ts : List Ty} {U : Ty}, Q.call g = true →
     findInst GT g tps = some (Ts, U) → ∀ (tps0 : List Ty) (tenv : List TypeBinding)
       {xs ys : List Value}, TRLq Ws P l (erase_all Ts) xs ys →
       List.Forall₂ (leafAsks l) (erase_all Ts) xs → List.Forall₂ (leafAsks l) (erase_all Ts) ys →
       (∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) →
       Side l (erase_all (Intended.resolveA tenv tps0) = tps) →
-      ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs)
-        (fun m => call O P true m g tps0 tenv ys)
+      ER (TRq Ws P l (erase U)) (call Os P true n g tps0 tenv xs)
+        (fun m => call Ot P true m g tps0 tenv ys)
   interp : ∀ {f : Id} {tps Ts : List Ty} {U : Ty}, Q.call f = true →
     findInterp GT f tps = some (Ts, U) → ∀ (tps0 : List Ty) (tenv : List TypeBinding)
       {xs ys : List Value}, TRLq Ws P l (erase_all Ts) xs ys →
       List.Forall₂ (leafAsks l) (erase_all Ts) xs → List.Forall₂ (leafAsks l) (erase_all Ts) ys →
       erase_all (O.resolve_all tenv tps0) = tps →
-      ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
-        (fun m => callInterp O P true m f tps0 tenv ys)
+      ER (TRq Ws P l (erase U)) (callInterp Os P true n f tps0 tenv xs)
+        (fun m => callInterp Ot P true m f tps0 tenv ys)
   ctor : ∀ {c g : Id}, Q.ctor c = true → ctorInv P c = some g → Q.call g = true
   lam : ∀ {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}, Q.lam Γ ps b = true →
@@ -750,17 +907,23 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
   prop : Q.prop = true → ∀ L, l = some L → L.syn
   keeps : ∀ L, l = some L → LeafKeeps Ws P L
-  asks : ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs ws1 ws2 : List Binding}
+  asks : ∀ {W : Oracle} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs ws1 ws2 : List Binding}
     {m : Int} {v : Value}, tcE (pCs P) (pSs P) GT σ Γ e = some T →
-    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ ws1 ws2 → (vs = ws1 ∨ vs = ws2) →
-    leafEnv l Γ vs → Side l (CtxBound Γ vs e) →
-    TyAgree σ tys → leafTys l σ tys → eval O P true m (.Env tys vs) e = .Ok v →
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ ws1 ws2 →
+    (vs = ws1 ∧ W = Os ∨ vs = ws2 ∧ W = Ot) → leafEnv l Γ vs → Side l (CtxBound Γ vs e) →
+    TyAgree σ tys → leafTys l σ tys → eval W P true m (.Env tys vs) e = .Ok v →
     leafAsks l (erase T) v
+  near : (∃ qs, Os = O.withAnswers qs) ∧ ∃ qt, Ot = O.withAnswers qt
+  asm : ∀ {Γ : List (Id × Ty)} {p : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding},
+    Q.asm Γ p = true → (eqVars (pCs P) (pSs P) Γ p = true ∨ assumedAt GT σ Γ p = true) → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 →
+    TyAgree σ tys → leafTys l σ tys → Side l (CtxBound Γ vs1 p ∧ CtxBound Γ vs2 p) →
+    I tys Γ vs1 vs2 → Os.assumption_holds P (capture (.Env tys vs1) p) p = true →
+    Ot.assumption_holds P (capture (.Env tys vs2) p) p = true
   icons : ∀ {tys : List TypeBinding} {Γ : List (Id × Ty)} {ws1 ws2 : List Binding} (y : Id) (U : Ty)
     (a a' : Value), I tys Γ ws1 ws2 → I tys ((y, U) :: Γ) (.Binding y a :: ws1) (.Binding y a' :: ws2)
 
 /-- What `tr_step_s` proves of an expression: its evaluation with the fuel `n` keeps the typed relation. -/
-def StepAt (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int)
+def StepAt (Ws : Oracle → Prop) (Os _O Ot : Oracle) (P : Program) (l : Leaf) (n : Int)
     (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts)
     (I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop) (e : Expr) : Prop :=
   ∀ Γ T tys vs1 vs2,
@@ -768,7 +931,7 @@ def StepAt (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int
     leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
     Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
     partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ vs1 vs2 →
-    ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
+    ER (TRq Ws P l (erase T)) (eval Os P true n (.Env tys vs1) e) (fun m => eval Ot P true m (.Env tys vs2) e)
 
 /-- The file of `Inox/Joined/LamTREval/` that proves `StepAt` of an expression: the expressions are
 split by their forms so that the files build side by side. -/
@@ -791,5 +954,77 @@ def evalPart : Expr → Nat
   | .Not .. | .Tuple .. | .TupleSelect .. | .IsConstructor .. | .Lambda .. | .Application ..
   | .FunctionInvocation .. | .UninterpretedCall .. | .ADT .. | .Equals .. | .FiniteSet .. => 5
   | _ => 6
+
+/-- The keys and values of entries. -/
+def pairExprs : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair k v :: es => k :: v :: pairExprs es
+
+theorem pairExprs_mem {k v : Expr} : ∀ {es : List ExprPair}, ExprPair.ExprPair k v ∈ es →
+    k ∈ pairExprs es ∧ v ∈ pairExprs es
+  | .ExprPair a b :: es, h => by
+    rcases List.mem_cons.1 h with h | h
+    · cases h; simp [pairExprs]
+    · have := pairExprs_mem h
+      simp [pairExprs, this.1, this.2]
+
+theorem sizeOf_pairExprs {a : Expr} : ∀ {es : List ExprPair}, a ∈ pairExprs es → sizeOf a < sizeOf es
+  | .ExprPair k v :: es, h => by
+    simp only [pairExprs, List.mem_cons] at h
+    simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec]
+    rcases h with rfl | rfl | h
+    · omega
+    · omega
+    · have := sizeOf_pairExprs h; omega
+
+/-- The subexpressions of `e` that its evaluation evaluates by itself: not the bodies of lambdas, nor what
+propositions are made of. -/
+def kidsE : Expr → List Expr
+  | .Let _ a b | .Assume a b | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b
+  | .Modulo a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+  | .BVLShiftRight a b | .FPMax a b | .FPMin a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
+  | .GreaterEquals a b | .FPEquals a b | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b
+  | .FPGreaterEquals a b | .StringConcat a b | .FPRound a b | .Sqrt a b | .FPCast _ _ a b
+  | .FPToBV _ _ a b | .Implies a b | .Equals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+  | .SetIntersection a b | .SetDifference a b | .SetUnion a b | .BagAdd a b | .MultiplicityInBag a b
+  | .BagIntersection a b | .BagUnion a b | .BagDifference a b | .MapApply a b => [a, b]
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c => [a, b, c]
+  | .FPFMA a b c d => [a, b, c, d]
+  | .UMinus a | .BVNot a | .FPUMinus a | .FPAbs a | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a
+  | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a | .BVNarrowingCast a _
+  | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a
+  | .StringLength a | .FPFromBinary _ _ a | .FPToReal a | .Not a | .ADTSelector a _ | .TupleSelect a _
+  | .IsConstructor a _ | .PropAssume _ a => [a]
+  | .And es | .Or es | .Tuple es | .ADT _ _ es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es
+  | .FiniteSet es _ => es
+  | .Application f es => f :: es
+  | .FiniteBag es _ => pairExprs es
+  | .FiniteMap es d _ _ => d :: pairExprs es
+  | _ => []
+
+theorem sizeOf_kidsE {a e : Expr} (h : a ∈ kidsE e) : sizeOf a < sizeOf e := by
+  cases e <;> simp only [kidsE, List.mem_cons, List.not_mem_nil, or_false] at h <;> simp <;>
+    first
+      | omega
+      | (subst h; omega)
+      | (rcases h with rfl | rfl <;> omega)
+      | (rcases h with rfl | rfl | rfl <;> omega)
+      | (rcases h with rfl | rfl | rfl | rfl <;> omega)
+      | (have := List.sizeOf_lt_of_mem h; omega)
+      | (have := sizeOf_pairExprs h; omega)
+      | (rcases h with rfl | h
+         · omega
+         · first
+            | (have := List.sizeOf_lt_of_mem h; omega)
+            | (have := sizeOf_pairExprs h; omega))
+
+/-- The forms whose evaluation is more than an operation on the values of the subexpressions: the relation
+is kept in them by what `StepOk` asks. -/
+def hardE : Expr → Bool
+  | .Let .. | .Application .. | .FunctionInvocation .. | .UninterpretedCall .. | .ADT .. | .Lambda ..
+  | .PropAssume .. | .PropAnd .. | .PropOr .. | .PropImplies .. | .PropNot .. | .PropEquals .. | .PropIf ..
+  | .Forall .. | .ExtEquals .. | .ExtElementOfSet .. | .ExtSubsetOf .. => true
+  | _ => false
 
 end Inox.Joined

@@ -137,7 +137,7 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
     all_goals simp only [perTy, perFo_false hf, Bool.false_eq_true] at hT
 
 /-- The elements of sets of one class are matched, each with one of the other of the same class. -/
-theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P T = true) {a b : Value}
+theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) (hFit : Fits (World O P) (.admitted O P) P) {T : Ty} (hT : perTy P T = true) {a b : Value}
     (h : CSame O P (.SetType T) a b) : ∃ t xs t' ys, a = .SetV t xs ∧ b = .SetV t' ys ∧
       SetR (CSame O P T) xs ys := by
   induction h with
@@ -170,7 +170,7 @@ theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P 
         obtain ⟨_, _, _, _, e1, e2, hr, -⟩ := tr_setRel h1
         cases e1; cases e2
         exact mk hr fun x y sx sy h => h.2.2.elim
-          (fun h => .step ⟨sx, sy, .inl (.tr l hl h (hl.symm world_self _ _ _ h))⟩)
+          (fun h => .step ⟨sx, sy, .inl (.tr l hl h (hl.symm world_self hFit _ _ _ h))⟩)
           (csame_of_ce hO _ T x y (Nat.lt_succ_self _) hT sx sy)
       | per on h =>
         obtain ⟨-, -, _, _, _, _, e1, e2, hr⟩ := (perT_set hf).1 (h O world_self)

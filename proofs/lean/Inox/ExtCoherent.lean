@@ -357,7 +357,8 @@ theorem Oracle.Answered.extVariant (hT : O.Answered) : O.extVariant.Answered whe
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
   toAnswered := hT.toAnswered.extVariant
-  admits_iff t v := hT.admits_iff t v
+  admits_iff := hT.admits_iff
+  noOpaque_partial := hT.noOpaque_partial
 
 /-- The variant is sound. -/
 theorem Oracle.Answered.extVariant_sound (hT : O.Answered) (hO : O.SoundRest) :

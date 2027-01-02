@@ -2,6 +2,7 @@
 module
 
 public import Inox.Justified
+public import Inox.ClassCodes
 public import Inox.QuantSubst
 public import Inox.Bridge.Binders
 import all Inox.Semantics
@@ -25,8 +26,8 @@ A counterexample of a quantifier `q` of the query, at the symbol `k`, with the i
 (`Justified.CxOk`) where `ψ` is true only where `q` is. Whatever `k` is, that holds where the base
 clauses make `ψ` false, and where `q` is `(forall s (=> A B))` with an antecedent `A` that has no
 variable, it holds where the base clauses make `A` or `ψ` false: where `A` is false, `q` is true.
-So where the base clauses entail `(not ψ)`, or `(or (not A) (not ψ))` (`cxVacCheck`), the
-counterexamples are ones in each model of the base clauses (`cxOk_of_vac`).
+So where the base clauses entail `(not ψ)`, or `(or (not A) (not ψ))` (`cxVacB`), the
+counterexample is one in each model of the base clauses (`cx_of_vac`).
 -/
 
 namespace Inox.Justified
@@ -64,9 +65,8 @@ def vacSkolemB (base : List SmtTerm) (qs ψs : SmtTerm) : Bool :=
   | none => false
 
 /-- Each counterexample instance is one that `vacSkolemB` accepts. -/
-def cxVacCheck (r : TermSteps) : Bool :=
-  r.skolems.all fun (_, _, q, ψ) =>
-    vacSkolemB (r.base.map __eo_to_smt) (__eo_to_smt q) (__eo_to_smt ψ)
+def cxVacB (r : TermSteps) : Term × Term × Term × Term → Bool :=
+  fun (_, _, q, ψ) => vacSkolemB (r.base.map __eo_to_smt) (__eo_to_smt q) (__eo_to_smt ψ)
 
 /-- Where the base clauses hold, the instance that `vacSkolemB` accepts is true only where the
 quantifier is. -/
@@ -116,14 +116,14 @@ theorem vacSkolemB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       rw [he]
       rfl
 
-/-- Where the base clauses hold, the counterexamples of `cxVacCheck` are ones. -/
-theorem cxOk_of_vac (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
-    (hc : cxVacCheck r = true)
-    (hB : ∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) :
-    CxOk r M := by
-  intro c k q ψ hmem hψ
-  exact vacSkolemB_sound hty hwf (fun x hx => by
+/-- Where the base clauses hold, a counterexample of `cxVacB` is one. -/
+theorem cx_of_vac (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
+    {c k q ψ : Term} (h : cxVacB r (c, k, q, ψ) = true)
+    (hB : ∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true)
+    (hψ : __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true) :
+    __smtx_model_eval M (__eo_to_smt q) = SmtValue.Boolean true :=
+  vacSkolemB_sound hty hwf (fun x hx => by
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
-    exact hB a ha) (List.all_eq_true.mp hc _ hmem) hψ
+    exact hB a ha) h hψ
 
 end Inox.Justified

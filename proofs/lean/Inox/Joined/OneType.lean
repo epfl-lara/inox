@@ -96,8 +96,8 @@ theorem tcva_uniq (hO : O.SoundRest) : ∀ n (v : Value), sizeOf v < n → ∀ T
     | base hb => cases T' <;> simp [baseV] at hb
     | refine _ => exact absurd hT' (by simp only [erase]; exact erase_ne_refinement _)
     | @clo _ _ _ _ GT' hGT' σ' Γ' U' hb' hbd' hval' hag' =>
-    obtain ⟨gt1, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
-    obtain ⟨gt2, rfl⟩ : ∃ gt, instL gt = GT' := ⟨_, instL_surj GT'⟩
+    obtain ⟨gt1, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj hGT.shape⟩
+    obtain ⟨gt2, rfl⟩ : ∃ gt, instL gt = GT' := ⟨_, instL_surj hGT'.shape⟩
     obtain ⟨gt, -, hA1, hA2⟩ := GoodInsts.merge (instances_ok_of_gtOk hGT) (instances_ok_of_gtOk hGT')
     obtain ⟨e1, ht1⟩ := clo_type_of hO hA1 hb hag
     obtain ⟨e2, ht2⟩ := clo_type_of hO hA2 hb' hag'

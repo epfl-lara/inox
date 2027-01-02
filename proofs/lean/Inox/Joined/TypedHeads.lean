@@ -277,9 +277,9 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       · next w hw =>
         have hBa : CtxBound Γ vs a := fun x hx => hB x (by simp [occurs_free, hx])
         have hLa : LamsAt (.admitted O R.program) R.program GT σ Γ0 [] vs0 Γ a :=
-          fun Δ ps b hm => hL Δ ps b (.letA hm)
+          hL.letA
         have hwt := tcva_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT hU hLa hRt hΓ hBa hag w hw
-        refine ih _ b T _ m v h2 hT (fun Δ ps b hm => hL Δ ps b (.letV hU hm)) (hRt.cons y U w)
+        refine ih _ b T _ m v h2 hT (hL.letV hU) (hRt.cons y U w)
           (ctxV_cons hΓ y hwt)
           (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) U w)
           (headEnv_cons hE y fun ha => ?_) hv
@@ -393,6 +393,21 @@ def headCap (R : InputRead) (T : Ty) : Bool :=
   foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
     appTy R (erase T) && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)
 
+/-- The types of the variables of `Γ` whose function values Inox types (`HeadEnv`). -/
+def headTys (R : InputRead) (Γ : List (Id × Ty)) : List (Id × Ty) :=
+  Γ.filterMap fun p => ((ibVarTy Γ p.1).filter fun T => appTy R (erase T)).map fun T => (p.1, erase T)
+
+omit [KeepsAdmitted O R.program] hO hGT in
+/-- The variables of an environment of `HeadEnv` have values of the types of `headTys`. -/
+theorem headTys_ok {Γ : List (Id × Ty)} {vs : List Binding} (h : HeadEnv O R Γ vs) :
+    VarsT O R.program (headTys R Γ) vs := by
+  intro x T w hx hw
+  obtain ⟨p, -, he⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
+  obtain ⟨U, hU, he⟩ := Option.map_eq_some_iff.mp he
+  cases he
+  obtain ⟨hU, ha⟩ := Option.filter_eq_some_iff.mp hU
+  exact h _ _ _ hU hw ha
+
 /-- The lambda `e` captures values of `headCap`, and its body, which assumes nothing, has values of its type at any
 arguments (`typedAs`), where the lambdas in it are nested within `n`. -/
 def lamHead (R : InputRead) (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List Ty × List Ty × Ty))
@@ -401,7 +416,8 @@ def lamHead (R : InputRead) (W : List (Callee × List Ty × List Ty)) (V : List 
   | n + 1, σ, Γ, e => match e, tcE R.ctors R.sorts GT σ Γ e with
     | .Lambda _ b, some U => ebeq (erase U) U && noAsm R.safe b &&
         (fvE e).all (fun x => (ibVarTy Γ x).any (headCap R)) &&
-        typedAs W V (fun _ => none) R.funs R.ctors R.sorts GT (typedHeadB R V GT (lamHead R W V GT n)) 200 true σ {} Γ [] e U
+        typedAs W V (fun _ => none) R.funs R.ctors R.sorts GT (typedHeadB R V GT (lamHead R W V GT n))
+          R.admits 200 true σ {} Γ (headTys R Γ) e U
     | _, _ => false
 
 /-- `typedHeadB`, with the lambdas of `lamHead`. -/
@@ -411,16 +427,19 @@ def typedHeads (R : InputRead) (W : List (Callee × List Ty × List Ty)) (V : Li
 
 omit [KeepsAdmitted O R.program] hO hGT in
 theorem lamHead_interps (R : InputRead) (is : List Interpretation) : lamHead { R with interps := is } = lamHead R := by
+  have ha : appTy { R with interps := is } = appTy R := by funext T; cases T <;> rfl
   have h : headCap { R with interps := is } = headCap R := by
     funext T
-    have : appTy { R with interps := is } = appTy R := by funext T; cases T <;> rfl
-    simp only [headCap, this]
+    simp only [headCap, ha]
+  have ht : headTys { R with interps := is } = headTys R := by
+    funext Γ
+    simp only [headTys, ha]
   funext W V GT n
   induction n with
   | zero => rfl
   | succ n ih =>
     funext σ Γ e
-    simp only [lamHead, ih, typedHeadB_interps, h]
+    simp only [lamHead, ih, typedHeadB_interps, h, ht]
     rfl
 
 omit [KeepsAdmitted O R.program] hO hGT in
@@ -442,9 +461,9 @@ theorem lamHead_sound [InterpsOk O R] (hRsp : O.Respects) {W : List (Callee × L
     have ht := tcva_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT hT hL hRt hΓ hB hag v hv
     rw [tcE_erased' hT] at ht
     refine typedAs_sound hO hRsp hTW hW hGT (rich_head hO hTW hGT hV (lamHead_sound hRsp hW hV n))
-      (fun _ _ _ => HeadV.typed) hV (fun _ _ h => by cases h) 200 true hag {} Γ [] _ T vs h hU hΓ hB knownV_nil
-      (fun _ => hE) (fun _ _ _ h => by simp at h) m v hv ht ?_
-    by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+      (fun _ _ _ => HeadV.typed) InterpsOk.admits hV (fun _ _ h => by cases h) 200 true hag {} Γ (headTys R Γ) _ T vs h hU hΓ hB knownV_nil
+      (fun _ => hE) (headTys_ok hE) (fun h => absurd rfl h) m v hv ht ?_
+    by_cases hN : O.AdmitsAny R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr ?_)
     rw [eval] at hv

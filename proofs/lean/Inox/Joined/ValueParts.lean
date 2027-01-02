@@ -26,12 +26,16 @@ structure Parts where
   /-- the lambdas, given the types of the variables where they are -/
   lam : List (Id × Ty) → List Param → Expr → Bool
   prop : Bool
+  /-- the assumptions of propositions, given the types of the variables where they are: where propositions are, by
+  default -/
+  asm : List (Id × Ty) → Expr → Bool := fun _ _ => prop
   /-- what `tcE` doesn't type: uninterpreted calls, whose interpretations nothing checks, and
   anything after a `let` of an expression that it doesn't type. None by default -/
   unint : Bool := false
 
 /-- All of them. -/
-def Parts.all : Parts := ⟨fun _ => true, fun _ => true, fun _ _ _ => true, true, true⟩
+def Parts.all : Parts :=
+  { call := fun _ => true, ctor := fun _ => true, lam := fun _ _ _ => true, prop := true, unint := true }
 
 mutual
 /-- The calls, constructions, lambdas and propositions that the evaluation of `e` may come to
@@ -137,9 +141,9 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .PropEquals _ _ => Q.prop
   | .PropIf _ _ _ => Q.prop
   -- Evaluation reads the oracle's answers at a `PropAssume`: a lambda that comes to one may make
-  -- its own typing undetermined (`not_all_admits_typesDet`), so only parts with propositions
+  -- its own typing undetermined (`not_all_admits_typesDet`), so only parts with these assumptions
   -- allow it.
-  | .PropAssume _ b => Q.prop && partsOk Q tc Γ b
+  | .PropAssume p b => Q.asm Γ p && partsOk Q tc Γ b
   | .ExtEquals _ _ => Q.prop
   | .ExtElementOfSet _ _ => Q.prop
   | .ExtSubsetOf _ _ => Q.prop
@@ -185,8 +189,9 @@ theorem partsOk_all_aux {tc : List (Id × Ty) → Expr → Option Ty} : ∀ (s :
     have h3 : ∀ x y z, Parts.all.lam x y z = true := fun _ _ _ => rfl
     have h4 : Parts.all.prop = true := rfl
     have h5 : Parts.all.unint = true := rfl
+    have h6 : ∀ x y, Parts.all.asm x y = true := fun _ _ => rfl
     cases e <;> simp at hs <;>
-      simp (disch := omega) only [partsOk, h1, h2, h3, h4, h5, ih, ihL, ihE, Bool.true_or, Bool.and_self]
+      simp (disch := omega) only [partsOk, h1, h2, h3, h4, h5, h6, ih, ihL, ihE, Bool.true_or, Bool.and_self]
     split <;> simp (disch := omega) only [Bool.and_self]
 
 theorem partsOk_all {tc : List (Id × Ty) → Expr → Option Ty} (e : Expr) (Γ : List (Id × Ty)) :

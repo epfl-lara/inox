@@ -201,8 +201,9 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
   | @map K V _ _ _ _ _ _ _ _ _ _ hx hy _ _ _ _ _ _ i1 _ _ _ ihd _ _ ihg =>
     intro hp
     cases hp with | map _ hp =>
-    exact .lookups (HasS O P D.F Rep K) (cmp_shape hO hL K).equiv (fun x a m => (hx x a m).1)
-      (fun x a m => (hy x a m).1) i1.2 (fun hc => ihd hc hp)
+    exact .lookups (KeyH O P D.F Rep (keyTy K) K) (keyH_equiv hO hL (keyTy K) K)
+      (fun x a m => ⟨(hx x a m).1.1, (hx x a m).2⟩) (fun x a m => ⟨(hy x a m).1.1, (hy x a m).2⟩) i1
+      (fun hc => ihd hc hp)
       fun x hx => ihg x hx hp
   | clo Γ τ _ _ ht hk hc _ _ ih _ =>
     intro _
@@ -781,10 +782,9 @@ theorem construct_of {G : Graph} {c : Id} {tps : List Ty} {tys : List TypeBindin
     (hc : ∀ {k s fs n tparams i eq}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
         (∀ tps' tys', tag O tys' tps' = tag O tys tps → ∃ m r,
-          fcall noGraph O P m i tps' tys' [.ADTV c (tag O tys tps) xs] = .Ok r ∧
-            (r = .BoolV true ∨ ∃ t e, r = .PropV t e)) →
+          fcall noGraph O P m i tps' tys' [.ADTV c (tag O tys tps) xs] = .Ok r ∧ r = .BoolV true) →
           ∃ r, Ev (fun m => fcall G O P m i tps tys [.ADTV c (tag O tys tps) xs]) r ∧
-            (r = .BoolV true ∨ ∃ t e, r = .PropV t e)) :
+            r = .BoolV true) :
     Ev (fun m => fconstruct G O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs) := by
   obtain ⟨k, s, fs, n, tparams, inv, eq, hk, hs, hi⟩ := h
   cases P with
@@ -801,7 +801,7 @@ theorem construct_of {G : Graph} {c : Id} {tps : List Ty} {tys : List TypeBindin
     simp only [tag] at e
     rw [fconstructA]
     simp only [hk, hs, env_types, tag, e]
-    rcases h2 with rfl | ⟨t, e, rfl⟩ <;> rfl
+    subst h2; rfl
 
 omit h in
 theorem build_self {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List Binding}
@@ -994,7 +994,8 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
       | none => exact .inr ⟨rfl, classGraph_none' hr hA⟩
       | some θ => exact .inl fun hf hE _ hr hv => ans hA hf (.inl hE) hr hv
   · obtain ⟨m, hm⟩ := (construct_ok (vs' := []) hO h.ok (calls_self hO hL h) (Asm.Le.refl _)
-      (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) (h.refl _) hi hr hv).2.at
+      (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _)
+      (truths_asmC hO hL h.ok (calls_self hO hL h)) (h.refl _) hi hr hv).2.at
     exact inv_self hm
   · intro hn Ts U f f' vs vs' n v ha hf hr hv
     have hF : F f' := by
@@ -1146,7 +1147,7 @@ theorem inv_unfolded (hch : Choice O P D.F Rep ch) {X : Asm}
     v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) ys := by
   have hC := calls_actual hO hL h hch
   obtain ⟨e, h1⟩ := construct_ok (vs' := []) hO h.ok hC (Asm.Le.refl _)
-    (fun _ => fundamental hO hL h.ok hC _) (h.refl _) hi hr (fconstruct_ok hO hX hv)
+    (fun _ => fundamental hO hL h.ok hC _) (truths_asmC hO hL h.ok hC) (h.refl _) hi hr (fconstruct_ok hO hX hv)
   obtain ⟨m, hm⟩ := h1.at
   exact ⟨e, inv_self hm⟩
 

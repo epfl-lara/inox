@@ -92,6 +92,15 @@ theorem asmsOk_true : ∀ e : Expr, AsmsOk (fun _ => True) e
 termination_by e => sizeOf e
 decreasing_by all_goals first | exact sizeOf_valKid (by assumption) | decreasing_tactic
 
+/-- What an expression of `AsmsOk Q` assumes is of `Q`. -/
+theorem AsmsOk.assumed {Q : Expr → Prop} {p e : Expr} (ha : Assumed p e) : AsmsOk Q e → Q p := by
+  induction ha with
+  | here => intro h; unfold AsmsOk at h; exact h.1
+  | kid hk _ ih => exact fun h => ih (asmsOk_kid h hk)
+  | letA _ ih => intro h; unfold AsmsOk at h; exact ih h.1
+  | letB _ ih => intro h; unfold AsmsOk at h; exact ih h.2
+  | lam _ ih => intro h; unfold AsmsOk at h; exact ih h
+
 theorem kid_occ_exprs {x : Id} : ∀ {es : List Expr} {a : Expr}, a ∈ es →
     occurs_free x a = true → occurs_free_exprs x es = true
   | e :: es, a, ha, h => by
@@ -757,6 +766,19 @@ theorem ctxVars_of_eqVars {cs : List Constructor} {ss : List ADTSort} {Γ : List
   have := h z hz
   split at this <;> simp_all
 
+theorem ctxVars_of_asm {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} {e : Expr} (h : (eqVars cs ss Γ e || assumedAt GT σ Γ e) = true) : ctxVars Γ e = true := by
+  rcases (Bool.or_eq_true ..).mp h with h | h
+  · exact ctxVars_of_eqVars h
+  · obtain ⟨⟨k, _, _, _⟩, -, hk⟩ := List.any_eq_true.1 h
+    dsimp only at hk
+    split at hk
+    · simp only [Bool.and_eq_true] at hk
+      refine List.all_eq_true.2 fun z hz => ?_
+      have := List.all_eq_true.1 hk.2 z hz
+      split at this <;> simp_all
+    · cases hk
+
 theorem alikeBut_cases {P Q : Program} (h : AlikeBut P Q) :
     ∃ fs cs ss is is' eq ft, P = .Program fs cs ss is eq ft ∧ Q = .Program fs cs ss is' eq ft := by
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
@@ -884,6 +906,54 @@ theorem ev_call {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst 
       dsimp only; rw [call, call]; simp [h0, hl, hbs, show ¬m ≤ 0 by omega]⟩
   | OutOfFuel => exact absurd (by rw [call]; simp [h0, hl, hbs]) h
 
+omit [DataFree A] hO₁ hops hI in
+/-- A call of an instance of `GT` on values of its types has a result of its type, where it has
+one. -/
+theorem ev_call_tcv {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs : List Value}
+    (hx : TCVLA A P (erase_all Ts) xs)
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
+    (htd : erase_all (Intended.resolveA tenv tps0) = tps) {r : Value}
+    (h : call O₁ P₁ true n g tps0 tenv xs = .Ok r) : TCVA A P (erase U) r := by
+  unfold findInst findK at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  obtain ⟨nm, tparams, ids, pts, rt, body, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
+  have hL := EvalLams.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
+  have hQb := hQ.fn _ _ _ _ _ _ _ hl
+  rw [hqe] at hok hlen hL
+  obtain ⟨fs, cs, ss, is, is₁, eq, ft, rfl, rfl⟩ := alikeBut_cases h₁
+  obtain ⟨fs', cs', ss', is', is₂, eq', ft', hPP, rfl⟩ := alikeBut_cases h₂
+  simp only [Program.Program.injEq] at hPP
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hPP
+  simp only [progFuns] at hl
+  have h0 : ¬n ≤ 0 := fun h0 => by rw [call] at h; simp [h0] at h
+  cases hbs : bind_all ids xs with
+  | Ok bs =>
+    have he1 : eval O₁ (.Program fs cs ss is₁ eq ft) true (n - 1) (.Env (bind_types tparams tps0 tenv) bs)
+        body = .Ok r := by
+      rw [call] at h; simpa [h0, hl, hbs] using h
+    have hne : eval O₁ (.Program fs cs ss is₁ eq ft) true (n - 1) (.Env (bind_types tparams tps0 tenv) bs)
+        body ≠ .OutOfFuel := by rw [he1]; simp
+    have hE := ctxV_bind (ctxV_nil (vs := [])) hx hbs
+    have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+      fun x _ _ => by simp [ibVarTy, lookup_var]
+    simp only [append_env_nil, List.append_nil] at hE hB
+    obtain ⟨N, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ [] _ hok
+      (hL.root (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd))) rooted_self hE hB
+      (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) hQb hne
+    have := hT (n - 1) GT hGT _ _ _ (erase U) _ _ [] _ hok
+      (hL.root (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd))) rooted_self hE hB
+      (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) r he1
+      ⟨N, fun m hm => (hN m hm).trans he1⟩
+    rwa [erase_erase] at this
+  | Stuck => rw [call] at h; simp [h0, hl, hbs] at h
+  | OutOfFuel => rw [call] at h; simp [h0, hl, hbs] at h
+
 set_option maxHeartbeats 100000000 in
 theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0 vs0,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → LamsAt A P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs →
@@ -916,18 +986,18 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
       rw [AsmsOk] at hA
       split at hok
       · rename_i U hU
-        have IA := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+        have IA := ih a (by omega) σ Γ U tys vs Γ0 vs0 hU hL.letA hR hE
           (fun x hx => hB x (by simp [occurs_free, hx])) hag hA.1
         rw [eval] at hr
         split at hr
         · rename_i w hw
           simp only [env_bind] at hr
-          have hw' := hT n GT hGT σ Γ a U tys vs Γ0 vs0 hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hR hE
+          have hw' := hT n GT hGT σ Γ a U tys vs Γ0 vs0 hU hL.letA hR hE
             (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw
             (by have h := IA (by rw [hw]; simp); rwa [hw] at h)
           obtain ⟨N1, H1⟩ := IA (by rw [hw]; simp)
           obtain ⟨N2, H2⟩ := ih b (by omega) σ _ T tys _ Γ0 vs0 hok
-            (fun Δ ps b hm => hL Δ ps b (.letV hU hm)) (hR.cons y U w) (ctxV_cons hE y hw')
+            (hL.letV hU) (hR.cons y U w) (ctxV_cons hE y hw')
             (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag hA.2
             (by rw [hr]; exact hv)
           exact ⟨max N1 N2, fun m hm => by
@@ -944,7 +1014,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
       · rename_i hp
         have IB := KE b (by simp [valKids])
         have hP := tcv_prop hE (fun x hx => hB x (by simp [occurs_free, hx]))
-          (ctxVars_of_eqVars hp) tys
+          (ctxVars_of_asm hp) tys
         rw [eval] at hr
         simp only [dite_true] at hr
         split at hr
@@ -1434,9 +1504,24 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
                         obtain ⟨N, hN⟩ := ev_call h₁ h₂ hQ hpred hGT hfi tps tys
                           (by rw [hTs]; exact .cons hval .nil)
                           (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) hc1
+                        have hbool : ∀ r, call O₁ (.Program fs cs ss is₁ eq ft) true n inv tps tys
+                            [.ADTV c (erase_all (O₁.resolve_all tys tps)) xs] = .Ok r → ∃ b, r = .BoolV b :=
+                          fun r hr => by
+                            have hr' := ev_call_tcv h₁ h₂ hQ hT hpred hGT hfi tps tys
+                              (by rw [hTs]; exact .cons hval .nil)
+                              (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) hr
+                            rw [ebeq_sound hni.1] at hr'
+                            cases hr' with
+                            | base h => cases r <;> simp [baseV] at h; exact ⟨_, rfl⟩
                         exact ⟨N, fun m hm => by
                           simp only [construct, hk, hsrt, env_types]; rw [← ht2]
-                          simp only [hN m hm]⟩
+                          simp only [hN m hm]
+                          cases hcr : call O₁ (.Program fs cs ss is₁ eq ft) true n inv tps tys
+                              [.ADTV c (erase_all (O₁.resolve_all tys tps)) xs] with
+                          | Ok r =>
+                            obtain ⟨b, rfl⟩ := hbool r hcr
+                            cases b <;> rfl
+                          | _ => rfl⟩
                       · simp at hni
                   | Stuck => exact ⟨0, fun m _ => by simp only [construct, hk, hsrt]⟩
                   | OutOfFuel => exact ⟨0, fun m _ => by simp only [construct, hk, hsrt]⟩

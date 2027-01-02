@@ -155,7 +155,7 @@ theorem LinkLowers.calls [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs
   have e2 : ∀ m, feval G O P m (.Env [] bs') (.FunctionInvocation g [] (xs.map .Variable)) =
       fcall G O P m g [] [] vs' := fun m => by
     simp only [fevalA, feval_vars hn hbs', env_types]
-  refine ⟨fun v hc => ?_, fun hp hc => ?_⟩
+  refine ⟨fun v hc => ?_, fun hp hsp hc => ?_⟩
   · obtain ⟨h0, v', m, h1, h2⟩ := H.expr hO hTW hsrc hAp hL hE hT' (e1.trans hc)
     exact ⟨h0, v', m, h1, (e2 m).symm.trans (h2 m (Int.le_refl _))⟩
   · obtain ⟨m, hm⟩ := lowers_stuckC hO hTW H.funs H.ctors H.none hsrc
@@ -171,7 +171,7 @@ theorem LinkLowers.calls [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers Gs
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (H.refs hO hTW hsrc hAp).2
-      (H.unint.partialOk hS hAp) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
+      (H.unint.partialOk hS hAp) hp hsp hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
@@ -218,6 +218,9 @@ theorem LinkLowers.answered [ByResults] [S.Selects Gs] [G.Reads] (H : LinkLowers
     consts := fun g h =>
       let ⟨K, V, hK, h'⟩ := H.consts g h
       ⟨K, V, hK, ansGraph_some hA h'⟩
+    fails := fun f g h =>
+      let ⟨gg, ff, h1, h2, h3⟩ := H.fails f g h
+      ⟨gg, ff, ansGraph_some hA h1, ansGraph_some hA h2, h3⟩
     merges := hM }
 
 omit [G.Unfolds] [S.Applies Gs] in
@@ -240,9 +243,9 @@ theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} (h : InputOn Gs
     (hA : ∀ g, A g = true → G g = none)
     (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
     (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
-    (hl : ∀ f, S.lemmas f = none) :
+    (hl : ∀ f, S.lemmas f = none) (hip : ∀ c, S.invPred c = none) :
     InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd :=
-  { h with src := source_ansGraph hA h.src hl hc hq }
+  { h with src := source_ansGraph hA h.src hl hc hq hip }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph answers the functions of `A` by values of their types, the same SMT values for arguments

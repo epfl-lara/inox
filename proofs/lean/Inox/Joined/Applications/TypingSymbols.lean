@@ -82,6 +82,7 @@ public import Inox.Joined.KindClasses
 public import Inox.Joined.LamSim
 public import Inox.Joined.LinkCodes
 public import Inox.Joined.ParamSyms
+public import Inox.Joined.Chosen
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -269,7 +270,11 @@ values of lowerings at the kind `k` that are of the type `A` of the query (`Inox
 def Link.upTy (L : Link) (R : InputRead) (T : Ty) (k' k : LK) (A : Ty) : Bool :=
   k'.plain && (fieldTyOk L.μ T A && ((k matches .any) || primKindTy k T ||
       dataKindTy (L.plainInst R) (L.sig R).instOf k T) ||
-    isFnTy T && tyBeq A .IntegerType && (k matches .any))
+    isFnTy T && tyBeq A .IntegerType && (k matches .any) ||
+    -- a type of the link up to the names of the variables that it binds, such as the refinement of the
+    -- elements of a datatype that a typing symbol reads with other names, at the kinds of the first disjunct
+    L.μ.any fun p => tyAlphaV p.1 T && fieldTyOk L.μ p.1 A && ((k matches .any) || primKindTy k p.1 ||
+      dataKindTy (L.plainInst R) (L.sig R).instOf k p.1))
 
 /-- What the link gives of the values of the types of the input whose lowerings are of the types of
 the query. -/
@@ -356,7 +361,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
   /-- the calls of the functions that `gf` lowers calls of functions of the input to have values
   only where these do -/
-  gfs : GfsTruth G O R L
+  gfs : GfsTruth G O R L (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
+    (linkCT O (linkCd O R.program) R L)
   /-- the contracts of the functions of the input hold, and the interpretations are of their types -/
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/
@@ -373,9 +379,15 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
     Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ArgsOfClo O R.program v vs
   /-- every value of the sort of a type that needs no guard (`Link.freeElem`) is what a value of the type
   is lowered to -/
-  free : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
+  free : ∀ T T' k, L.freeElem R r T = some (T', k) → ∀ E w,
     O.has_type (linkProgram R r L) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
+  /-- a value of the sort of a type that a typing symbol guards (`Link.guardTy`) is what a value of the type
+  is lowered to, where the symbol is true of it -/
+  guarded : ∀ g T T' k, L.guardTy R r g = some (T, T', k) → ∀ E w,
+    O.has_type (linkProgram R r L) E w T' = true → GuardVal G O (linkProgram R r L) (some g) w true →
+      ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
+        VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
   /-- the input has no quotients -/
   noQuots : L.quots = none
   /-- the applications of function values that the query has as calls have values only at codes of
@@ -448,12 +460,37 @@ def Link.fnSym (L : Link) (R : InputRead) (g : Id) (k : LK) : Bool :=
     | _, _ => false
 
 open Eo SmtEval Smtm in
+/-- The counterexamples that the steps choose among the values of Inox (`chosenVals`), with the types of these. -/
+def chosenOf (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Ty) :=
+  if (rationalDefs r).isEmpty then [] else
+    chosenVals r (L.refinements R).isEmpty (Inox.Rules.valTys (dataOf r) (quantSorts r))
+
+open Eo SmtEval Smtm in
+/-- The constants of `chosenOf` have values of their types, where the steps hold in a model whose symbols of
+`Inox.Rules.valAt` tell the values of the types of `quantSorts`. -/
+theorem chosenOf_ok {O : Oracle} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
+    {R : InputRead} {r : TermSteps} {L : Link} (hPD : ProgData (dataOf r) (linkProgram R r L)) {M : SmtModel}
+    (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
+    (hTs : ∀ T ∈ Inox.Rules.valTys (dataOf r) (quantSorts r), FragTy (dataOf r) T →
+      Inox.Rules.ValsAt O (linkProgram R r L) (dataOf r) T M) :
+    ∀ x T, (x, T) ∈ chosenOf R r L →
+      ∃ v, __smtx_model_eval M (.UConst (nm x) (trT (dataOf r) T)) = trV (dataOf r) v ∧ HasV (dataOf r) v T := by
+  intro x T h
+  unfold chosenOf at h
+  split at h
+  · cases h
+  exact chosenVals_mem hO hty hPD hsat.1 hsat.2 (fun h => by
+    simp only [List.isEmpty_iff] at h
+    simp only [linkProgram, h, programWithR_nil]
+    exact progPlain_programWith _ _ _) hTs x T h
+
+open Eo SmtEval Smtm in
 /-- What is known of the values of the terms of the query, where the calls `J` have values where their
-guards hold (`Inox.TypedTerms.valT`). -/
+guards hold (`Inox.TypedTerms.valT`): the variables have some, as do the constants of `chosenOf`. -/
 def linkVals (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     Inox.TypedTerms.ValSig :=
   Inox.TypedTerms.queryVals (dataOf r) (sigsR r) (L.mapConsts R)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) J
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query ++ chosenOf R r L) J
 
 open Eo SmtEval Smtm in
 /-- The terms have the values that `linkVals` says in the model, for all calls that have values. -/
@@ -471,12 +508,24 @@ theorem valsHold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRea
     (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
-      ∃ v, lookup_var (env_vars env) x = .Ok v) : ValsHold G O R r L M := by
+      ∃ v, lookup_var (env_vars env) x = .Ok v)
+    (hc : ∀ x T, (x, T) ∈ chosenOf R r L →
+      ∃ v, __smtx_model_eval M (.UConst (nm x) (trT (dataOf r) T)) = trV (dataOf r) v ∧ HasV (dataOf r) v T) :
+    ValsHold G O R r L M := by
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  exact fun J hJ => Inox.TypedTerms.queryVals_ok hO hty
-    (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) hFo hP hw hC hEnv hV hB hJ
-    hL.consts
+  refine fun J hJ => Inox.TypedTerms.queryVals_consts hO hty
+    (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2) hFo hP hw hC (fun x T h => ?_) hJ hL.consts
+  rw [List.lookup_append] at h
+  cases hl : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x with
+  | some U =>
+    rw [hl] at h
+    cases h
+    exact Inox.TypedTerms.constsOk_of hEnv hV hB x _ hl
+  | none =>
+    rw [hl] at h
+    obtain ⟨v, h1, h2⟩ := hc x T (Inox.Typing.mem_of_lookup' h)
+    exact ⟨v, h2, h1⟩
 
 open Eo SmtEval Smtm in
 /-- What the conclusions of typings read (`Inox.TypedTerms.build`), given what `V` knows of the values

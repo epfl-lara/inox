@@ -198,7 +198,7 @@ theorem constValue_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R : In
   simp only
   rw [hz, hvs]
   simp only [trV, __smtx_model_eval_select, __smtx_map_select]
-  refine mapV_const_lookup _ fun hf => mem_keysOf hf ?_
+  refine mapV_const_lookup _ fun hf => Inox.Bridge.mem_keysOf hf ?_
   simp only [constKeyOk, hf, Bool.not_true, Bool.false_or, decide_eq_true_eq] at hck
   rw [(hty.1 M i hw (by rw [hck]; intro h0; rw [h0] at hf; simp [finKey] at hf)).1, hck]
 

@@ -76,7 +76,7 @@ theorem mem_clausesOfIT {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {type
     exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨st, hst, hφ⟩)
   unfold Inox.Rules.clausesOfIT
   simp only [List.mem_append, List.mem_map]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨φ, Or.inl hmem, rfl⟩)))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨φ, Or.inl hmem, rfl⟩))))))
 
 /-- The clause of a fresh step that has one clause. -/
 theorem mem_clausesOfIT_one {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}

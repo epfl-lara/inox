@@ -57,6 +57,7 @@ def insts_declared (ss : List ADTSort) : List Inst → Bool
   | [] => true
   | .Instance _ us ts u :: gt | .Interp _ us ts u :: gt =>
     declared_types ss us && declared_types ss ts && declared_type ss u && insts_declared ss gt
+  | .Assumption .. :: gt => insts_declared ss gt
 
 /-- The check that a program and its instances declare their types. -/
 def program_declared : Program → List Inst → Bool
@@ -101,6 +102,11 @@ theorem funs_declared_mem {ss : List ADTSort} : ∀ {fs : List FunDef},
 theorem insts_declared_mem {ss : List ADTSort} : ∀ {gt : List Inst},
     insts_declared ss gt = true → InstResults (declared_type ss) gt
   | [], _ => ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
+  | .Assumption .. :: gt, h => by
+    simp only [insts_declared] at h
+    have ih := insts_declared_mem h
+    refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩ <;> rcases List.mem_cons.1 hm with he | hm
+    all_goals first | exact ih.1 _ _ _ _ hm | exact ih.2 _ _ _ _ hm | cases he
   | .Instance .. :: gt, h | .Interp .. :: gt, h => by
     simp only [insts_declared, Bool.and_eq_true] at h
     have ih := insts_declared_mem h.2
@@ -136,7 +142,8 @@ private theorem mem_of_find_instance : ∀ {gt : List Inst} {g : Id} {tps : List
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
-  | .Interp .. :: gt, g, tps, i, hf => by
+  | .Interp .. :: gt, g, tps, i, hf
+  | .Assumption .. :: gt, g, tps, i, hf => by
     simp only [find_instance] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
 
@@ -148,7 +155,8 @@ theorem mem_of_find_interp : ∀ {gt : List Inst} {f : Id} {tps : List Ty} {i : 
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
-  | .Instance .. :: gt, f, tps, i, hf => by
+  | .Instance .. :: gt, f, tps, i, hf
+  | .Assumption .. :: gt, f, tps, i, hf => by
     simp only [find_interp] at hf
     exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
 
@@ -395,7 +403,10 @@ theorem declared_lt
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
     | none => simp [hb] at hT
     | some u =>
-      simp only [hb, Option.some.injEq] at hT; subst hT
+      simp only [hb] at hT
+      split at hT
+      case isFalse => cases hT
+      simp only [Option.some.injEq] at hT; subst hT
       simp only [pure_expr, Bool.and_eq_true] at hp
       have hts : declared_types ss (erase_all (subst_types sub (param_types ps))) = true :=
         declared_erase_all ss _ (declared_subst_types hsub _ (declared_param_types ss hp.1))
@@ -495,8 +506,9 @@ theorem declared_lt
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ | _ := inst
       rotate_left
+      · simp [hfi] at hT
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
@@ -511,7 +523,9 @@ theorem declared_lt
     cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ | _ := inst
+      · simp [hfi] at hT
+      rotate_left
       · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT

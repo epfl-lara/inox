@@ -90,6 +90,21 @@ def constInterpretations (certificate : Sexp) : List (String × String) :=
       | _ => none
     | _ => []
 
+/-- The symbols for which the sources of the query and the input have different names, those of sorts, constructors,
+selectors and functions, each with its name in the input: the two give what it stands for the same way. -/
+def sourceNames (certificate : Sexp) : List (String × String) :=
+  let rows (ss : List Sexp) : List (String × List Sexp) := ss.filterMap fun
+    | .expr (.atom _ :: .atom "variable" :: _) => none
+    | .expr (.atom x :: what) => some (x, what)
+    | _ => none
+  let own := (Inox.Input.sectionOf certificate "input").flatMap fun
+    | .expr (.atom "symbols" :: ss) => rows ss
+    | _ => []
+  (rows (Inox.Input.sectionOf certificate "source-symbols")).filterMap fun (x, what) =>
+    match own.find? fun p => p.2 == what with
+    | some (y, _) => if x == y then none else some (x, y)
+    | none => none
+
 /-- The expression `s` with the expressions of `θ` in the place of their atoms, which may have these atoms too. -/
 partial def atArgs (θ : List (String × Sexp)) : Sexp → Sexp
   | .atom a => (θ.lookup a).getD (.atom a)
@@ -235,6 +250,16 @@ def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
   let inner := inner.filter (fun (_, s) => !captures sources s) ++ ofCaptured
   inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) then acc else acc ++ [p]) []
 
+/-- The symbols of lambdas that the bodies of the templates of other lambdas apply, and that the certificate has no template
+of: those that the solver makes of operations of the lambdas of the input (`unstatedOps`), where it unfolds none of
+their applications. -/
+def unstatedCodes (certificate : Sexp) : List String :=
+  let lams := templateLams certificate
+  ((lams.flatMap fun (_, s) => sexpParts s).filterMap fun
+    | .expr (.expr [.atom "as", .atom "@", _] :: .atom l :: _) =>
+      if "lambda!".isPrefixOf l && !lams.any (·.1 == l) then some l else none
+    | _ => none).eraseDups
+
 /-- The points where the templates of the certificate compare the applications of two functions `f` and `g`,
 in equalities `f xs = g xs`, by the symbols of the functions. -/
 partial def comparedAt : Sexp → List (String × String × List Sexp)
@@ -326,6 +351,8 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
     | .expr (.atom "symbols" :: ss) => ss.filterMap fun | .expr (.atom x :: _) => some x | _ => none
     | _ => []
   let rows := rows.filter fun (x, _) => !own.contains x
+  -- the constraints of the input name sorts and constructors otherwise than the templates may do
+  let renamed := atArgs ((sourceNames certificate).map fun (x, y) => (x, .atom y))
   let order := scriptOrder checked
   let vars := own ++ rows.map (·.1)
   -- the points, without those of parameters of the templates
@@ -358,8 +385,8 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
       | .expr ss => Sexp.expr (ss.map fun
         | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.filterMap (fun
             | .expr (.atom "constraint" :: _) => none
-            | .expr (.atom "symbols" :: ss) => some (.expr (.atom "symbols" :: ss ++ rows.map (·.2)))
-            | item => some item) ++ [.expr [.atom "constraint", c, .expr [.atom "encoded", c]]])
+            | .expr (.atom "symbols" :: ss) => some (.expr (.atom "symbols" :: ss ++ rows.map fun p => renamed p.2))
+            | item => some item) ++ [.expr [.atom "constraint", renamed c, .expr [.atom "encoded", c]]])
         -- the constraint compares the lambda also where the program compares no functions
         | .expr (.atom "simplifications" :: items) => .expr (.atom "simplifications" :: items.filter fun
             | .expr [.atom "function-equality", .atom "none"] => false
@@ -392,7 +419,8 @@ def splitMade (tys : List (Id × Ty)) (es : List Expr) : List Expr × List Expr 
 /-- The constraints `es` of the clauses `true ∨ l = l` of the query, where the lambda of a call `l` of a function that lifts
 a lambda which `L`, the link of the input without these constraints, has in the body of another one is that lambda: in
 lets that give the variables which it captures the values of the arguments of the call. The function then stands for
-one lambda, in this body and in the constraint. -/
+one lambda, in this body and in the constraint. A constant `l` that `L` has for a lambda of the input which captures only
+variables of the input stands for this one too: the solver's template of it names the values of its body, as another lambda, by constants of its own. -/
 def atCaptures (r : Inox.TermSteps) (L : Link) (es : List Expr) : List Expr :=
   let clauses := (queryOf r.tuples (appIds r) r.query).filter trueFirst
   es.zipIdx.map fun (e, i) => match e, clauses[i]? with
@@ -409,6 +437,19 @@ def atCaptures (r : Inox.TermSteps) (L : Link) (es : List Expr) : List Expr :=
         if ds.any (fun d => ds.any (·.1 == d.2)) then failure
         let l := ds.foldr (fun (x, y) l => .Let x (.Variable y) l) (.Lambda ps b)
         some (.Or [.BooleanLiteral true, .Equals l l])
+    | e, some (.Or (.BooleanLiteral true :: .Equals (.Variable c) _ :: _)) =>
+      match L.lc.lookup c with
+      | some (ps, b, _) =>
+        let l := .Lambda ps b
+        if (L.ld.lookup c).any (!·.isEmpty) || !((L.la.lookup c).getD []).all (fun (x, y) => L.pre y == some x) then e else
+          match e with
+          | .Or [t, .Equals (.Lambda _ _) _] => .Or [t, .Equals l l]
+          | .Or [t, .ExtEquals (.Lambda _ _) _] => .Or [t, .ExtEquals l l]
+          | .Or [t, .PropEquals (.Lambda _ _) _] => .Or [t, .PropEquals l l]
+          | .PropOr [t, .ExtEquals (.Lambda _ _) _] => .PropOr [t, .ExtEquals l l]
+          | .PropOr [t, .PropEquals (.Lambda _ _) _] => .PropOr [t, .PropEquals l l]
+          | e => e
+      | none => e
     | _, _ => e
 
 /-- The constraints `late`, some of those of `splitMade`, whose lambdas are those of the bodies of the lambdas of the input `R` where the link

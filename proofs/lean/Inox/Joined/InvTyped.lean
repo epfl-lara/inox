@@ -76,7 +76,7 @@ theorem call_false_of_with {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeB
   have hq : ∀ P env p, (fun _ => true : Question → Bool) (.assumption_holds P env p) = true :=
     fun _ _ _ => rfl
   have h1 : call_with O (fun _ => true) P true n f tps tenv vs = .Ok r := 
-    call_with_mono (fun _ => eval_with_mono_k (fun _ _ => rfl) _ _ (Nat.le_refl _)) f tps tenv vs _ h
+    call_with_mono (fun _ => eval_with_mono_k (fun _ _ _ => rfl) _ _ (Nat.le_refl _)) f tps tenv vs _ h
   rw [← call_with_ft (fun _ => eval_with_false_true (hq P) _)] at h1
   rw [← call_with_answer', call_with_congr' (qa' := fun _ => true) (fun h => Bool.noConfusion h)]
   exact h1
@@ -127,7 +127,7 @@ theorem InvOk.holds (hO : O.Sound) (hT : O.Answered) {F : Id → Bool} (hP : QaP
   obtain ⟨us, m, he, hm⟩ := h _ _ _ _ hs
   replace hm := hE _ _ _ _ hs us he m v _ hm
   have hf : F f = true := by
-    cases P with | Program => exact hP.2 _ _ _ _ _ hs
+    cases P with | Program => exact (hP.2 _ _ _ _ _ hs).1
   refine hT.step fun qa _ => ?_
   simp only [Oracle.rhsWith, decide_eq_true_eq]
   exact ⟨m, .BoolV true, by simp [call_with_of_false hO hP hf hm, value_holds_with]⟩
